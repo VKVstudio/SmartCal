@@ -37,10 +37,11 @@ export const client = {
   history: (days: number) => api<any>(`/api/history?days=${days}`),
   analyzeText: (text: string, source: "text" | "voice") =>
     api<any>("/api/analyze/text", { method: "POST", body: JSON.stringify({ text, source }) }),
-  analyzePhoto: (file: Blob, comment: string) => {
+  analyzePhoto: (file: Blob, comment: string, mode = "auto") => {
     const form = new FormData();
     form.set("image", file, "meal.jpg");
     form.set("comment", comment);
+    form.set("mode", mode);
     return api<any>("/api/analyze/photo", { method: "POST", body: form });
   },
   saveMeal: (payload: unknown) => api<any>("/api/meals", { method: "POST", body: JSON.stringify(payload) }),

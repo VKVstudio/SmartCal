@@ -44,7 +44,7 @@
 
 ## 5. JSON распознавания
 
-Схема прежняя: `items[]` с `name`, `grams`, `kcal`, `protein_g`, `fat_g`, `carbs_g`, `confidence`, плюс `total`, `meal_guess`, `needs_clarification`.
+Схема: `image_type`, `items[]` с `name`, `grams`, `per_100g`, `fiber_g`, `source` (`label` | `estimated`), плюс `total`, `meal_guess`, `needs_clarification`. `POST /api/analyze/photo` принимает файл `image` и JSON `{ image?, images? }`.
 
 План коуча:
 

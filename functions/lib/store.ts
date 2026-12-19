@@ -1,5 +1,15 @@
 import { computeHabits, newlyEarnedBadges, proteinHit, type HabitDayInput } from "../../shared/habits";
-import { addDaysIso, eachDate, remainingTotals, roundTotals, sumItems, todayInTimeZone } from "../../shared/nutrition";
+import {
+  addDaysIso,
+  applyPortionMath,
+  capitalizeDishName,
+  derivePer100g,
+  eachDate,
+  remainingTotals,
+  roundTotals,
+  sumItems,
+  todayInTimeZone,
+} from "../../shared/nutrition";
 import type {
   HealthCheckin,
   HealthProfile,
@@ -8,6 +18,8 @@ import type {
   MealRecord,
   MealSource,
   MealType,
+  NutritionSource,
+  Per100g,
   RecognitionItem,
   SummaryResponse,
   UserSettings,
@@ -76,6 +88,29 @@ function mapMeal(row: Record<string, unknown>, items: MealItemRecord[]): MealRec
   };
 }
 
+function asNutritionSource(value: unknown): NutritionSource {
+  return value === "label" ? "label" : "estimated";
+}
+
+function per100FromRow(row: Record<string, unknown>): Per100g {
+  const grams = Number(row.grams) || 0;
+  const fallback = derivePer100g({
+    grams,
+    kcal: Number(row.kcal) || 0,
+    protein_g: Number(row.protein_g) || 0,
+    fat_g: Number(row.fat_g) || 0,
+    carbs_g: Number(row.carbs_g) || 0,
+    fiber_g: Number(row.fiber_g) || 0,
+  });
+  return {
+    kcal: row.per100_kcal == null ? fallback.kcal : Number(row.per100_kcal),
+    protein_g: row.per100_protein_g == null ? fallback.protein_g : Number(row.per100_protein_g),
+    fat_g: row.per100_fat_g == null ? fallback.fat_g : Number(row.per100_fat_g),
+    carbs_g: row.per100_carbs_g == null ? fallback.carbs_g : Number(row.per100_carbs_g),
+    fiber_g: row.per100_fiber_g == null ? fallback.fiber_g : Number(row.per100_fiber_g),
+  };
+}
+
 function mapItem(row: Record<string, unknown>): MealItemRecord {
   return {
     id: Number(row.id),
@@ -86,6 +121,10 @@ function mapItem(row: Record<string, unknown>): MealItemRecord {
     protein_g: Number(row.protein_g),
     fat_g: Number(row.fat_g),
     carbs_g: Number(row.carbs_g),
+    fiber_g: Number(row.fiber_g) || 0,
+    per_100g: per100FromRow(row),
+    source: asNutritionSource(row.nutrition_source),
+    kcal_warning: Boolean(row.kcal_warning),
     confidence: row.confidence == null ? null : Number(row.confidence),
     ai_name: (row.ai_name as string) ?? null,
     ai_grams: row.ai_grams == null ? null : Number(row.ai_grams),
@@ -94,6 +133,35 @@ function mapItem(row: Record<string, unknown>): MealItemRecord {
     ai_fat_g: row.ai_fat_g == null ? null : Number(row.ai_fat_g),
     ai_carbs_g: row.ai_carbs_g == null ? null : Number(row.ai_carbs_g),
     corrected: Boolean(row.corrected),
+  };
+}
+
+export function prepareMealItem(item: RecognitionItem & Partial<MealItemRecord>): RecognitionItem & Partial<MealItemRecord> {
+  const prepared = applyPortionMath(
+    {
+      grams: Number(item.grams) || 0,
+      kcal: Number(item.kcal) || 0,
+      protein_g: Number(item.protein_g) || 0,
+      fat_g: Number(item.fat_g) || 0,
+      carbs_g: Number(item.carbs_g) || 0,
+      fiber_g: Number(item.fiber_g) || 0,
+      per_100g: item.per_100g,
+      source: item.source === "label" ? "label" : "estimated",
+    },
+    Number(item.grams) || 0,
+  );
+  return {
+    ...item,
+    name: capitalizeDishName(item.name || "Блюдо") || "Блюдо",
+    grams: prepared.grams,
+    kcal: prepared.kcal,
+    protein_g: prepared.protein_g,
+    fat_g: prepared.fat_g,
+    carbs_g: prepared.carbs_g,
+    fiber_g: prepared.fiber_g ?? 0,
+    per_100g: prepared.per_100g ?? derivePer100g(prepared),
+    source: prepared.source === "label" ? "label" : "estimated",
+    kcal_warning: Boolean(prepared.kcal_warning),
   };
 }
 
@@ -155,7 +223,9 @@ export async function insertMeal(
     .bind(userId, now, input.date, input.meal_type, input.source, input.raw_input ?? null, input.model ?? null, now)
     .run();
   const mealId = Number(meal.meta.last_row_id);
-  for (const item of input.items) {
+  for (const raw of input.items) {
+    const item = prepareMealItem(raw);
+    const per = item.per_100g ?? derivePer100g(item);
     const corrected =
       item.corrected ||
       (item.ai_name && item.ai_name !== item.name) ||
@@ -165,9 +235,11 @@ export async function insertMeal(
     await db
       .prepare(
         `INSERT INTO meal_items (
-          meal_id, user_id, name, grams, kcal, protein_g, fat_g, carbs_g, confidence,
+          meal_id, user_id, name, grams, kcal, protein_g, fat_g, carbs_g, fiber_g,
+          per100_kcal, per100_protein_g, per100_fat_g, per100_carbs_g, per100_fiber_g,
+          nutrition_source, kcal_warning, confidence,
           ai_name, ai_grams, ai_kcal, ai_protein_g, ai_fat_g, ai_carbs_g, corrected
-        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       )
       .bind(
         mealId,
@@ -178,6 +250,14 @@ export async function insertMeal(
         item.protein_g,
         item.fat_g,
         item.carbs_g,
+        item.fiber_g ?? 0,
+        per.kcal,
+        per.protein_g,
+        per.fat_g,
+        per.carbs_g,
+        per.fiber_g,
+        item.source === "label" ? "label" : "estimated",
+        item.kcal_warning ? 1 : 0,
         item.confidence ?? null,
         item.ai_name ?? item.name,
         item.ai_grams ?? item.grams,
@@ -206,27 +286,67 @@ export async function updateMealItem(
   db: D1Database,
   userId: number,
   itemId: number,
-  patch: Partial<Pick<MealItemRecord, "name" | "grams" | "kcal" | "protein_g" | "fat_g" | "carbs_g">>,
+  patch: Partial<Pick<MealItemRecord, "name" | "grams" | "kcal" | "protein_g" | "fat_g" | "carbs_g" | "fiber_g">>,
 ): Promise<MealItemRecord> {
   const row = await db
     .prepare("SELECT * FROM meal_items WHERE id = ? AND user_id = ?")
     .bind(itemId, userId)
     .first<Record<string, unknown>>();
   if (!row) throw new HttpError("Блюдо не найдено", 404);
+  const current = mapItem(row);
+  const nextGrams = patch.grams ?? current.grams;
+  const scaled =
+    patch.grams != null && patch.kcal == null
+      ? applyPortionMath(current, nextGrams)
+      : applyPortionMath(
+          {
+            ...current,
+            grams: nextGrams,
+            kcal: patch.kcal ?? current.kcal,
+            protein_g: patch.protein_g ?? current.protein_g,
+            fat_g: patch.fat_g ?? current.fat_g,
+            carbs_g: patch.carbs_g ?? current.carbs_g,
+            fiber_g: patch.fiber_g ?? current.fiber_g,
+          },
+          nextGrams,
+        );
   const next = {
-    name: patch.name ?? String(row.name),
-    grams: patch.grams ?? Number(row.grams),
-    kcal: patch.kcal ?? Number(row.kcal),
-    protein_g: patch.protein_g ?? Number(row.protein_g),
-    fat_g: patch.fat_g ?? Number(row.fat_g),
-    carbs_g: patch.carbs_g ?? Number(row.carbs_g),
+    name: capitalizeDishName(patch.name ?? current.name) || current.name,
+    grams: scaled.grams,
+    kcal: scaled.kcal,
+    protein_g: scaled.protein_g,
+    fat_g: scaled.fat_g,
+    carbs_g: scaled.carbs_g,
+    fiber_g: scaled.fiber_g ?? 0,
+    per_100g: scaled.per_100g ?? current.per_100g,
+    source: scaled.source === "label" ? "label" : current.source,
+    kcal_warning: Boolean(scaled.kcal_warning),
   };
   await db
     .prepare(
-      `UPDATE meal_items SET name = ?, grams = ?, kcal = ?, protein_g = ?, fat_g = ?, carbs_g = ?, corrected = 1
+      `UPDATE meal_items SET name = ?, grams = ?, kcal = ?, protein_g = ?, fat_g = ?, carbs_g = ?, fiber_g = ?,
+        per100_kcal = ?, per100_protein_g = ?, per100_fat_g = ?, per100_carbs_g = ?, per100_fiber_g = ?,
+        nutrition_source = ?, kcal_warning = ?, corrected = 1
        WHERE id = ? AND user_id = ?`,
     )
-    .bind(next.name, next.grams, next.kcal, next.protein_g, next.fat_g, next.carbs_g, itemId, userId)
+    .bind(
+      next.name,
+      next.grams,
+      next.kcal,
+      next.protein_g,
+      next.fat_g,
+      next.carbs_g,
+      next.fiber_g,
+      next.per_100g.kcal,
+      next.per_100g.protein_g,
+      next.per_100g.fat_g,
+      next.per_100g.carbs_g,
+      next.per_100g.fiber_g,
+      next.source,
+      next.kcal_warning ? 1 : 0,
+      itemId,
+      userId,
+    )
     .run();
   const updated = await db
     .prepare("SELECT * FROM meal_items WHERE id = ? AND user_id = ?")

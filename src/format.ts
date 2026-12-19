@@ -28,3 +28,15 @@ export function ruDate(iso: string): string {
   if (!y || !m || !d) return iso;
   return new Date(y, m - 1, d).toLocaleDateString("ru-RU", { day: "numeric", month: "short" });
 }
+
+export function ruTime(iso: string): string {
+  const date = new Date(iso);
+  if (Number.isNaN(date.getTime())) return "";
+  return date.toLocaleTimeString("ru-RU", { hour: "2-digit", minute: "2-digit" });
+}
+
+export function parseGrams(value: string): number | null {
+  const n = Number(String(value).replace(",", ".").replace(/[^\d.]/g, ""));
+  if (!Number.isFinite(n) || n <= 0) return null;
+  return n;
+}

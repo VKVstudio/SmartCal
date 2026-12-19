@@ -1,8 +1,9 @@
 import { json, withUser } from "../../lib/handler";
 import { HttpError, readJson } from "../../lib/http";
-import { getSummary, insertMeal, listMeals, refreshHabits, userToday } from "../../lib/store";
+import { getSummary, insertMeal, listMeals, prepareMealItem, refreshHabits, userToday } from "../../lib/store";
 import { requireDate, requireMealType, requireSource, sanitizeText } from "../../lib/validate";
 import type { RecognitionItem } from "../../../shared/types";
+import { normalizeItem } from "../../../shared/recognition";
 
 export const onRequestGet = withUser(async ({ request, env, user }) => {
   const url = new URL(request.url);
@@ -22,19 +23,25 @@ export const onRequestPost = withUser(async ({ request, env, user }) => {
   }>(request);
   const today = await userToday(env.DB, user.id, env.APP_TIMEZONE || "Asia/Yerevan");
   const date = requireDate(body.date, today);
-  const items = (body.items || []).map((item) => ({
-    name: sanitizeText(item.name, 120) || "Блюдо",
-    grams: Math.max(0, Number(item.grams) || 0),
-    kcal: Math.max(0, Number(item.kcal) || 0),
-    protein_g: Math.max(0, Number(item.protein_g) || 0),
-    fat_g: Math.max(0, Number(item.fat_g) || 0),
-    carbs_g: Math.max(0, Number(item.carbs_g) || 0),
-    confidence: Number(item.confidence) || 0,
-    notes: sanitizeText(item.notes, 240),
-    ai_name: item.ai_name,
-    ai_grams: item.ai_grams,
-    ai_kcal: item.ai_kcal,
-  }));
+  const items = (body.items || [])
+    .map((item) => {
+      const normalized = normalizeItem(
+        {
+          ...item,
+          name: sanitizeText(item.name, 120) || "Блюдо",
+          notes: sanitizeText(item.notes, 240),
+        },
+        item.source === "label" ? "label" : "estimated",
+      );
+      if (!normalized) return null;
+      return prepareMealItem({
+        ...normalized,
+        ai_name: item.ai_name,
+        ai_grams: item.ai_grams,
+        ai_kcal: item.ai_kcal,
+      });
+    })
+    .filter((item): item is NonNullable<typeof item> => item !== null);
   if (!items.length) throw new HttpError("Добавьте хотя бы одно блюдо", 400);
   const meal = await insertMeal(env.DB, user.id, {
     date,

@@ -49,6 +49,12 @@ describe.skipIf(!base)("live API", () => {
     });
     expect(bad.status).toBe(400);
 
+    const noPhoto = await fetch(`${base}/api/analyze/photo`, {
+      method: "POST",
+      headers: { cookie: a.cookie },
+    });
+    expect(noPhoto.status).toBe(400);
+
     const checkin = await fetch(`${base}/api/health/checkins`, {
       method: "POST",
       headers: { "content-type": "application/json", cookie: a.cookie },
