@@ -1,0 +1,33 @@
+{
+  "name": "smartcal",
+  "private": true,
+  "version": "1.0.0",
+  "description": "SmartCal — русскоязычный трекер калорий и БЖУ (PWA на Cloudflare Pages + D1)",
+  "type": "module",
+  "scripts": {
+    "dev": "vite",
+    "build": "tsc -p tsconfig.app.json --noEmit && vite build",
+    "preview": "vite preview",
+    "typecheck": "tsc -p tsconfig.app.json --noEmit && tsc -p tsconfig.functions.json --noEmit && tsc -p tsconfig.node.json --noEmit",
+    "test": "vitest run",
+    "test:watch": "vitest",
+    "db:migrate:local": "wrangler d1 migrations apply smartcal-db --local",
+    "db:seed:local": "node scripts/seed.mjs --local",
+    "db:reset:local": "rm -rf .wrangler/state && npm run db:migrate:local && npm run db:seed:local",
+    "pages:dev": "npm run db:migrate:local && npm run db:seed:local && npm run build && wrangler pages dev dist --port 8788 --ip 127.0.0.1",
+    "pages:dev:only": "wrangler pages dev dist --port 8788 --ip 127.0.0.1"
+  },
+  "engines": {
+    "node": ">=20"
+  },
+  "devDependencies": {
+    "@cloudflare/workers-types": "^4.20251217.0",
+    "@types/node": "^22.10.2",
+    "better-sqlite3": "^11.8.1",
+    "typescript": "^5.7.2",
+    "vite": "^6.0.6",
+    "vitest": "^2.1.8",
+    "wrangler": "^3.99.0",
+    "@types/better-sqlite3": "^7.6.12"
+  }
+}

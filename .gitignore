@@ -1,0 +1,27 @@
+# Dependencies
+node_modules/
+
+# Build
+dist/
+.vite/
+
+# Wrangler / local D1
+.wrangler/
+.dev.vars
+
+# Secrets and local env
+.env
+.env.*
+!.env.example
+
+# Logs and OS
+*.log
+.DS_Store
+Thumbs.db
+
+# Tests / coverage
+coverage/
+
+# Local models and media (not used in production)
+models/
+*.gguf

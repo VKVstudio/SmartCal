@@ -1,0 +1,66 @@
+export class ApiError extends Error {
+  status: number;
+  constructor(message: string, status: number) {
+    super(message);
+    this.status = status;
+  }
+}
+
+async function parse(response: Response) {
+  const type = response.headers.get("content-type") || "";
+  if (type.includes("application/json")) return response.json();
+  return response.text();
+}
+
+export async function api<T>(path: string, init: RequestInit = {}): Promise<T> {
+  const headers = new Headers(init.headers);
+  if (init.body && !(init.body instanceof FormData) && !headers.has("content-type")) {
+    headers.set("content-type", "application/json");
+  }
+  const response = await fetch(path, { ...init, headers, credentials: "include" });
+  const data = await parse(response);
+  if (!response.ok) {
+    const message = typeof data === "object" && data && "error" in data ? String((data as { error: string }).error) : "Ошибка запроса";
+    throw new ApiError(message, response.status);
+  }
+  return data as T;
+}
+
+export const client = {
+  health: () => api<{ ok: boolean; demo_ai: boolean }>("/api/health"),
+  accounts: () => api<{ accounts: Array<{ username: string; display_name: string; onboarding_complete: boolean }> }>("/api/auth/accounts"),
+  login: (username: string, pin: string) => api<{ user: unknown }>("/api/auth/login", { method: "POST", body: JSON.stringify({ username, pin }) }),
+  logout: () => api("/api/auth/logout", { method: "POST" }),
+  me: () => api<any>("/api/auth/me"),
+  summary: (date?: string) => api<any>(`/api/summary${date ? `?date=${date}` : ""}`),
+  habits: () => api<any>("/api/habits"),
+  history: (days: number) => api<any>(`/api/history?days=${days}`),
+  analyzeText: (text: string, source: "text" | "voice") =>
+    api<any>("/api/analyze/text", { method: "POST", body: JSON.stringify({ text, source }) }),
+  analyzePhoto: (file: Blob, comment: string) => {
+    const form = new FormData();
+    form.set("image", file, "meal.jpg");
+    form.set("comment", comment);
+    return api<any>("/api/analyze/photo", { method: "POST", body: form });
+  },
+  saveMeal: (payload: unknown) => api<any>("/api/meals", { method: "POST", body: JSON.stringify(payload) }),
+  deleteMeal: (id: number, date: string) => api(`/api/meals/${id}?date=${date}`, { method: "DELETE" }),
+  patchItem: (id: number, payload: unknown) => api(`/api/meal-items/${id}`, { method: "PATCH", body: JSON.stringify(payload) }),
+  deleteItem: (id: number) => api(`/api/meal-items/${id}`, { method: "DELETE" }),
+  saveWeight: (weight_kg: number) => api("/api/weights", { method: "POST", body: JSON.stringify({ weight_kg }) }),
+  saveSteps: (steps: number) => api("/api/steps", { method: "POST", body: JSON.stringify({ steps }) }),
+  checkinGet: () => api<any>("/api/health/checkins"),
+  checkinSave: (payload: unknown) => api("/api/health/checkins", { method: "POST", body: JSON.stringify(payload) }),
+  healthProfile: () => api<any>("/api/health/profile"),
+  saveHealthProfile: (payload: unknown) => api("/api/health/profile", { method: "PUT", body: JSON.stringify(payload) }),
+  planGet: () => api<any>("/api/coach/plan"),
+  planMake: () => api<any>("/api/coach/plan", { method: "POST", body: JSON.stringify({}) }),
+  advice: (question = "") => api<any>("/api/coach/advice", { method: "POST", body: JSON.stringify({ question }) }),
+  completeWorkout: (id: number, completed: boolean) =>
+    api("/api/workouts/complete", { method: "POST", body: JSON.stringify({ id, completed }) }),
+  settingsGet: () => api<any>("/api/settings"),
+  settingsSave: (payload: unknown) => api("/api/settings", { method: "PUT", body: JSON.stringify(payload) }),
+  profileSave: (payload: unknown) => api("/api/profile", { method: "PUT", body: JSON.stringify(payload) }),
+  pinSave: (current_pin: string, next_pin: string) =>
+    api("/api/auth/pin", { method: "POST", body: JSON.stringify({ current_pin, next_pin }) }),
+};

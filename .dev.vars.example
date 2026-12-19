@@ -1,0 +1,21 @@
+# Скопируйте в .dev.vars и подставьте свои значения.
+# Файл .dev.vars читает Wrangler при локальном `wrangler pages dev`.
+# Секреты никогда не коммитьте и не кладите в переменные VITE_*.
+
+# Ключ OpenRouter. Если пусто — API работает в демо-режиме (локальный разбор без модели).
+OPENROUTER_API_KEY=
+
+# Секрет для подписи cookie сессии (HMAC-SHA256). Сгенерируйте длинную случайную строку.
+SESSION_SECRET=dev-only-change-me-smartcal-session-secret
+
+# Модели OpenRouter
+OPENROUTER_MODEL=qwen/qwen4-35b-a3b
+OPENROUTER_FALLBACK_MODEL=qwen/qwen3.8-flash
+OPENROUTER_FALLBACK_MODEL_2=google/gemini-2.5-flash
+
+# Часовой пояс по умолчанию для новых пользователей
+APP_TIMEZONE=Asia/Yerevan
+
+# PIN для локального сида двух пользователей (только local D1)
+SEED_USER1_PIN=1950
+SEED_USER2_PIN=2026

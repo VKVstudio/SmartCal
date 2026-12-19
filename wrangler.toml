@@ -1,0 +1,18 @@
+name = "smartcal"
+pages_build_output_dir = "./dist"
+compatibility_date = "2026-12-16"
+compatibility_flags = ["nodejs_compat"]
+
+[vars]
+OPENROUTER_MODEL = "qwen/qwen4-35b-a3b"
+OPENROUTER_FALLBACK_MODEL = "qwen/qwen3.8-flash"
+OPENROUTER_FALLBACK_MODEL_2 = "google/gemini-2.5-flash"
+OPENROUTER_BASE_URL = "https://openrouter.ai/api/v1"
+APP_BASE_URL = "https://smartcal.vkvstudio.com"
+APP_TIMEZONE = "Asia/Yerevan"
+
+[[d1_databases]]
+binding = "DB"
+database_name = "smartcal-db"
+database_id = "d904db1a-ff84-46bd-a97a-bca818456b1a"
+migrations_dir = "migrations"
