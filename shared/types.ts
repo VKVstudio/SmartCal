@@ -1,10 +1,27 @@
 export type MealType = "breakfast" | "lunch" | "dinner" | "snack";
 export type MealSource = "photo" | "text" | "voice" | "repeat" | "manual";
+export type NutritionSource = "label" | "estimated";
+export type ImageType =
+  | "plate"
+  | "nutrition_label"
+  | "packaging_front"
+  | "receipt_or_screen"
+  | "unreadable"
+  | "not_food";
+export type PhotoModeHint = "auto" | "plate" | "label";
 export type Sex = "male" | "female" | "other";
 export type FitnessLevel = "beginner" | "intermediate" | "advanced";
 export type Equipment = "walking_only" | "home" | "gym";
 export type PreferredPace = "gentle" | "moderate" | "steady";
 export type WorkoutKind = "walk" | "strength" | "mobility" | "recovery" | "cardio";
+
+export interface Per100g {
+  kcal: number;
+  protein_g: number;
+  fat_g: number;
+  carbs_g: number;
+  fiber_g: number;
+}
 
 export interface RecognitionItem {
   name: string;
@@ -13,6 +30,10 @@ export interface RecognitionItem {
   protein_g: number;
   fat_g: number;
   carbs_g: number;
+  fiber_g: number;
+  per_100g: Per100g;
+  source: NutritionSource;
+  kcal_warning: boolean;
   confidence: number;
   notes: string;
 }
@@ -31,6 +52,9 @@ export interface RecognitionResult {
   needs_clarification: boolean;
   clarification_question: string;
   notes: string;
+  image_type: ImageType | null;
+  reject: boolean;
+  reject_message: string;
 }
 
 export interface AnalyzeResponse extends RecognitionResult {
@@ -73,6 +97,10 @@ export interface MealItemRecord {
   protein_g: number;
   fat_g: number;
   carbs_g: number;
+  fiber_g: number;
+  per_100g: Per100g;
+  source: NutritionSource;
+  kcal_warning: boolean;
   confidence: number | null;
   ai_name: string | null;
   ai_grams: number | null;
@@ -229,6 +257,15 @@ export interface CoachAdviceResponse {
 }
 
 export const MEAL_TYPES: MealType[] = ["breakfast", "lunch", "dinner", "snack"];
+
+export const IMAGE_TYPES: ImageType[] = [
+  "plate",
+  "nutrition_label",
+  "packaging_front",
+  "receipt_or_screen",
+  "unreadable",
+  "not_food",
+];
 
 export const BADGE_CATALOG: Array<{ key: string; title: string; hint: string }> = [
   { key: "first_meal", title: "Первая запись", hint: "Записал еду хотя бы раз" },

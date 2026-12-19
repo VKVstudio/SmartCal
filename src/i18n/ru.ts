@@ -23,6 +23,18 @@ export const ru = {
   fat: "Жиры",
   carbs: "Углеводы",
   photo: "Фото",
+  takePhoto: "Снять фото",
+  fromGallery: "Из галереи",
+  photoModeAuto: "Авто",
+  photoModePlate: "Блюдо",
+  photoModeLabel: "Этикетка",
+  photoSheetTitle: "Фото еды",
+  photoPickHint: "Снимите тарелку или этикетку — или выберите снимок из галереи.",
+  deleteMealConfirm: "Точно удалить?",
+  sourceLabel: "этикетка",
+  sourceEstimated: "оценка",
+  gramsUnit: "г",
+  labelKcalWarning: "Калории на этикетке сильно расходятся с БЖУ — проверьте цифры.",
   voice: "Голос",
   text: "Текст",
   breakfast: "Завтрак",
@@ -72,4 +84,13 @@ export const mealTypeLabel: Record<string, string> = {
   lunch: ru.lunch,
   dinner: ru.dinner,
   snack: ru.snack,
+};
+
+export const imageTypeLabel: Record<string, string> = {
+  plate: "Тарелка",
+  nutrition_label: "Этикетка",
+  packaging_front: "Упаковка",
+  receipt_or_screen: "Чек",
+  unreadable: "Нечитаемо",
+  not_food: "Не еда",
 };

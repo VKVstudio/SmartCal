@@ -5,6 +5,7 @@ import { describe, expect, it } from "vitest";
 function openDb() {
   const db = new Database(":memory:");
   db.exec(readFileSync("migrations/0001_init.sql", "utf8"));
+  db.exec(readFileSync("migrations/0002_nutrition_source.sql", "utf8"));
   db.exec(`
     INSERT INTO users (id, username, display_name, pin_hash, onboarding_complete, created_at)
     VALUES (1, 'valerii', 'Валерий', 'x', 1, 'now'), (2, 'user2', 'Второй', 'y', 1, 'now');

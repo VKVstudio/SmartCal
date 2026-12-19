@@ -1,8 +1,10 @@
 import "./styles.css";
 import { client, ApiError } from "./api";
-import { escapeHtml, n0, n1, pct, ruDate } from "./format";
-import { compressImage } from "./image";
-import { mealTypeLabel, ru } from "./i18n/ru";
+import { escapeHtml, n0, n1, parseGrams, pct, ruDate, ruTime } from "./format";
+import { compressImage, validateImageFile } from "./image";
+import { imageTypeLabel, mealTypeLabel, ru } from "./i18n/ru";
+import { applyPortionMath, capitalizeDishName, roundTotals, sumItems } from "../shared/nutrition";
+import { canSavePhotoDraft } from "../shared/photo";
 import { PASSWORD_MAX_LENGTH } from "../shared/password";
 import { canListen, listenRu, speakRu } from "./speech";
 
@@ -26,8 +28,10 @@ const state: {
   loading: boolean;
   sheet: "photo" | "text" | "voice" | "review" | null;
   photoComment: string;
+  photoMode: "auto" | "plate" | "label";
   textValue: string;
   listening: boolean;
+  deleteConfirmMealId: number | null;
 } = {
   tab: "today",
   me: null,
@@ -46,9 +50,13 @@ const state: {
   loading: false,
   sheet: null,
   photoComment: "",
+  photoMode: "auto",
   textValue: "",
   listening: false,
+  deleteConfirmMealId: null,
 };
+
+const gramTimers = new Map<string, number>();
 
 const app = document.querySelector<HTMLDivElement>("#app")!;
 
@@ -229,7 +237,7 @@ function todayView() {
         </div>
       </section>
       <section class="card span-7">
-        <h3>Дневник</h3>
+        <div class="spread"><h3>Дневник</h3><span class="muted" data-day-kcal>${kbjuLine(s.eaten)}</span></div>
         ${s.meals.length ? meals : `<p class="muted">${ru.emptyMeals}</p>`}
       </section>
       <section class="card span-5 stack">
@@ -281,30 +289,51 @@ function macro(label: string, value: number, target: number, cls: string) {
   return `<div class="macro"><label><span>${label}</span><span>${n1(value)} / ${n0(target)} г</span></label><div class="bar ${cls}"><i style="width:${pct(value, target)}%"></i></div></div>`;
 }
 
+function sourceBadge(source: string) {
+  const label = source === "label" ? ru.sourceLabel : ru.sourceEstimated;
+  return `<span class="source-badge ${source === "label" ? "label" : ""}">${label}</span>`;
+}
+
+function kbjuLine(item: { kcal: number; protein_g: number; fat_g: number; carbs_g: number }) {
+  return `${n0(item.kcal)}\u00a0ккал · Б\u00a0${n1(item.protein_g)} · Ж\u00a0${n1(item.fat_g)} · У\u00a0${n1(item.carbs_g)}`;
+}
+
+function gramsField(attrs: string, value: number | string) {
+  return `<label class="grams-wrap"><input class="grams-input" ${attrs} value="${value}" inputmode="decimal" min="0.1" step="1" /><span>${ru.gramsUnit}</span></label>`;
+}
+
 function mealGroup(type: string, meals: any[]) {
   if (!meals.length) return "";
-  return `<div class="meal-group"><strong>${mealTypeLabel[type]}</strong>${meals
-    .map(
-      (meal) => `
-      <div>
+  return `<div class="meal-group">${meals
+    .map((meal) => {
+      const totals = roundTotals(sumItems(meal.items || []));
+      const time = ruTime(meal.eaten_at);
+      const confirming = state.deleteConfirmMealId === meal.id;
+      return `
+      <article class="meal-card">
+        <div class="spread meal-card-head">
+          <strong>${mealTypeLabel[type]}${time ? ` · ${time}` : ""}</strong>
+          <span class="muted" data-meal-kcal="${meal.id}">${kbjuLine(totals)}</span>
+        </div>
         ${meal.items
           .map(
             (item: any) => `
           <div class="meal-item">
             <div>
-              <div>${escapeHtml(item.name)}</div>
-              <div class="muted">${n0(item.kcal)} ккал · Б ${n1(item.protein_g)} · Ж ${n1(item.fat_g)} · У ${n1(item.carbs_g)}</div>
+              <input class="name-input" data-name="${item.id}" value="${escapeHtml(capitalizeDishName(item.name || ""))}" />
+              <div class="muted" data-item-macros="${item.id}">${kbjuLine(item)} ${sourceBadge(item.source)}</div>
+              ${item.kcal_warning ? `<div class="warn">${ru.labelKcalWarning}</div>` : ""}
             </div>
             <div class="row">
-              <input class="grams-input" data-grams="${item.id}" value="${item.grams}" inputmode="decimal" />
+              ${gramsField(`data-grams="${item.id}"`, item.grams)}
               <button class="btn ghost" data-del-item="${item.id}">×</button>
             </div>
           </div>`,
           )
           .join("")}
-        <button class="btn ghost" data-del-meal="${meal.id}">Удалить приём</button>
-      </div>`,
-    )
+        <button class="btn ${confirming ? "danger" : "ghost"}" data-del-meal="${meal.id}">${confirming ? ru.deleteMealConfirm : "Удалить приём"}</button>
+      </article>`;
+    })
     .join("")}</div>`;
 }
 
@@ -505,10 +534,20 @@ function sheetView() {
   if (state.sheet === "review") return reviewSheet();
   if (state.sheet === "photo") {
     return `<div class="sheet" data-close-sheet><div class="card stack" data-sheet-card>
-      <h3>Фото тарелки</h3>
-      <input id="photo-file" type="file" accept="image/*" capture="environment" />
+      <h3>${ru.photoSheetTitle}</h3>
+      <p class="muted">${ru.photoPickHint}</p>
+      <div class="mode-chips">
+        <button type="button" class="chip ${state.photoMode === "auto" ? "on" : ""}" data-photo-mode="auto">${ru.photoModeAuto}</button>
+        <button type="button" class="chip ${state.photoMode === "plate" ? "on" : ""}" data-photo-mode="plate">${ru.photoModePlate}</button>
+        <button type="button" class="chip ${state.photoMode === "label" ? "on" : ""}" data-photo-mode="label">${ru.photoModeLabel}</button>
+      </div>
+      <div class="photo-actions">
+        <button class="btn" type="button" id="photo-camera-btn">${ru.takePhoto}</button>
+        <button class="btn secondary" type="button" id="photo-gallery-btn">${ru.fromGallery}</button>
+      </div>
+      <input id="photo-camera" class="visually-hidden" type="file" accept="image/*" capture="environment" />
+      <input id="photo-gallery" class="visually-hidden" type="file" accept="image/*" />
       <input class="field" id="photo-comment" placeholder="Комментарий, если хочется" value="${escapeHtml(state.photoComment)}" />
-      <button class="btn" id="photo-go">${ru.analyze}</button>
       <button class="btn ghost" data-close-sheet>${ru.cancel}</button>
     </div></div>`;
   }
@@ -523,20 +562,28 @@ function sheetView() {
 
 function reviewSheet() {
   const d = state.draft;
+  const badge = d.image_type ? imageTypeLabel[d.image_type] || "" : "";
+  const totals = roundTotals(sumItems(d.items || []));
   return `<div class="sheet" data-close-sheet><div class="card stack" data-sheet-card>
-    <h3>${ru.review}</h3>
+    <div class="spread"><h3>${ru.review}</h3>${badge ? `<span class="source-badge">${escapeHtml(badge)}</span>` : ""}</div>
     ${d.demo ? `<div class="banner">${ru.demoBanner}</div>` : ""}
     <p class="muted">${escapeHtml(d.meal_guess || "")}</p>
+    ${d.notes && !d.demo ? `<p class="muted">${escapeHtml(d.notes)}</p>` : ""}
     ${d.needs_clarification ? `<p>${escapeHtml(d.clarification_question || "")}</p>` : ""}
     <label>Приём<select class="field" id="meal-type">${["breakfast", "lunch", "dinner", "snack"].map((t) => `<option value="${t}" ${state.mealType === t ? "selected" : ""}>${mealTypeLabel[t]}</option>`).join("")}</select></label>
     ${(d.items || [])
       .map(
         (item: any, i: number) => `<div class="meal-item">
-        <div><input class="field" data-draft-name="${i}" value="${escapeHtml(item.name)}" /><div class="muted">${n0(item.kcal)} ккал · уверенность ${Math.round((item.confidence || 0) * 100)}%</div></div>
-        <input class="grams-input" data-draft-grams="${i}" value="${item.grams}" />
+        <div>
+          <input class="field" data-draft-name="${i}" value="${escapeHtml(item.name)}" />
+          <div class="muted" data-draft-macros="${i}">${kbjuLine(item)} ${sourceBadge(item.source)} · уверенность ${Math.round((item.confidence || 0) * 100)}%</div>
+          ${item.kcal_warning ? `<div class="warn">${ru.labelKcalWarning}</div>` : ""}
+        </div>
+        ${gramsField(`data-draft-grams="${i}"`, item.grams)}
       </div>`,
       )
       .join("")}
+    <div class="muted" data-draft-total>Итого: ${kbjuLine(totals)}</div>
     <button class="btn" id="save-draft">${ru.save}</button>
     <button class="btn ghost" data-close-sheet>${ru.cancel}</button>
   </div></div>`;
@@ -626,25 +673,58 @@ function bindShell() {
   });
   app.querySelector("[data-sheet-card]")?.addEventListener("click", (event) => event.stopPropagation());
 
-  app.querySelector("#photo-go")?.addEventListener("click", async () => {
-    const file = app.querySelector<HTMLInputElement>("#photo-file")?.files?.[0];
-    if (!file) return toast("Сначала выбери фото");
-    state.photoComment = app.querySelector<HTMLInputElement>("#photo-comment")?.value || "";
-    try {
-      toast("Сжимаю фото…");
-      const blob = await compressImage(file);
-      state.draft = await client.analyzePhoto(blob, state.photoComment);
-      state.sheet = "review";
+  app.querySelectorAll<HTMLButtonElement>("[data-photo-mode]").forEach((btn) => {
+    btn.onclick = () => {
+      state.photoComment = app.querySelector<HTMLInputElement>("#photo-comment")?.value || state.photoComment;
+      state.photoMode = (btn.dataset.photoMode as typeof state.photoMode) || "auto";
       render();
-    } catch (err) {
-      toast(err instanceof Error ? err.message : ru.errorGeneric);
-    }
+    };
   });
+  const bindPhotoInput = (input: HTMLInputElement | null) => {
+    if (!input) return;
+    input.onchange = async () => {
+      const file = input.files?.[0];
+      input.value = "";
+      if (!file) return;
+      const invalid = validateImageFile(file);
+      if (invalid) return toast(invalid);
+      state.photoComment = app.querySelector<HTMLInputElement>("#photo-comment")?.value || "";
+      try {
+        toast("Сжимаю фото…");
+        const blob = await compressImage(file);
+        const draft = await client.analyzePhoto(blob, state.photoComment, state.photoMode);
+        if (!canSavePhotoDraft(draft)) {
+          toast(draft.reject_message || draft.notes || "Не получилось разобрать фото. Выберите другой снимок.");
+          return;
+        }
+        state.draft = draft;
+        state.sheet = "review";
+        render();
+      } catch (err) {
+        toast(err instanceof Error ? err.message : ru.errorGeneric);
+      }
+    };
+  };
+  app.querySelector("#photo-camera-btn")?.addEventListener("click", () => {
+    state.photoComment = app.querySelector<HTMLInputElement>("#photo-comment")?.value || "";
+    app.querySelector<HTMLInputElement>("#photo-camera")?.click();
+  });
+  app.querySelector("#photo-gallery-btn")?.addEventListener("click", () => {
+    state.photoComment = app.querySelector<HTMLInputElement>("#photo-comment")?.value || "";
+    app.querySelector<HTMLInputElement>("#photo-gallery")?.click();
+  });
+  bindPhotoInput(app.querySelector<HTMLInputElement>("#photo-camera"));
+  bindPhotoInput(app.querySelector<HTMLInputElement>("#photo-gallery"));
 
   app.querySelector("#text-go")?.addEventListener("click", async () => {
     state.textValue = app.querySelector<HTMLTextAreaElement>("#text-value")?.value || "";
     try {
-      state.draft = await client.analyzeText(state.textValue, state.sheet === "voice" ? "voice" : "text");
+      const draft = await client.analyzeText(state.textValue, state.sheet === "voice" ? "voice" : "text");
+      if (!draft.items?.length) {
+        toast("Не разобрал блюда. Напиши чуть конкретнее.");
+        return;
+      }
+      state.draft = draft;
       state.sheet = "review";
       render();
     } catch (err) {
@@ -667,24 +747,48 @@ function bindShell() {
     );
   });
 
+  const syncDraftFromDom = () => {
+    (state.draft.items || []).forEach((item: any, i: number) => {
+      const name = app.querySelector<HTMLInputElement>(`[data-draft-name="${i}"]`)?.value;
+      const grams = parseGrams(app.querySelector<HTMLInputElement>(`[data-draft-grams="${i}"]`)?.value || "");
+      if (name) item.name = capitalizeDishName(name);
+      if (grams) Object.assign(item, applyPortionMath(item, grams));
+    });
+  };
+  app.querySelectorAll<HTMLInputElement>("[data-draft-grams]").forEach((input) => {
+    const recalc = () => {
+      const i = Number(input.dataset.draftGrams);
+      const grams = parseGrams(input.value);
+      if (!grams || !state.draft?.items?.[i]) return;
+      const next = applyPortionMath(state.draft.items[i], grams);
+      state.draft.items[i] = next;
+      const macros = app.querySelector(`[data-draft-macros="${i}"]`);
+      if (macros) macros.innerHTML = `${kbjuLine(next)} ${sourceBadge(next.source)} · уверенность ${Math.round((next.confidence || 0) * 100)}%`;
+      const totals = roundTotals(sumItems(state.draft.items));
+      const totalEl = app.querySelector("[data-draft-total]");
+      if (totalEl) totalEl.textContent = `Итого: ${kbjuLine(totals)}`;
+    };
+    input.oninput = recalc;
+    input.onchange = recalc;
+  });
   app.querySelector("#save-draft")?.addEventListener("click", async () => {
+    syncDraftFromDom();
     const items = (state.draft.items || []).map((item: any, i: number) => {
-      const grams = Number(app.querySelector<HTMLInputElement>(`[data-draft-grams="${i}"]`)?.value || item.grams);
-      const name = app.querySelector<HTMLInputElement>(`[data-draft-name="${i}"]`)?.value || item.name;
-      const factor = item.grams ? grams / item.grams : 1;
+      const grams = parseGrams(app.querySelector<HTMLInputElement>(`[data-draft-grams="${i}"]`)?.value || "") || item.grams;
+      const name = capitalizeDishName(app.querySelector<HTMLInputElement>(`[data-draft-name="${i}"]`)?.value || item.name);
+      const scaled = applyPortionMath(item, grams);
       return {
-        ...item,
+        ...scaled,
         name,
-        grams,
-        kcal: Math.round(item.kcal * factor),
-        protein_g: Math.round(item.protein_g * factor * 10) / 10,
-        fat_g: Math.round(item.fat_g * factor * 10) / 10,
-        carbs_g: Math.round(item.carbs_g * factor * 10) / 10,
         ai_name: item.name,
         ai_grams: item.grams,
         ai_kcal: item.kcal,
       };
     });
+    if (items.some((item: any) => !(item.grams > 0))) {
+      toast("Вес должен быть больше нуля");
+      return;
+    }
     const mealType = app.querySelector<HTMLSelectElement>("#meal-type")?.value || state.mealType;
     await client.saveMeal({
       meal_type: mealType,
@@ -700,9 +804,66 @@ function bindShell() {
     render();
   });
 
+  const findDiaryItem = (id: number) => {
+    for (const meal of state.summary?.meals || []) {
+      const item = (meal.items || []).find((row: any) => row.id === id);
+      if (item) return { meal, item };
+    }
+    return null;
+  };
+  const refreshDiaryTotals = () => {
+    const meals = state.summary?.meals || [];
+    for (const meal of meals) {
+      const totals = roundTotals(sumItems(meal.items || []));
+      const el = app.querySelector(`[data-meal-kcal="${meal.id}"]`);
+      if (el) el.textContent = kbjuLine(totals);
+    }
+    const day = roundTotals(sumItems(meals.flatMap((meal: any) => meal.items || [])));
+    const dayEl = app.querySelector("[data-day-kcal]");
+    if (dayEl) dayEl.textContent = kbjuLine(day);
+  };
   app.querySelectorAll<HTMLInputElement>("[data-grams]").forEach((input) => {
+    const commit = async () => {
+      const grams = parseGrams(input.value);
+      if (!grams) {
+        toast("Вес должен быть больше нуля");
+        return;
+      }
+      await client.patchItem(Number(input.dataset.grams), { grams });
+      await refreshAll();
+      render();
+    };
+    input.oninput = () => {
+      const grams = parseGrams(input.value);
+      const found = findDiaryItem(Number(input.dataset.grams));
+      if (!grams || !found) return;
+      Object.assign(found.item, applyPortionMath(found.item, grams));
+      const macros = app.querySelector(`[data-item-macros="${found.item.id}"]`);
+      if (macros) macros.innerHTML = `${kbjuLine(found.item)} ${sourceBadge(found.item.source)}`;
+      refreshDiaryTotals();
+      const key = String(input.dataset.grams);
+      const prev = gramTimers.get(key);
+      if (prev) window.clearTimeout(prev);
+      gramTimers.set(
+        key,
+        window.setTimeout(() => {
+          commit().catch(() => toast(ru.errorGeneric));
+        }, 400),
+      );
+    };
+    input.onchange = () => {
+      const key = String(input.dataset.grams);
+      const prev = gramTimers.get(key);
+      if (prev) window.clearTimeout(prev);
+      commit().catch(() => toast(ru.errorGeneric));
+    };
+  });
+  app.querySelectorAll<HTMLInputElement>("[data-name]").forEach((input) => {
     input.onchange = async () => {
-      await client.patchItem(Number(input.dataset.grams), { grams: Number(input.value) });
+      const name = capitalizeDishName(input.value);
+      if (!name) return toast("Название не должно быть пустым");
+      input.value = name;
+      await client.patchItem(Number(input.dataset.name), { name });
       await refreshAll();
       render();
     };
@@ -716,7 +877,20 @@ function bindShell() {
   });
   app.querySelectorAll<HTMLButtonElement>("[data-del-meal]").forEach((btn) => {
     btn.onclick = async () => {
-      await client.deleteMeal(Number(btn.dataset.delMeal), state.summary.date);
+      const id = Number(btn.dataset.delMeal);
+      if (state.deleteConfirmMealId !== id) {
+        state.deleteConfirmMealId = id;
+        render();
+        window.setTimeout(() => {
+          if (state.deleteConfirmMealId === id) {
+            state.deleteConfirmMealId = null;
+            if (state.tab === "today") render();
+          }
+        }, 5000);
+        return;
+      }
+      state.deleteConfirmMealId = null;
+      await client.deleteMeal(id, state.summary.date);
       await refreshAll();
       render();
     };

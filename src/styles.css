@@ -164,23 +164,66 @@ img { max-width: 100%; }
 }
 .score.on { background: var(--accent); color: white; border-color: var(--accent); }
 
-.meal-group { margin-top: 8px; }
+.meal-group { margin-top: 8px; display: grid; gap: 10px; }
+.meal-card {
+  border: 1px solid var(--line);
+  border-radius: 18px;
+  padding: 12px;
+  background: #fff;
+}
+.meal-card-head {
+  margin-bottom: 4px;
+  align-items: flex-start;
+  flex-wrap: wrap;
+}
+.meal-card-head strong { white-space: nowrap; }
+.meal-card-head .muted { font-size: 0.82rem; text-align: right; }
 .meal-item {
   display: grid;
-  grid-template-columns: 1fr auto;
+  grid-template-columns: minmax(0, 1fr) auto;
   gap: 8px;
   padding: 10px 0;
   border-top: 1px solid var(--line);
 }
+.meal-item .muted { font-size: 0.82rem; line-height: 1.35; }
 .meal-item:first-child { border-top: 0; }
-.grams-input, .field, select, textarea {
+.grams-input, .field, select, textarea, .name-input {
   width: 100%;
   border: 1px solid var(--line);
   background: #fff;
   border-radius: 14px;
   padding: 10px 12px;
 }
-.grams-input { width: 84px; }
+.name-input { padding: 8px 10px; font-weight: 650; }
+.grams-wrap {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--muted);
+  font-weight: 650;
+}
+.grams-input { width: 72px; text-align: right; }
+.source-badge {
+  display: inline-flex;
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: #f4eee3;
+  font-size: 0.75rem;
+  font-weight: 650;
+  color: var(--muted);
+}
+.source-badge.label { background: #e7f2e4; color: var(--sage); }
+.warn { color: var(--danger); font-size: 0.82rem; margin-top: 4px; }
+.photo-actions, .mode-chips { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+.mode-chips { grid-template-columns: repeat(3, 1fr); }
+.chip {
+  border: 1px solid var(--line);
+  background: #fff;
+  border-radius: 999px;
+  min-height: 42px;
+  font-weight: 650;
+}
+.chip.on { background: #fff1e8; border-color: var(--accent); color: var(--accent-2); }
 .btn {
   border: 0;
   border-radius: 14px;

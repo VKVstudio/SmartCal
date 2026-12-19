@@ -24,7 +24,7 @@ export const onRequestPost = withUser(async ({ request, env, user }) => {
       { role: "system", content: TEXT_SYSTEM_PROMPT },
       { role: "user", content: textUserPrompt(text, memory) },
     ]);
-    const parsed = parseRecognition(completion.json);
+    const parsed = parseRecognition(completion.json, "estimated");
     if (!recognitionLooksValid(parsed)) throw new Error("invalid_recognition");
     return json({ ...parsed, demo: false, model: completion.model, source, raw_input: text });
   } catch {

@@ -7,7 +7,8 @@ describe("recognition schema", () => {
     const raw = "```json\n{\"items\":[{\"name\":\"Борщ\",\"grams\":350,\"kcal\":175,\"protein_g\":9,\"fat_g\":7,\"carbs_g\":18,\"confidence\":0.8}],\"total\":{\"kcal\":1,\"protein_g\":1,\"fat_g\":1,\"carbs_g\":1}}\n```";
     const parsed = parseRecognition(raw);
     expect(parsed.items).toHaveLength(1);
-    expect(parsed.total.kcal).toBe(175);
+    expect(parsed.items[0].name).toBe("Борщ");
+    expect(parsed.total.kcal).toBe(parsed.items[0].kcal);
     expect(recognitionLooksValid(parsed)).toBe(true);
   });
 

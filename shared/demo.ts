@@ -1,18 +1,69 @@
 import { findFoods, parseQuantity, type FoodRef } from "./foods";
-import { round0, round1, roundTotals, sumItems } from "./nutrition";
+import { applyCaloriePolicy, derivePer100g, round0, round1, roundTotals, sumItems } from "./nutrition";
 import type { RecognitionItem, RecognitionResult } from "./types";
 
 function itemFromFood(food: FoodRef, grams: number, notes: string, confidence: number): RecognitionItem {
+  const per_100g = {
+    kcal: food.kcal100,
+    protein_g: food.protein100,
+    fat_g: food.fat100,
+    carbs_g: food.carbs100,
+    fiber_g: 0,
+  };
   const factor = grams / 100;
+  const protein_g = round1(food.protein100 * factor);
+  const fat_g = round1(food.fat100 * factor);
+  const carbs_g = round1(food.carbs100 * factor);
+  const policy = applyCaloriePolicy({
+    source: "estimated",
+    kcal: round0(food.kcal100 * factor),
+    protein_g,
+    fat_g,
+    carbs_g,
+    fiber_g: 0,
+  });
   return {
     name: food.name,
     grams: round1(grams),
-    kcal: round0(food.kcal100 * factor),
-    protein_g: round1(food.protein100 * factor),
-    fat_g: round1(food.fat100 * factor),
-    carbs_g: round1(food.carbs100 * factor),
+    kcal: policy.kcal,
+    protein_g,
+    fat_g,
+    carbs_g,
+    fiber_g: 0,
+    per_100g: { ...per_100g, kcal: grams ? round1((policy.kcal * 100) / grams) : per_100g.kcal },
+    source: "estimated",
+    kcal_warning: false,
     confidence,
     notes,
+  };
+}
+
+function fallbackItem(text: string): RecognitionItem {
+  const grams = 250;
+  const protein_g = 12;
+  const fat_g = 10;
+  const carbs_g = 32;
+  const policy = applyCaloriePolicy({
+    source: "estimated",
+    kcal: 280,
+    protein_g,
+    fat_g,
+    carbs_g,
+    fiber_g: 0,
+  });
+  return {
+    name: text.slice(0, 80),
+    grams,
+    kcal: policy.kcal,
+    protein_g,
+    fat_g,
+    carbs_g,
+    fiber_g: 0,
+    per_100g: derivePer100g({ grams, kcal: policy.kcal, protein_g, fat_g, carbs_g, fiber_g: 0 }),
+    source: "estimated",
+    kcal_warning: false,
+    confidence: 0.35,
+    notes: "Демо-режим: блюдо не найдено в локальном словаре, взята средняя порция",
   };
 }
 
@@ -52,16 +103,7 @@ export function demoRecognizeText(userText: string): RecognitionResult {
   }
 
   if (!items.length && text) {
-    items.push({
-      name: text.slice(0, 80),
-      grams: 250,
-      kcal: 280,
-      protein_g: 12,
-      fat_g: 10,
-      carbs_g: 32,
-      confidence: 0.35,
-      notes: "Демо-режим: блюдо не найдено в локальном словаре, взята средняя порция",
-    });
+    items.push(fallbackItem(text));
   }
 
   return {
@@ -71,6 +113,9 @@ export function demoRecognizeText(userText: string): RecognitionResult {
     needs_clarification: items.some((i) => i.confidence < 0.5),
     clarification_question: items.some((i) => i.confidence < 0.5) ? "Уточни блюдо и примерный вес порции." : "",
     notes: "Демо-режим: OpenRouter ключ не задан, использован локальный разбор.",
+    image_type: null,
+    reject: false,
+    reject_message: "",
   };
 }
 
@@ -79,12 +124,14 @@ export function demoRecognizePhoto(comment: string): RecognitionResult {
     const parsed = demoRecognizeText(comment);
     return {
       ...parsed,
+      image_type: "plate",
       notes: "Демо-режим: фото не анализировалось моделью, разбор по комментарию.",
     };
   }
   const sample = demoRecognizeText("борщ, два куска хлеба и сметана");
   return {
     ...sample,
+    image_type: "plate",
     meal_guess: "Демо-тарелка: борщ с хлебом",
     notes: "Демо-режим: ключ OpenRouter не задан. Показан пример разбора, поправьте блюда и граммы перед сохранением.",
     needs_clarification: true,
