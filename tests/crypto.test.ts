@@ -7,6 +7,8 @@ describe("auth crypto", () => {
     expect(stored.startsWith("pbkdf2$")).toBe(true);
     expect(await verifyPin("1950", stored)).toBe(true);
     expect(await verifyPin("0000", stored)).toBe(false);
+    const longStored = await hashPin("Ab3xK-9mPqR-7vTnW-4cYzH");
+    expect(await verifyPin("Ab3xK-9mPqR-7vTnW-4cYzH", longStored)).toBe(true);
   });
 
   it("signs and verifies session tokens", async () => {

@@ -72,7 +72,7 @@
 | Метод | Путь | Назначение |
 |---|---|---|
 | GET | `/api/auth/me` | текущий пользователь |
-| POST | `/api/auth/pin` | смена PIN |
+| POST | `/api/auth/pin` | смена пароля |
 | POST | `/api/analyze/photo` | фото → черновик |
 | POST | `/api/analyze/text` | текст/голос → черновик |
 | GET/POST | `/api/meals` | дневник |
