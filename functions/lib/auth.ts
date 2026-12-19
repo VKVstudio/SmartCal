@@ -11,6 +11,7 @@ import {
 import type { UserPublic } from "../../shared/types";
 import { sessionSecret, type Env } from "./env";
 import { HttpError, isSecureRequest } from "./http";
+import { isAcceptableNewPassword, NEW_PASSWORD_HINT } from "../../shared/password";
 
 export interface AuthUser extends UserPublic {
   pin_hash?: string;
@@ -67,7 +68,7 @@ export async function loginUser(
 ): Promise<{ user: UserPublic; cookie: string }> {
   const row = await getUserByUsername(env.DB, username.trim().toLowerCase());
   if (!row || !(await verifyPin(pin, row.pin_hash))) {
-    throw new HttpError("Неверный логин или PIN", 401);
+    throw new HttpError("Неверный логин или пароль", 401);
   }
   const token = await signSession(
     { uid: row.id, exp: Math.floor(Date.now() / 1000) + SESSION_TTL_SEC },
@@ -86,10 +87,10 @@ export function logoutCookie(request: Request): string {
 export async function changePin(db: D1Database, userId: number, currentPin: string, nextPin: string, pinHash: string) {
   const row = await getUserById(db, userId);
   if (!row || !(await verifyPin(currentPin, row.pin_hash))) {
-    throw new HttpError("Текущий PIN неверный", 401);
+    throw new HttpError("Текущий пароль неверный", 401);
   }
-  if (!/^\d{4,8}$/.test(nextPin)) {
-    throw new HttpError("Новый PIN: 4–8 цифр", 400);
+  if (!isAcceptableNewPassword(nextPin)) {
+    throw new HttpError(NEW_PASSWORD_HINT, 400);
   }
   await db.prepare("UPDATE users SET pin_hash = ? WHERE id = ?").bind(pinHash, userId).run();
 }

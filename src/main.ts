@@ -3,6 +3,7 @@ import { client, ApiError } from "./api";
 import { escapeHtml, n0, n1, pct, ruDate } from "./format";
 import { compressImage } from "./image";
 import { mealTypeLabel, ru } from "./i18n/ru";
+import { PASSWORD_MAX_LENGTH } from "../shared/password";
 import { canListen, listenRu, speakRu } from "./speech";
 
 type Tab = "today" | "workouts" | "progress" | "profile";
@@ -167,9 +168,9 @@ function loginView() {
               `<button type="button" class="account ${state.selectedUser === acc.username ? "on" : ""}" data-user="${acc.username}">${escapeHtml(acc.display_name)}<div class="muted">@${escapeHtml(acc.username)}</div></button>`,
           )
           .join("")}
-        <label>${ru.pin}<input class="field" name="pin" inputmode="numeric" autocomplete="one-time-code" maxlength="8" /></label>
+        <input class="visually-hidden" type="text" name="username" autocomplete="username" value="${escapeHtml(state.selectedUser)}" tabindex="-1" aria-hidden="true" />
+        <label>${ru.password}<input class="field" type="password" name="pin" autocomplete="current-password" maxlength="${PASSWORD_MAX_LENGTH}" spellcheck="false" autocapitalize="off" autocorrect="off" /></label>
         <button class="btn block" type="submit">${ru.enter}</button>
-        <p class="muted">Локально: Валерий / 1950, второй аккаунт / 2026.</p>
       </form>
     </div>
   `;
@@ -481,12 +482,16 @@ function profileView() {
         <label>Питание<input class="field" name="dietary_notes" value="${escapeHtml(p.dietary_notes || "")}" /></label>
         <button class="btn" type="submit">${ru.save}</button>
       </form>
-      <section class="card span-6 stack">
+      <form class="card span-6 stack" id="password-form">
         <h3>Аккаунт</h3>
-        <button class="btn secondary" id="export-json">${ru.exportJson}</button>
-        <button class="btn secondary" id="export-csv">${ru.exportCsv}</button>
-        <button class="btn secondary" id="logout">${ru.logout}</button>
-      </section>
+        <input class="visually-hidden" type="text" name="username" autocomplete="username" value="${escapeHtml(u.username)}" tabindex="-1" aria-hidden="true" />
+        <label>${ru.currentPassword}<input class="field" type="password" name="current_pin" autocomplete="current-password" maxlength="${PASSWORD_MAX_LENGTH}" spellcheck="false" autocapitalize="off" autocorrect="off" /></label>
+        <label>${ru.newPassword}<input class="field" type="password" name="next_pin" autocomplete="new-password" maxlength="${PASSWORD_MAX_LENGTH}" spellcheck="false" autocapitalize="off" autocorrect="off" /></label>
+        <button class="btn" type="submit">${ru.changePassword}</button>
+        <button class="btn secondary" id="export-json" type="button">${ru.exportJson}</button>
+        <button class="btn secondary" id="export-csv" type="button">${ru.exportCsv}</button>
+        <button class="btn secondary" id="logout" type="button">${ru.logout}</button>
+      </form>
     </div>
   `;
 }
@@ -547,6 +552,10 @@ function bindLogin() {
   app.querySelector<HTMLFormElement>("#login-form")!.onsubmit = async (event) => {
     event.preventDefault();
     const pin = new FormData(event.currentTarget as HTMLFormElement).get("pin")?.toString() || "";
+    if (pin.length > PASSWORD_MAX_LENGTH) {
+      toast(`Пароль: до ${PASSWORD_MAX_LENGTH} символов`);
+      return;
+    }
     try {
       await client.login(state.selectedUser, pin);
       state.advice = "";
@@ -842,6 +851,24 @@ function bindShell() {
       });
       state.healthProfile = (saved as { profile: unknown }).profile;
       toast("Профиль здоровья сохранён");
+    } catch (err) {
+      toast(err instanceof Error ? err.message : ru.errorGeneric);
+    }
+  });
+  app.querySelector<HTMLFormElement>("#password-form")?.addEventListener("submit", async (event) => {
+    event.preventDefault();
+    const form = event.currentTarget as HTMLFormElement;
+    const fd = new FormData(form);
+    const current = fd.get("current_pin")?.toString() || "";
+    const next = fd.get("next_pin")?.toString() || "";
+    if (!current || !next) {
+      toast("Укажите текущий и новый пароль");
+      return;
+    }
+    try {
+      await client.pinSave(current, next);
+      toast(ru.passwordSaved);
+      form.reset();
     } catch (err) {
       toast(err instanceof Error ? err.message : ru.errorGeneric);
     }
