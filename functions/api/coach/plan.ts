@@ -20,6 +20,7 @@ import {
   getSettings,
   getWorkoutPlan,
   historyRange,
+  medicalFlagsSummary,
   recentFoodNames,
   saveWorkoutPlan,
   userToday,
@@ -111,6 +112,8 @@ async function buildContext(
     luteal: "лютеиновая фаза (чуть мягче к концу)",
   };
 
+  const medicalFlags = settings.module_medical ? await medicalFlagsSummary(db, userId) : "";
+
   return {
     displayName,
     weekStart,
@@ -128,5 +131,6 @@ async function buildContext(
     recentFoods: await recentFoodNames(db, userId),
     loggedDays: basis.length,
     cyclePhaseLabel: cycle ? cycleMap[cycle.phase] : undefined,
+    medicalFlags,
   };
 }

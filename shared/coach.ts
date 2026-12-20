@@ -30,6 +30,7 @@ export interface CoachContext {
   recentFoods: string[];
   loggedDays: number;
   cyclePhaseLabel?: string;
+  medicalFlags?: string;
 }
 
 export function normalizeEquipment(eq: Equipment): "walking_only" | "home_bodyweight" | "home_gear" | "gym" {
@@ -124,9 +125,11 @@ export function buildTodayAdaptation(checkin: HealthCheckin | null, stepsGoalMin
 export function demoWorkoutPlan(ctx: CoachContext): WorkoutPlanPayload {
   const eq = normalizeEquipment(ctx.profile.equipment);
   const walkingOnly = eq === "walking_only";
-  const gentle = ctx.profile.preferred_pace === "gentle" || ctx.profile.fitness_level === "beginner";
-  const kneeOrBack = /колен|спин|поясниц/i.test(`${ctx.profile.injuries} ${ctx.profile.constraints_notes}`);
-  const walkMin = gentle ? 35 : 45;
+  const constraintsText = `${ctx.profile.injuries} ${ctx.profile.constraints_notes} ${ctx.medicalFlags || ""}`;
+  const kneeOrBack = /колен|спин|поясниц|грыж|протруз|сустав|артроз/i.test(constraintsText);
+  const gentleMedical = /гипертон|давлен|сердц|аритм|анем|ферритин|астм|диабет|варикоз|головокруж/i.test(constraintsText);
+  const gentle = gentleMedical || ctx.profile.preferred_pace === "gentle" || ctx.profile.fitness_level === "beginner";
+  const walkMin = gentleMedical ? 30 : gentle ? 35 : 45;
   const stepsMin = ctx.stepsGoalMin;
   const stepsMax = ctx.stepsGoalMax;
   const stepsLabel = `${stepsMin.toLocaleString("ru-RU")}–${stepsMax.toLocaleString("ru-RU")} шагов`;
@@ -211,7 +214,11 @@ export function demoWorkoutPlan(ctx: CoachContext): WorkoutPlanPayload {
             strengthTitle,
             "strength",
             gentle ? 20 : 30,
-            kneeOrBack ? "Без прыжков, плавная амплитуда, колени и спина в приоритете." : "2–3 спокойных подхода, следи за дыханием.",
+            gentleMedical
+              ? "Спокойный пульс, без задержки дыхания и натуживания, ориентир на самочувствие."
+              : kneeOrBack
+                ? "Без прыжков, плавная амплитуда, колени и спина в приоритете."
+                : "2–3 спокойных подхода, следи за дыханием.",
           ),
         ],
       });
@@ -405,7 +412,7 @@ export const PLAN_SYSTEM_PROMPT = `Ты — внимательный трене�
    - Если «свой вес дома» — только упражнения без инвентаря и ходьба.
 5. Используй цели шагов ТОЧНО из полей «Шаги от / до» профиля. Не выдумывай другие цифры.
 6. Не пиши расплывчатых ссылок вроде «повтор вчерашнего круга» — всегда явно называй упражнения дня.
-7. Если есть проблемы с коленями или спиной — исключи прыжки и ударную нагрузку.
+7. Строго учитывай травмы, ограничения, заболевания, состояния и медпоказатели из профиля: при проблемах с коленями, спиной или суставами исключи прыжки и ударную нагрузку; при гипертонии, проблемах с сердцем, анемии/низком ферритине, диабете, варикозе или обострениях снижай интенсивность, избегай задержек дыхания, натуживания и высокоинтенсивных интервалов. Не ставь диагнозы и не назначай лечение.
 
 Формат:
 {
@@ -434,5 +441,6 @@ export function planUserPrompt(ctx: CoachContext): string {
 Инвентарь: ${equipmentRuLabel(ctx.profile.equipment)}
 Темп: ${ctx.profile.preferred_pace === "steady" ? "ровный" : ctx.profile.preferred_pace === "moderate" ? "умеренный" : "мягкий"}
 Ограничения и травмы: ${ctx.profile.injuries || "нет"}; ${ctx.profile.constraints_notes || ""}
+Заболевания, состояния и медпоказатели (строго учитывать при подборе нагрузки): ${ctx.medicalFlags || "не указаны"}
 ${ctx.cyclePhaseLabel ? `Контекст цикла: ${ctx.cyclePhaseLabel}` : ""}`.trim();
 }

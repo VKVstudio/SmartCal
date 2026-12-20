@@ -1,5 +1,13 @@
 import { describe, expect, it } from "vitest";
-import { buildTodayAdaptation, demoWorkoutPlan, mondayOf, needsRecovery, parseWorkoutPlan } from "../shared/coach";
+import {
+  buildTodayAdaptation,
+  demoWorkoutPlan,
+  mondayOf,
+  needsRecovery,
+  parseWorkoutPlan,
+  PLAN_SYSTEM_PROMPT,
+  planUserPrompt,
+} from "../shared/coach";
 import { demoRecognizeText } from "../shared/demo";
 
 const base = {
@@ -56,5 +64,25 @@ describe("coach and demo food", () => {
     const plan = parseWorkoutPlan({ title: "План", days: [{ sessions: [{ title: "Ходьба", kind: "walk", duration_min: 30 }] }] }, "2026-12-14");
     expect(plan.days).toHaveLength(7);
     expect(plan.days[0].sessions[0].title).toBe("Ходьба");
+  });
+
+  it("includes medical conditions and markers in workout plan prompts and demo plan", () => {
+    const medicalFlags = "гипертония; ферритин: 9 мкг/л (ниже нормы)";
+    const ctx = {
+      ...base,
+      profile: { ...base.profile, equipment: "home_bodyweight" as const, preferred_pace: "steady" as const, injuries: "" },
+      medicalFlags,
+    };
+    const prompt = planUserPrompt(ctx);
+    expect(prompt).toContain("Заболевания, состояния и медпоказатели");
+    expect(prompt).toContain(medicalFlags);
+    expect(PLAN_SYSTEM_PROMPT).toContain("заболевания");
+    expect(PLAN_SYSTEM_PROMPT).toContain("Не ставь диагнозы");
+
+    const plan = demoWorkoutPlan(ctx);
+    const strength = plan.days.flatMap((d) => d.sessions).find((s) => s.kind === "strength");
+    expect(strength?.notes).toMatch(/без задержки дыхания и натуживания/i);
+    const firstWalk = plan.days[0].sessions[0];
+    expect(firstWalk.duration_min).toBe(30);
   });
 });
