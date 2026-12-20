@@ -1,11 +1,12 @@
-const CACHE = "smartcal-shell-v2";
+const CACHE = "smartcal-shell-v3";
 const SHELL = [
   "/",
   "/index.html",
-  "/manifest.webmanifest",
+  "/manifest.webmanifest?v=2",
   "/smartcal-logo.svg",
-  "/icons/icon-192.png",
-  "/icons/icon-512.png",
+  "/icons/smartcal-192.png",
+  "/icons/smartcal-512.png",
+  "/icons/smartcal-512-maskable.png",
   "/visuals/welcome-hero.webp",
   "/visuals/ai-scanning.webp",
   "/visuals/empty-plate.webp",

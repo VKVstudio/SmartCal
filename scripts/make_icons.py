@@ -1,74 +1,108 @@
 #!/usr/bin/env python3
-"""Generate SmartCal PWA icons in the cool cobalt Bento palette."""
+"""Render crisp SmartCal PWA icons directly from public/smartcal-logo.svg using headless Chromium."""
 from pathlib import Path
-from PIL import Image, ImageDraw
+import subprocess
+import tempfile
+from PIL import Image
 
-ROOT = Path(__file__).resolve().parents[1] / "public" / "icons"
-ROOT.mkdir(parents=True, exist_ok=True)
+REPO_ROOT = Path(__file__).resolve().parents[1]
+SVG_PATH = REPO_ROOT / "public" / "smartcal-logo.svg"
+OUT_DIR = REPO_ROOT / "public" / "icons"
+OUT_DIR.mkdir(parents=True, exist_ok=True)
 
-BG = (243, 246, 251, 255)
-CARD = (255, 255, 255, 255)
-BORDER = (226, 232, 240, 255)
-BLUE = (37, 99, 235, 255)
-BLUE_DARK = (29, 78, 216, 255)
-SKY = (56, 189, 248, 255)
-SLATE = (148, 163, 184, 130)
-TRACK = (219, 234, 254, 255)
-
-
-def draw_icon(size: int, maskable: bool = False) -> Image.Image:
-    # Supersample 2x for crisp anti-aliased arcs and rounded shapes
-    scale = 2
-    s = size * scale
-    img = Image.new("RGBA", (s, s), BG)
-    draw = ImageDraw.Draw(img, "RGBA")
-
-    pad = int(s * (0.14 if maskable else 0.06))
-    card_radius = int(s * 0.22)
-    draw.rounded_rectangle((pad, pad, s - pad, s - pad), radius=card_radius, fill=CARD, outline=BORDER, width=max(2, s // 180))
-
-    # Subtle blue Bento wash in bottom-left
-    cx = s // 2
-    cy = s // 2
-    r = int(s * (0.27 if maskable else 0.30))
-    ring_w = max(8, int(s * 0.052))
-
-    # Background ring track
-    bbox = (cx - r, cy - r, cx + r, cy + r)
-    draw.arc(bbox, start=0, end=360, fill=TRACK, width=ring_w)
-
-    # Outer C-arc (blue calorie progress ring)
-    draw.arc(bbox, start=48, end=316, fill=BLUE, width=ring_w)
-    # Sky highlight tip on top-right
-    draw.arc(bbox, start=276, end=316, fill=SKY, width=ring_w)
-
-    # Rounded end caps for arc
-    import math
-    for deg, color in [(48, BLUE_DARK), (316, SKY)]:
-        rad = math.radians(deg)
-        ex = cx + r * math.cos(rad)
-        ey = cy + r * math.sin(rad)
-        cap_r = ring_w / 2
-        draw.ellipse((ex - cap_r, ey - cap_r, ex + cap_r, ey + cap_r), fill=color)
-
-    # Muted Smart family inner vertical/L stroke + stylized S hint
-    m = r * 0.42
-    sw = max(6, int(s * 0.04))
-    draw.line([(cx - m * 0.15, cy - m * 1.15), (cx - m * 0.15, cy + m * 1.15)], fill=SLATE, width=sw)
-    draw.line([(cx - m * 0.15, cy + m * 1.15), (cx + m * 0.85, cy + m * 1.15)], fill=SLATE, width=sw)
-    draw.ellipse((cx - m * 0.9, cy - m * 0.55, cx + m * 0.4, cy + m * 0.25), outline=SLATE, width=max(4, sw - 2))
-
-    # Small emerald protein dot accent on the bottom-right corner inside ring
-    dr = max(5, int(s * 0.032))
-    dx = cx + int(r * 0.58)
-    dy = cy - int(r * 0.58)
-    draw.ellipse((dx - dr, dy - dr, dx + dr, dy + dr), fill=SKY)
-
-    return img.resize((size, size), Image.Resampling.LANCZOS)
+BROWSER_CANDIDATES = [
+    Path(r"C:\Program Files\Google\Chrome\Application\chrome.exe"),
+    Path(r"C:\Program Files (x86)\Microsoft\Edge\Application\msedge.exe"),
+]
 
 
-for size, name in [(192, "icon-192.png"), (512, "icon-512.png"), (180, "apple-touch-icon.png")]:
-    draw_icon(size).save(ROOT / name)
+def find_browser() -> Path:
+    for candidate in BROWSER_CANDIDATES:
+        if candidate.exists():
+            return candidate
+    raise FileNotFoundError("No Chromium browser found for SVG rendering.")
 
-draw_icon(512, maskable=True).save(ROOT / "icon-512-maskable.png")
-print("Blue Bento SmartCal icons written to", ROOT)
+
+def build_html(svg_markup: str, logo_pct: int) -> str:
+    return f"""<!doctype html>
+<html>
+<head>
+<meta charset="utf-8" />
+<style>
+  html, body {{
+    margin: 0;
+    padding: 0;
+    width: 1024px;
+    height: 1024px;
+    overflow: hidden;
+    background:
+      radial-gradient(circle at 24% 18%, #FFFFFF 0%, #F5F9FF 48%, #EBF3FF 100%);
+    display: grid;
+    place-items: center;
+  }}
+  svg {{
+    width: {logo_pct}%;
+    height: {logo_pct}%;
+    display: block;
+    overflow: visible;
+  }}
+</style>
+</head>
+<body>
+{svg_markup}
+</body>
+</html>"""
+
+
+def render_master(browser: Path, svg_markup: str, logo_pct: int, out_png: Path, tmp_dir: Path, name: str) -> Image.Image:
+    html_file = tmp_dir / f"{name}.html"
+    html_file.write_text(build_html(svg_markup, logo_pct), encoding="utf-8")
+    user_data = tmp_dir / f"{name}-profile"
+    user_data.mkdir(exist_ok=True)
+
+    cmd = [
+        str(browser),
+        "--headless=new",
+        "--disable-gpu",
+        "--no-first-run",
+        "--no-default-browser-check",
+        f"--user-data-dir={user_data}",
+        "--force-device-scale-factor=1",
+        "--window-size=1024,1024",
+        f"--screenshot={out_png}",
+        html_file.as_uri(),
+    ]
+    res = subprocess.run(cmd, capture_output=True, text=True, timeout=30)
+    if res.returncode != 0 or not out_png.exists():
+        raise RuntimeError(f"Browser render failed ({res.returncode}): {res.stderr}")
+    return Image.open(out_png).convert("RGBA").crop((0, 0, 1024, 1024))
+
+
+def main() -> None:
+    browser = find_browser()
+    svg_markup = SVG_PATH.read_text(encoding="utf-8")
+
+    with tempfile.TemporaryDirectory() as tmp:
+        tmp_dir = Path(tmp)
+        standard = render_master(browser, svg_markup, 70, tmp_dir / "standard.png", tmp_dir, "standard")
+        maskable = render_master(browser, svg_markup, 60, tmp_dir / "maskable.png", tmp_dir, "maskable")
+
+        outputs = [
+            (standard, 192, "smartcal-192.png"),
+            (standard, 512, "smartcal-512.png"),
+            (standard, 180, "smartcal-apple-touch-icon.png"),
+            (maskable, 512, "smartcal-512-maskable.png"),
+            # Legacy filenames kept updated for existing bookmarks/links
+            (standard, 192, "icon-192.png"),
+            (standard, 512, "icon-512.png"),
+            (standard, 180, "apple-touch-icon.png"),
+            (maskable, 512, "icon-512-maskable.png"),
+        ]
+        for master, size, filename in outputs:
+            master.resize((size, size), Image.Resampling.LANCZOS).save(OUT_DIR / filename, optimize=True)
+
+    print("Crisp SVG-rendered SmartCal icons written to", OUT_DIR)
+
+
+if __name__ == "__main__":
+    main()
