@@ -2,6 +2,7 @@ import { readFileSync } from "node:fs";
 import Database from "better-sqlite3";
 import { describe, expect, it } from "vitest";
 import { resolveUserIdByToken, sha256Hex, upsertActivityMetrics } from "../functions/api/sync/activity";
+import { enforceSyncRateLimit } from "../functions/lib/ratelimit";
 import { computeCycleStatus, startFromCycleDay } from "../shared/cycle";
 
 function createD1Adapter(sqlite: Database.Database): D1Database {
@@ -82,6 +83,13 @@ describe("phase 5 cycle auto-phase and sync token isolation", () => {
     await expect(
       upsertActivityMetrics(db, 1, "2026-12-21", { resting_hr: 400 }),
     ).rejects.toThrow();
+
+    // Rate limit enforces maxPerHour per user_id
+    await enforceSyncRateLimit(db, 1, 2);
+    await enforceSyncRateLimit(db, 1, 2);
+    await expect(enforceSyncRateLimit(db, 1, 2)).rejects.toThrow(/Слишком много/);
+    // User 2 is unaffected by user 1's rate limit
+    await expect(enforceSyncRateLimit(db, 2, 2)).resolves.toBeUndefined();
 
     sqlite.close();
   });

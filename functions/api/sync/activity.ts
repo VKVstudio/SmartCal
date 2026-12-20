@@ -2,6 +2,7 @@ import { isIsoDate } from "../../../shared/nutrition";
 import { json, toErrorResponse } from "../../lib/handler";
 import { HttpError, readJson } from "../../lib/http";
 import type { Env } from "../../lib/env";
+import { enforceSyncRateLimit } from "../../lib/ratelimit";
 import { userToday } from "../../lib/store";
 
 export interface ActivityPayload {
@@ -97,6 +98,7 @@ export const onRequestPost: PagesFunction<Env> = async ({ request, env }) => {
   try {
     const userId = await resolveUserIdByToken(env.DB, request.headers.get("authorization"));
     if (!userId) throw new HttpError("Неверный или отсутствующий токен синхронизации", 401);
+    await enforceSyncRateLimit(env.DB, userId, 60);
 
     const body = await readJson<ActivityPayload>(request);
     const today = await userToday(env.DB, userId, env.APP_TIMEZONE || "Asia/Yerevan");

@@ -57,6 +57,22 @@ export async function enforceAuthRateLimit(db: D1Database, userId: number, scope
   );
 }
 
+/** Hourly throttle for Bearer-token activity sync webhook (60 requests per hour per user_id). */
+export async function enforceSyncRateLimit(db: D1Database, userId: number, maxPerHour = 60): Promise<void> {
+  const nowSec = Math.floor(Date.now() / 1000);
+  const windowSec = 3600;
+  const bucket = `sync:${Math.floor(nowSec / windowSec)}`;
+  await bumpBucketAtomic(
+    db,
+    userId,
+    bucket,
+    windowSec,
+    maxPerHour,
+    nowSec,
+    "Слишком много запросов синхронизации за час. Попробуй позже.",
+  );
+}
+
 async function bumpBucketAtomic(
   db: D1Database,
   userId: number,
