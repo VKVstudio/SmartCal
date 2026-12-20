@@ -489,7 +489,19 @@ function bindLogin() {
   };
 }
 
+async function doLogout() {
+  await client.logout().catch(() => {});
+  resetUserState();
+  const data = await client.accounts().catch(() => ({ accounts: [] }));
+  state.accounts = data.accounts;
+  applyTheme("light");
+  render();
+}
+
 function bindOnboarding() {
+  app.querySelectorAll<HTMLButtonElement>("[data-logout]").forEach((btn) => {
+    btn.onclick = () => void doLogout();
+  });
   app.querySelector<HTMLFormElement>("#onboard-form")!.onsubmit = async (event) => {
     event.preventDefault();
     const fd = new FormData(event.currentTarget as HTMLFormElement);
@@ -1447,14 +1459,7 @@ function bindShell() {
       toast(err instanceof Error ? err.message : ru.errorGeneric);
     }
   });
-  app.querySelector("#logout")?.addEventListener("click", async () => {
-    await client.logout().catch(() => {});
-    resetUserState();
-    const data = await client.accounts().catch(() => ({ accounts: [] }));
-    state.accounts = data.accounts;
-    applyTheme("light");
-    render();
-  });
+  app.querySelector("#logout")?.addEventListener("click", () => void doLogout());
   app.querySelector("#export-json")?.addEventListener("click", () => downloadExport("json"));
   app.querySelector("#export-csv")?.addEventListener("click", () => downloadExport("csv"));
 }

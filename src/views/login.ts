@@ -17,7 +17,7 @@ export function loginView(state: {
     ? state.accounts
     : [
         { username: "valerii", display_name: "Валерий" },
-        { username: "anzhela", display_name: "Анжела" },
+        { username: "azhela", display_name: "Анжела" },
         { username: "sonya", display_name: "Соня" },
         { username: "anya", display_name: "Аня" },
       ];
@@ -79,12 +79,15 @@ export function onboardingView(user: any) {
   return `
     <div class="login">
       <form class="card login-card stack" id="onboard-form">
-        <div class="row">
-          ${icons.logo(36)}
-          <div>
-            <h2>${ru.onboardingTitle}</h2>
-            <p class="muted">Подберём стартовые нормы — потом всё меняется в Профиле.</p>
+        <div class="spread">
+          <div class="row">
+            ${icons.logo(36)}
+            <div>
+              <h2>${ru.onboardingTitle}</h2>
+              <p class="muted">Подберём стартовые нормы — потом всё меняется в Профиле.</p>
+            </div>
           </div>
+          <button type="button" class="btn ghost sm" data-logout>Выйти</button>
         </div>
         <label class="field-label"><span>Имя</span><input class="field" name="display_name" value="${escapeHtml(user.display_name)}" /></label>
         <div class="row-grid-2">
@@ -116,6 +119,7 @@ export function onboardingView(user: any) {
           </select>
         </label>
         <button class="btn block" type="submit">Начать</button>
+        <button class="btn secondary block" type="button" data-logout>Сменить аккаунт</button>
       </form>
     </div>
   `;
