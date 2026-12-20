@@ -59,6 +59,13 @@ export const onRequestPut = withUser(async ({ request, env, user }) => {
           : current.wake_time,
     week_rules_seen: body.week_rules_seen == null ? current.week_rules_seen : Boolean(body.week_rules_seen),
     cycle_hide_tips: body.cycle_hide_tips == null ? current.cycle_hide_tips : Boolean(body.cycle_hide_tips),
+    cycle_last_start:
+      body.cycle_last_start === null || body.cycle_last_start === ""
+        ? null
+        : typeof body.cycle_last_start === "string" && /^\d{4}-\d{2}-\d{2}$/.test(body.cycle_last_start)
+          ? body.cycle_last_start
+          : current.cycle_last_start ?? null,
+    cycle_length: num(body.cycle_length, current.cycle_length ?? 28, 21, 40),
   };
   if (next.steps_goal_max < next.steps_goal_min) {
     throw new HttpError("Верхняя цель шагов меньше нижней", 400);
@@ -72,7 +79,7 @@ export const onRequestPut = withUser(async ({ request, env, user }) => {
       module_missions=?, module_medical=?, module_water=?, module_cycle=?,
       water_goal_ml=?, activity_level=?, goal_mode=?, theme=?,
       health_state=?, health_state_since=?, training_venue=?, wake_time=?,
-      week_rules_seen=?, cycle_hide_tips=?
+      week_rules_seen=?, cycle_hide_tips=?, cycle_last_start=?, cycle_length=?
      WHERE user_id=?`,
   )
     .bind(
@@ -103,6 +110,8 @@ export const onRequestPut = withUser(async ({ request, env, user }) => {
       next.wake_time,
       next.week_rules_seen ? 1 : 0,
       next.cycle_hide_tips ? 1 : 0,
+      next.cycle_last_start,
+      next.cycle_length,
       user.id,
     )
     .run();

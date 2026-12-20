@@ -26,9 +26,15 @@ export const onRequest: PagesFunction<Env> = async (context) => {
   }
 
   try {
-    validateOriginAndReferer(request, env);
+    // Token-authenticated activity sync webhook skips Origin/Referer check;
+    // it strictly validates Authorization: Bearer <token> inside its handler.
+    if (url.pathname !== "/api/sync/activity") {
+      validateOriginAndReferer(request, env);
+    }
     validateContentLength(request, maxBodyBytesForPath(url.pathname));
-    validateOptionalAccessCode(request, env, url.pathname);
+    if (url.pathname !== "/api/sync/activity") {
+      validateOptionalAccessCode(request, env, url.pathname);
+    }
   } catch (err) {
     const res = toErrorResponse(err);
     const headers = new Headers(res.headers);

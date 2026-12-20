@@ -88,6 +88,15 @@ export const client = {
     api<any>("/api/workouts/override", { method: "POST", body: JSON.stringify(payload) }),
   workoutSwap: (payload: { week_start: string; day_index: number; item_id: string; new_exercise_id: string }) =>
     api<any>("/api/workouts/swap", { method: "POST", body: JSON.stringify(payload) }),
+  syncTokenGet: () => api<{ has_token: boolean; created_at: string | null }>("/api/sync/token"),
+  syncTokenCreate: () => api<{ token: string; created_at: string }>("/api/sync/token", { method: "POST" }),
+  analyzeActivity: (file: Blob) => {
+    const form = new FormData();
+    form.set("image", file, "activity.jpg");
+    return api<any>("/api/analyze/activity", { method: "POST", body: form });
+  },
+  saveActivityManual: (payload: unknown) =>
+    api<any>("/api/sync/manual", { method: "POST", body: JSON.stringify(payload) }),
   completeWorkout: (id: number, completed: boolean) =>
     api("/api/workouts/complete", { method: "POST", body: JSON.stringify({ id, completed }) }),
   checkWorkout: (payload: { week_start: string; day_index: number; item_id: string; done: boolean; date?: string }) =>

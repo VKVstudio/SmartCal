@@ -1,5 +1,6 @@
 import { demoCoachAdvice, mondayOf, needsRecovery, type CoachContext } from "../../../shared/coach";
 import { buildDayCoachPrompt } from "../../../shared/context";
+import { computeCycleStatus } from "../../../shared/cycle";
 import { suggestTopUps } from "../../../shared/foods";
 import { analyzeMedicalProfile, formatMedicalGuidanceForPrompt } from "../../../shared/medical-rules";
 import { addDaysIso, rollingAvg7 } from "../../../shared/nutrition";
@@ -87,7 +88,34 @@ export const onRequestPost = withUser(async ({ request, env, user }) => {
   const medicalPromptBlock = formatMedicalGuidanceForPrompt(medicalGuidance, "advice");
   const medicalFlags = [medicalFlagsRaw, medicalPromptBlock].filter(Boolean).join("\n");
   const cycle = settings.module_cycle ? await getCycleLog(env.DB, user.id, date) : null;
-  const cycleNote = cycle && CYCLE_LABEL[cycle.phase] ? CYCLE_LABEL[cycle.phase] : "";
+  const autoCycle = settings.module_cycle
+    ? computeCycleStatus(settings.cycle_last_start, settings.cycle_length, date)
+    : null;
+  const cycleNote = settings.cycle_hide_tips
+    ? ""
+    : autoCycle
+      ? `день цикла ${autoCycle.day}/${autoCycle.cycleLength}, ${autoCycle.phaseLabel.toLowerCase()} фаза (${autoCycle.tip})`
+      : cycle && CYCLE_LABEL[cycle.phase]
+        ? CYCLE_LABEL[cycle.phase]
+        : "";
+  const metricsRow = await env.DB.prepare(
+    "SELECT resting_hr, stress_score, sleep_minutes, sleep_quality FROM daily_metrics WHERE user_id = ? AND date = ?",
+  )
+    .bind(user.id, date)
+    .first<{ resting_hr: number | null; stress_score: number | null; sleep_minutes: number | null; sleep_quality: number | null }>()
+    .catch(() => null);
+  const recoveryParts: string[] = [];
+  if (metricsRow?.sleep_minutes != null) {
+    const h = Math.floor(metricsRow.sleep_minutes / 60);
+    const m = metricsRow.sleep_minutes % 60;
+    recoveryParts.push(`сон ${h} ч ${m} мин${metricsRow.sleep_minutes < 360 ? " (недосып, лучше бережнее)" : ""}`);
+  }
+  if (metricsRow?.sleep_quality != null) recoveryParts.push(`качество сна ${metricsRow.sleep_quality}/5`);
+  if (metricsRow?.resting_hr != null) recoveryParts.push(`пульс покоя ${metricsRow.resting_hr} уд/мин`);
+  if (metricsRow?.stress_score != null) {
+    recoveryParts.push(`стресс ${metricsRow.stress_score}/100${metricsRow.stress_score >= 65 ? " (высокий, снизить нагрузку)" : ""}`);
+  }
+  const recoveryMetrics = recoveryParts.join(", ");
 
   const mealTypeRu: Record<string, string> = {
     breakfast: "завтрак",
@@ -260,6 +288,7 @@ export const onRequestPost = withUser(async ({ request, env, user }) => {
             cuisines: profile.preferred_cuisines || profile.dietary_notes,
             medicalFlags,
             cycleNote,
+            recoveryMetrics,
             checkin: checkin
               ? `энергия ${checkin.energy}/5, настроение ${checkin.mood}/5, сон ${checkin.sleep_hours ?? "не указан"} ч, качество сна ${checkin.sleep_quality ?? "не указано"}/5, усталость мышц ${checkin.soreness ?? "не указана"}/5${needsRecovery(ctx) ? ", сегодня лучше бережнее" : ""}`
               : "чек-ин сегодня ещё не отмечен",

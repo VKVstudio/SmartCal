@@ -80,6 +80,9 @@ export async function getSettings(db: D1Database, userId: number): Promise<UserS
     device_preset: row.device_preset === "ticwatch_mobvoi" ? ("ticwatch_mobvoi" as DevicePreset) : null,
     week_rules_seen: asBool(row.week_rules_seen, false),
     cycle_hide_tips: asBool(row.cycle_hide_tips, false),
+    cycle_last_start: (row.cycle_last_start as string) ?? null,
+    cycle_length: Number(row.cycle_length ?? 28) || 28,
+    weather_city: (row.weather_city as string) ?? null,
   };
 }
 

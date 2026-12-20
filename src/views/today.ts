@@ -2,6 +2,7 @@ import { escapeHtml, n0, n1, pct, ruDate, ruTime } from "../format";
 import { icons } from "../icons";
 import { cyclePhaseLabel, mealTypeLabel, ru } from "../i18n/ru";
 import { addDaysIso, capitalizeDishName, energyDensity, proteinDensity, roundTotals, sumItems } from "../../shared/nutrition";
+import { computeCycleStatus } from "../../shared/cycle";
 import { suggestTopUps } from "../../shared/foods";
 
 const SHORT_WD = ["вс", "пн", "вт", "ср", "чт", "пт", "сб"];
@@ -220,27 +221,45 @@ export function todayView(state: {
 
       ${
         settings.module_cycle
-          ? `<section class="card span-4 cycle-card stack">
-               <div class="spread">
+          ? (() => {
+              const autoCycle = computeCycleStatus(settings.cycle_last_start, settings.cycle_length, activeDate);
+              return `<section class="card span-4 cycle-card stack">
+               <div class="spread wrap-gap">
                  <h3 class="row">${icons.moon(18)}<span>Цикл и баланс</span></h3>
-                 <span class="muted">${escapeHtml(cyclePhaseLabel[s.cycle?.phase || "unknown"])}</span>
+                 <span class="muted tiny">${
+                   autoCycle
+                     ? `День ${autoCycle.day} из ${autoCycle.cycleLength} · ${escapeHtml(autoCycle.phaseLabel)}`
+                     : escapeHtml(cyclePhaseLabel[s.cycle?.phase || "unknown"])
+                 }</span>
                </div>
-               <div class="chip-wrap">
-                 <button type="button" class="chip accent-chip ${s.cycle?.phase === "menstrual" ? "on" : ""}" data-cycle-phase="menstrual">Начались (день 1)</button>
-                 ${["follicular", "ovulation", "luteal"]
-                   .map(
-                     (ph) =>
-                       `<button type="button" class="chip ${s.cycle?.phase === ph ? "on" : ""}" data-cycle-phase="${ph}">${cyclePhaseLabel[ph]}</button>`,
-                   )
-                   .join("")}
-                 ${s.cycle?.phase && s.cycle.phase !== "unknown" ? `<button type="button" class="chip ghost-chip" data-cycle-phase="unknown">Сбросить</button>` : ""}
+               <div class="row wrap-gap">
+                 <button type="button" class="btn sm secondary" id="cycle-start-today-btn">Начались сегодня</button>
+                 <label class="row tiny" style="gap:6px;cursor:pointer">
+                   <input type="checkbox" id="cycle-hide-tips-chk" ${settings.cycle_hide_tips ? "checked" : ""} />
+                   <span>Скрыть подсказки по фазам</span>
+                 </label>
                </div>
+               <div class="row-grid-2">
+                 <label class="field-label"><span>Дата начала</span>
+                   <input class="field sm-f" type="date" id="cycle-last-start-input" value="${escapeHtml(settings.cycle_last_start || "")}" max="${todayIso}" />
+                 </label>
+                 <label class="field-label"><span>Длина, дн.</span>
+                   <input class="field sm-f tnum" type="number" id="cycle-length-input" min="21" max="40" value="${settings.cycle_length || 28}" />
+                 </label>
+               </div>
+               <label class="field-label"><span>Или укажи текущий день цикла</span>
+                 <div class="row" style="gap:6px">
+                   <input class="field sm-f tnum" type="number" id="cycle-day-quick-input" min="1" max="40" placeholder="${autoCycle ? String(autoCycle.day) : "1"}" />
+                   <button type="button" class="btn sm ghost" id="cycle-day-apply-btn">Задать</button>
+                 </div>
+               </label>
                ${
-                 settings.module_coach !== false
-                   ? `<p class="muted tiny">Помогает учитывать аппетит, воду и энергию в разные дни.</p>`
+                 autoCycle && !settings.cycle_hide_tips
+                   ? `<p class="muted tiny">${escapeHtml(autoCycle.tip)}</p>`
                    : ""
                }
-             </section>`
+             </section>`;
+            })()
           : ""
       }
 

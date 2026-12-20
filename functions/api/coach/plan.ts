@@ -6,6 +6,7 @@ import {
   type CoachContext,
 } from "../../../shared/coach";
 import { buildWorkoutPlannerPrompt } from "../../../shared/context";
+import { computeCycleStatus } from "../../../shared/cycle";
 import { filterSafeExercises } from "../../../shared/exercises";
 import { analyzeMedicalProfile } from "../../../shared/medical-rules";
 import { addDaysIso } from "../../../shared/nutrition";
@@ -135,12 +136,22 @@ async function buildContext(
       : null;
 
   const cycle = settings.module_cycle ? await getCycleLog(db, userId, today) : null;
+  const autoCycle = settings.module_cycle
+    ? computeCycleStatus(settings.cycle_last_start, settings.cycle_length, today)
+    : null;
   const cycleMap: Record<string, string> = {
     menstrual: "менструальная фаза (мягкая нагрузка)",
     follicular: "фолликулярная фаза",
     ovulation: "овуляция",
     luteal: "лютеиновая фаза (чуть мягче к концу)",
   };
+  const cyclePhaseLabel = settings.cycle_hide_tips
+    ? undefined
+    : autoCycle
+      ? `день ${autoCycle.day}/${autoCycle.cycleLength}, ${autoCycle.phaseLabel.toLowerCase()} фаза`
+      : cycle
+        ? cycleMap[cycle.phase]
+        : undefined;
 
   const profile = await getHealthProfile(db, userId);
   const medicalFlags = settings.module_medical ? await medicalFlagsSummary(db, userId) : "";
@@ -164,7 +175,7 @@ async function buildContext(
     checkin: await getCheckin(db, userId, today),
     recentFoods: await recentFoodNames(db, userId),
     loggedDays: basis.length,
-    cyclePhaseLabel: cycle ? cycleMap[cycle.phase] : undefined,
+    cyclePhaseLabel,
     medicalFlags,
     medicalGuidance,
     healthState: settings.health_state,

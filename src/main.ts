@@ -17,6 +17,7 @@ import { ru } from "./i18n/ru";
 import { enqueueAction, flushQueue, loadQueue } from "./offline";
 import { canListen, listenRu, speakRu } from "./speech";
 import { applyVariantProfile, createOilItem, suggestTopUps } from "../shared/foods";
+import { startFromCycleDay } from "../shared/cycle";
 import { addDaysIso, applyPortionMath, calculateMifflinTargets, capitalizeDishName, roundTotals, suggestMealType, sumItems } from "../shared/nutrition";
 import { PASSWORD_MAX_LENGTH } from "../shared/password";
 import { canSavePhotoDraft } from "../shared/photo";
@@ -45,6 +46,8 @@ const state: {
   healthProfile: any;
   medicalMarkers: any[];
   labDraft: any[] | null;
+  syncTokenRaw: string | null;
+  activityDraft: any | null;
   favorites: any[];
   accounts: Array<{ username: string; display_name: string }>;
   selectedUser: string;
@@ -89,6 +92,8 @@ const state: {
   healthProfile: null,
   medicalMarkers: [],
   labDraft: null,
+  syncTokenRaw: null,
+  activityDraft: null,
   favorites: [],
   accounts: [],
   selectedUser: readLastUser(),
@@ -1361,6 +1366,126 @@ function bindShell() {
       render();
     }
   });
+  // Phase 5: cycle auto-phase controls, sync token, Vision screenshot import
+  app.querySelector<HTMLButtonElement>("#cycle-start-today-btn")?.addEventListener("click", async () => {
+    const todayIso = state.summary?.today || state.selectedDate;
+    try {
+      const res = await client.settingsSave({ cycle_last_start: todayIso });
+      state.me.settings = res.settings;
+      toast("Дата начала обновлена (день 1)");
+      render();
+    } catch (err) {
+      toast(err instanceof Error ? err.message : ru.errorGeneric);
+    }
+  });
+  app.querySelector<HTMLInputElement>("#cycle-hide-tips-chk")?.addEventListener("change", async (e) => {
+    const checked = (e.currentTarget as HTMLInputElement).checked;
+    try {
+      const res = await client.settingsSave({ cycle_hide_tips: checked });
+      state.me.settings = res.settings;
+      render();
+    } catch (err) {
+      toast(err instanceof Error ? err.message : ru.errorGeneric);
+    }
+  });
+  app.querySelector<HTMLInputElement>("#cycle-last-start-input")?.addEventListener("change", async (e) => {
+    const val = (e.currentTarget as HTMLInputElement).value;
+    try {
+      const res = await client.settingsSave({ cycle_last_start: val || null });
+      state.me.settings = res.settings;
+      toast("Дата начала цикла сохранена");
+      render();
+    } catch (err) {
+      toast(err instanceof Error ? err.message : ru.errorGeneric);
+    }
+  });
+  app.querySelector<HTMLInputElement>("#cycle-length-input")?.addEventListener("change", async (e) => {
+    const val = Number((e.currentTarget as HTMLInputElement).value || 28);
+    try {
+      const res = await client.settingsSave({ cycle_length: val });
+      state.me.settings = res.settings;
+      render();
+    } catch (err) {
+      toast(err instanceof Error ? err.message : ru.errorGeneric);
+    }
+  });
+  app.querySelector<HTMLButtonElement>("#cycle-day-apply-btn")?.addEventListener("click", async () => {
+    const input = app.querySelector<HTMLInputElement>("#cycle-day-quick-input");
+    const day = Number(input?.value || 0);
+    if (!day || day < 1 || day > 40) return toast("Укажи день цикла от 1 до 40");
+    const todayIso = state.summary?.today || state.selectedDate;
+    const start = startFromCycleDay(todayIso, day);
+    try {
+      const res = await client.settingsSave({ cycle_last_start: start });
+      state.me.settings = res.settings;
+      toast(`Сохранено: день ${day}`);
+      render();
+    } catch (err) {
+      toast(err instanceof Error ? err.message : ru.errorGeneric);
+    }
+  });
+
+  app.querySelector<HTMLButtonElement>("#sync-token-generate-btn")?.addEventListener("click", async () => {
+    try {
+      const res = await client.syncTokenCreate();
+      state.syncTokenRaw = res.token;
+      toast("Токен создан. Сохрани его в команду телефона.");
+      render();
+    } catch (err) {
+      toast(err instanceof Error ? err.message : ru.errorGeneric);
+    }
+  });
+  app.querySelector<HTMLInputElement>("#activity-screenshot-input")?.addEventListener("change", async (e) => {
+    const input = e.currentTarget as HTMLInputElement;
+    const file = input.files?.[0];
+    input.value = "";
+    if (!file) return;
+    if (!validateImageFile(file)) return toast("Выбери изображение");
+    state.aiBusyLabel = "Читаю скриншот активности…";
+    render();
+    try {
+      const resized = await compressImage(file, 1024, 0.82, 450_000);
+      const res = await client.analyzeActivity(resized);
+      state.activityDraft = res.parsed;
+      toast(res.demo ? "Демо-разбор готов, проверь цифры" : "Проверь данные перед сохранением");
+    } catch (err) {
+      toast(err instanceof Error ? err.message : ru.errorGeneric);
+    } finally {
+      state.aiBusyLabel = null;
+      render();
+    }
+  });
+  app.querySelector<HTMLButtonElement>("#activity-draft-cancel")?.addEventListener("click", () => {
+    state.activityDraft = null;
+    render();
+  });
+  app.querySelector<HTMLFormElement>("#activity-confirm-form")?.addEventListener("submit", async (e) => {
+    e.preventDefault();
+    const fd = new FormData(e.currentTarget as HTMLFormElement);
+    const numOrNull = (k: string) => {
+      const raw = String(fd.get(k) || "").trim();
+      return raw === "" ? null : Number(raw);
+    };
+    try {
+      await client.saveActivityManual({
+        date: String(fd.get("date") || state.selectedDate),
+        steps: numOrNull("steps"),
+        active_minutes: numOrNull("active_minutes"),
+        resting_hr: numOrNull("resting_hr"),
+        stress_score: numOrNull("stress_score"),
+        sleep_minutes: numOrNull("sleep_minutes"),
+        sleep_quality: numOrNull("sleep_quality"),
+        source: "screenshot",
+      });
+      state.activityDraft = null;
+      await refreshDay();
+      toast("Активность и сон сохранены");
+      render();
+    } catch (err) {
+      toast(err instanceof Error ? err.message : ru.errorGeneric);
+    }
+  });
+
   // Phase 3: workouts rules accordion, weather override, exercise card & 1-tap swap
   app.querySelector<HTMLDetailsElement>("#week-rules-accordion")?.addEventListener("toggle", async (e) => {
     const el = e.currentTarget as HTMLDetailsElement;

@@ -26,6 +26,8 @@ export function profileView(state: {
   medicalMarkers: any[];
   labDraft: any[] | null;
   installStandalone?: boolean;
+  syncTokenRaw?: string | null;
+  activityDraft?: any | null;
 }) {
   const u = state.me.user;
   const s = state.me.settings;
@@ -275,6 +277,56 @@ export function profileView(state: {
             `
             : `<p class="muted">Включи тумблер «Медпоказатели и анализы» в блоке модулей выше, если хочешь учитывать ферритин, витамин D, глюкозу и другие показатели.</p>`
         }
+      </section>
+
+      <!-- Activity Import & Phone Integration -->
+      <section class="card span-12 stack">
+        <div class="spread wrap-gap">
+          <h3>Импорт активности и сна</h3>
+          <label class="btn sm secondary">
+            <input id="activity-screenshot-input" class="visually-hidden" type="file" accept="image/*" />
+            ${icons.gallery(16)}<span>Скриншот из галереи</span>
+          </label>
+        </div>
+        ${
+          state.activityDraft
+            ? `<form id="activity-confirm-form" class="lab-draft-box stack">
+                 <strong>Проверь данные перед сохранением</strong>
+                 <div class="row-grid-3">
+                   <label class="field-label"><span>Дата</span><input class="field sm-f" type="date" name="date" value="${escapeHtml(state.activityDraft.date || today)}" /></label>
+                   <label class="field-label"><span>Шаги</span><input class="field sm-f tnum" name="steps" inputmode="numeric" value="${state.activityDraft.steps ?? ""}" /></label>
+                   <label class="field-label"><span>Актив. мин</span><input class="field sm-f tnum" name="active_minutes" inputmode="numeric" value="${state.activityDraft.active_minutes ?? ""}" /></label>
+                   <label class="field-label"><span>Пульс покоя</span><input class="field sm-f tnum" name="resting_hr" inputmode="numeric" value="${state.activityDraft.resting_hr ?? ""}" /></label>
+                   <label class="field-label"><span>Стресс (0-100)</span><input class="field sm-f tnum" name="stress_score" inputmode="numeric" value="${state.activityDraft.stress_score ?? ""}" /></label>
+                   <label class="field-label"><span>Сон, мин</span><input class="field sm-f tnum" name="sleep_minutes" inputmode="numeric" value="${state.activityDraft.sleep_minutes ?? ""}" /></label>
+                   <label class="field-label"><span>Качество (1-5)</span><input class="field sm-f tnum" name="sleep_quality" inputmode="numeric" value="${state.activityDraft.sleep_quality ?? ""}" /></label>
+                 </div>
+                 ${state.activityDraft.notes ? `<p class="muted tiny">${escapeHtml(state.activityDraft.notes)}</p>` : ""}
+                 <div class="row wrap-gap">
+                   <button type="submit" class="btn sm">Сохранить в день</button>
+                   <button type="button" class="btn sm ghost" id="activity-draft-cancel">Отмена</button>
+                 </div>
+               </form>`
+            : ""
+        }
+        <details class="rules-accordion">
+          <summary>Интеграция с телефоном (автоматическая отправка)</summary>
+          <div class="stack" style="margin-top:10px;gap:8px">
+            <p class="muted tiny">Персональный токен привязан только к твоему аккаунту. Отправляй POST-запрос на <code>/api/sync/activity</code> с заголовком <code>Authorization: Bearer &lt;токен&gt;</code>.</p>
+            <div class="row wrap-gap">
+              <button type="button" class="btn sm" id="sync-token-generate-btn">Выпустить / обновить токен</button>
+              ${state.syncTokenRaw ? `<code class="tiny" style="word-break:break-all;padding:6px 8px;background:var(--bg-soft);border-radius:8px">${escapeHtml(state.syncTokenRaw)}</code>` : ""}
+            </div>
+            <pre class="tiny" style="background:var(--bg-soft);padding:10px;border-radius:10px;overflow:auto;margin:0">{"steps": 8200, "active_minutes": 38, "resting_hr": 61, "stress_score": 35, "sleep_minutes": 420, "sleep_quality": 4}</pre>
+            <p class="muted tiny"><strong>iOS «Быстрые команды»:</strong> получи шаги/сон за день из Health, добавь действие «Получить содержимое URL» (POST JSON с заголовком Authorization).</p>
+            <p class="muted tiny"><strong>Android MacroDroid / Tasker:</strong> читай данные из Health Connect и отправляй HTTP POST с тем же заголовком и телом JSON.</p>
+            ${
+              s.device_preset === "ticwatch_mobvoi"
+                ? `<div class="adaptation-pill tiny">Пресет часов: TicWatch Pro 3 Ultra → Mobvoi Health → Health Connect → Sleep as Android. Загружай скриншоты разделов Activity, Heart rate, Mental fatigue и Sleep напрямую через кнопку выше.</div>`
+                : ""
+            }
+          </div>
+        </details>
       </section>
 
       <!-- Account, Cleanup & Export -->

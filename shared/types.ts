@@ -119,6 +119,9 @@ export interface UserSettings {
   device_preset: DevicePreset | null;
   week_rules_seen: boolean;
   cycle_hide_tips: boolean;
+  cycle_last_start?: string | null;
+  cycle_length?: number;
+  weather_city?: string | null;
 }
 
 export interface MealItemRecord {
