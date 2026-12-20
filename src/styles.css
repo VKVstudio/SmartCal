@@ -1286,3 +1286,72 @@ body.sheet-open { overflow: hidden; }
   .sheet-card { border-radius: 26px; max-height: 88dvh; }
   .toast { bottom: 24px; }
 }
+
+/* Phase 3: workouts weather, rules accordion, exercise cards */
+.session-title-row {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-start;
+  gap: 8px;
+}
+.exercise-link {
+  border: 0;
+  background: transparent;
+  padding: 0;
+  text-align: left;
+  color: var(--ink);
+  cursor: pointer;
+  flex: 1;
+  min-width: 0;
+  font: inherit;
+}
+.exercise-link:hover strong { color: var(--accent-strong); text-decoration: underline; }
+.kind-chip-fixed { flex: 0 0 auto; white-space: nowrap; }
+.weather-bar {
+  padding: 10px 12px;
+  border-radius: 14px;
+  background: var(--card);
+  border: 1px solid var(--line);
+  gap: 8px;
+}
+.rules-accordion {
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  padding: 8px 12px;
+  background: var(--card-tint);
+}
+.rules-accordion summary {
+  cursor: pointer;
+  font-weight: 650;
+  font-size: 0.85rem;
+  color: var(--ink);
+}
+.exercise-img {
+  width: 100%;
+  height: auto;
+  border-radius: 16px;
+  border: 1px solid var(--line);
+  object-fit: cover;
+}
+.exercise-params {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+}
+.exercise-params > div {
+  background: var(--bg-soft);
+  border-radius: 12px;
+  padding: 8px 10px;
+  display: grid;
+  gap: 2px;
+}
+.exercise-params span { font-size: 0.72rem; color: var(--muted); }
+.exercise-params strong { font-size: 0.86rem; }
+.mistakes-list {
+  margin: 0;
+  padding-left: 18px;
+  display: grid;
+  gap: 4px;
+  font-size: 0.84rem;
+  color: var(--muted);
+}

@@ -1,0 +1,692 @@
+import type { MedicalFlags } from "./medical-rules";
+import type { TrainingVenue, WorkoutKind } from "./types";
+
+export type ContraFlag =
+  | "noValsalva"
+  | "noStraining"
+  | "noAxialLoad"
+  | "noDeepSquatDeadlift"
+  | "noSaddle"
+  | "noOverheating"
+  | "noImpact"
+  | "noHyperextension"
+  | "noEndRangeStretch"
+  | "noHeadDown"
+  | "noAbdominalCompression"
+  | "noHeavyAxial";
+
+export interface BreathingPlan {
+  inhale_sec: number;
+  hold_sec: number;
+  exhale_sec: number;
+  cycles: number;
+  total_sec: number;
+}
+
+export interface ExerciseItem {
+  id: string;
+  title: string;
+  venues: TrainingVenue[];
+  kind: WorkoutKind;
+  category: string;
+  defaultDurationMin: number;
+  params: {
+    sets: string;
+    reps: string;
+    tempo: string;
+    rest: string;
+  };
+  start: string;
+  breathing: string;
+  mistakes: string[];
+  easierId?: string;
+  saferId?: string;
+  contraFlags: ContraFlag[];
+  breathingPlan?: BreathingPlan;
+  image?: string;
+}
+
+/** Formats numbers with non-breaking space thousands separator (e.g. 10 000). */
+export function formatRuNumber(value: number): string {
+  return new Intl.NumberFormat("ru-RU").format(Math.round(value));
+}
+
+export function formatRuRange(min: number, max: number): string {
+  return `${formatRuNumber(min)}–${formatRuNumber(max)}`;
+}
+
+/**
+ * Calm walking step estimate: ~75-90 steps/min.
+ * 20 min -> 1 500–1 800, 40 min -> 3 000–3 600.
+ */
+export function walkStepsRange(minutes: number, pace: "calm" | "steady" = "calm"): {
+  min: number;
+  max: number;
+  label: string;
+} {
+  const m = Math.max(5, Math.round(minutes));
+  const lowRate = pace === "steady" ? 90 : 75;
+  const highRate = pace === "steady" ? 105 : 90;
+  const min = Math.round((m * lowRate) / 50) * 50;
+  const max = Math.round((m * highRate) / 50) * 50;
+  return { min, max, label: `${formatRuRange(min, max)} шагов` };
+}
+
+/** Exact breathing block duration calculated deterministically in code. */
+export function buildBreathingPlan(
+  inhale_sec: number,
+  hold_sec: number,
+  exhale_sec: number,
+  cycles: number,
+): BreathingPlan {
+  const total_sec = (inhale_sec + hold_sec + exhale_sec) * cycles;
+  return { inhale_sec, hold_sec, exhale_sec, cycles, total_sec };
+}
+
+export const DAY_FOCUS_POOL = [
+  "Ритм шагов",
+  "Мягкая опора",
+  "Лёгкость в спине",
+  "Спокойная сила",
+  "Ровный темп",
+  "Движение и дыхание",
+  "Восстановление сил",
+  "Баланс и осанка",
+  "Плавная подвижность",
+  "Свободный маршрут",
+];
+
+export const EXERCISES: ExerciseItem[] = [
+  // --- Walks / Outdoor & Recovery ---
+  {
+    id: "walk_calm_20",
+    title: "Спокойная прогулка 20 мин",
+    venues: ["outdoor", "mixed"],
+    kind: "walk",
+    category: "Ходьба",
+    defaultDurationMin: 20,
+    params: { sets: "1 блок", reps: "20 мин", tempo: "75-90 шагов/мин", rest: "по самочувствию" },
+    start: "Встань ровно, макушка тянется вверх, плечи опущены, руки свободно двигаются вдоль тела.",
+    breathing: "Ровное дыхание носом, разговорный темп без одышки. Если устал, замедлись на 2 минуты.",
+    mistakes: [
+      "Сутулость и взгляд в телефон - держи подбородок параллельно земле.",
+      "Слишком широкий шаг - ставь стопу мягко с пятки на носок под собой.",
+    ],
+    saferId: "walk_home_15",
+    contraFlags: [],
+  },
+  {
+    id: "walk_calm_30",
+    title: "Прогулка в ровном темпе 30 мин",
+    venues: ["outdoor", "mixed"],
+    kind: "walk",
+    category: "Ходьба",
+    defaultDurationMin: 30,
+    params: { sets: "1 блок", reps: "30 мин", tempo: "75-90 шагов/мин", rest: "пауза 2 мин в середине" },
+    start: "Корпус прямой, лопатки слегка собраны без напряжения, стопы смотрят вперёд.",
+    breathing: "Спокойный вдох на 3 шага, плавный выдох на 3-4 шага.",
+    mistakes: [
+      "Слишком быстрый старт - первые 5 минут всегда иди медленнее.",
+      "Зажатые плечи и кулаки - расслабь кисти и шею.",
+    ],
+    easierId: "walk_calm_20",
+    saferId: "walk_home_15",
+    contraFlags: [],
+  },
+  {
+    id: "walk_calm_40",
+    title: "Длинная спокойная прогулка 40 мин",
+    venues: ["outdoor", "mixed"],
+    kind: "walk",
+    category: "Ходьба",
+    defaultDurationMin: 40,
+    params: { sets: "1-2 блока", reps: "40 мин", tempo: "75-90 шагов/мин", rest: "3 мин воды и отдыха" },
+    start: "Удобная обувь, лёгкий шаг без спешки, мягкая работа рук.",
+    breathing: "Дыши ровно и свободно. В тёплую погоду держи воду под рукой.",
+    mistakes: [
+      "Попытка пройти всё без остановки при усталости - разбей на 2 выхода по 20 минут.",
+      "Отказ от воды в тёплый день - делай по 2-3 глотка каждые 15 минут.",
+    ],
+    easierId: "walk_calm_20",
+    saferId: "walk_calm_30",
+    contraFlags: [],
+  },
+  {
+    id: "walk_cool_25",
+    title: "Прогулка в тени 25 мин с паузами",
+    venues: ["outdoor", "mixed"],
+    kind: "walk",
+    category: "Ходьба",
+    defaultDurationMin: 25,
+    params: { sets: "2 блока", reps: "по 12 мин", tempo: "спокойный", rest: "2-3 мин в тени" },
+    start: "Выбери прохладное время дня и теневой маршрут. Спина прямая, плечи расслаблены.",
+    breathing: "Ровное дыхание без спешки, короткий глоток прохладной воды в паузе.",
+    mistakes: [
+      "Выход в самый жаркий час - лучше утром или после заката.",
+      "Игнорирование усталости - заверши блок раньше, если стало жарко.",
+    ],
+    easierId: "walk_home_15",
+    saferId: "breath_box_calm",
+    contraFlags: [],
+  },
+  {
+    id: "walk_home_15",
+    title: "Ходьба дома на месте 15 мин",
+    venues: ["home", "mixed", "gym"],
+    kind: "walk",
+    category: "Ходьба дома",
+    defaultDurationMin: 15,
+    params: { sets: "3 блока", reps: "по 5 мин", tempo: "спокойный", rest: "1 мин" },
+    start: "Проветри комнату, встань в удобных кроссовках или носках с противоскользящим следом.",
+    breathing: "Дыши ровно и глубоко, не задерживай дыхание при подъёме коленей.",
+    mistakes: [
+      "Высокое выбрасывание коленей с наклоном корпуса - оставляй шаг невысоким и мягким.",
+      "Жёсткое приземление на пятки - ставь стопу перекатом.",
+    ],
+    easierId: "breath_box_calm",
+    saferId: "mobility_ankle_hip",
+    contraFlags: [],
+  },
+  {
+    id: "walk_treadmill_25",
+    title: "Ходьба на дорожке без уклона 25 мин",
+    venues: ["gym", "mixed"],
+    kind: "walk",
+    category: "Ходьба в зале",
+    defaultDurationMin: 25,
+    params: { sets: "1 блок", reps: "25 мин", tempo: "4-4,5 км/ч", rest: "по желанию" },
+    start: "Уклон 0-1%, корпус ровный, не опирайся весом на поручни.",
+    breathing: "Разговорный темп, ровный вдох и выдох.",
+    mistakes: [
+      "Опора руками на поручни - снизь скорость, чтобы идти ровно без поддержки.",
+      "Взгляд вниз на экран - смотри вперёд, держи шею свободно.",
+    ],
+    easierId: "walk_home_15",
+    saferId: "walk_calm_20",
+    contraFlags: [],
+  },
+  // --- Breathing & Recovery ---
+  {
+    id: "breath_box_calm",
+    title: "Спокойное дыхание 4-2-6",
+    venues: ["home", "outdoor", "gym", "mixed"],
+    kind: "recovery",
+    category: "Восстановление",
+    defaultDurationMin: 5,
+    params: { sets: "1 блок", reps: "15 циклов", tempo: "4 с / 2 с / 6 с", rest: "свободно" },
+    start: "Сядь удобно с опорой спины, стопы на полу, плечи и челюсть расслаблены.",
+    breathing: "Вдох носом 4 сек, мягкая пауза 2 сек, длинный спокойный выдох 6 сек. Итого ровно 3 минуты.",
+    mistakes: [
+      "Подъём плеч на вдохе - направляй воздух мягко в рёбра и живот.",
+      "Насильственная задержка - если кружится голова, убери паузу и дыши 4-0-5.",
+    ],
+    easierId: "neck_shoulders_release",
+    contraFlags: [],
+    breathingPlan: buildBreathingPlan(4, 2, 6, 15),
+  },
+  {
+    id: "breath_exhale_long",
+    title: "Дыхание с длинным выдохом 4-0-6",
+    venues: ["home", "outdoor", "gym", "mixed"],
+    kind: "recovery",
+    category: "Дыхание",
+    defaultDurationMin: 5,
+    params: { sets: "1 блок", reps: "18 циклов", tempo: "4 с вдох / 6 с выдох", rest: "нет" },
+    start: "Положение сидя или стоя у стены, макушка вверх, грудная клетка раскрыта.",
+    breathing: "Плавный вдох 4 сек, без задержки длинный выдох 6 сек. 18 циклов = 3 минуты.",
+    mistakes: [
+      "Форсированный резкий выдох - выдыхай медленно, словно дуешь на тёплый чай.",
+      "Натуживание живота - выдох должен приносить расслабление.",
+    ],
+    contraFlags: [],
+    breathingPlan: buildBreathingPlan(4, 0, 6, 18),
+  },
+  {
+    id: "neck_shoulders_release",
+    title: "Мягкая разминка шеи и плеч",
+    venues: ["home", "outdoor", "gym", "mixed"],
+    kind: "mobility",
+    category: "Подвижность",
+    defaultDurationMin: 10,
+    params: { sets: "2 круга", reps: "8 повторов", tempo: "медленно", rest: "30 с" },
+    start: "Сядь или встань прямо, стопы на ширине таза, руки свободно опущены.",
+    breathing: "Дыши ровно, на выдохе мягко опускай плечи дальше от ушей.",
+    mistakes: [
+      "Круги головой с запрокидыванием назад - делай только мягкие повороты и полукруг спереди.",
+      "Рывки плечами - двигайся плавно в комфортной амплитуде.",
+    ],
+    easierId: "breath_exhale_long",
+    contraFlags: [],
+  },
+  {
+    id: "thoracic_open_wall",
+    title: "Раскрытие грудного отдела у стены",
+    venues: ["home", "gym", "mixed"],
+    kind: "mobility",
+    category: "Подвижность",
+    defaultDurationMin: 10,
+    params: { sets: "2 подхода", reps: "8 на сторону", tempo: "плавно 3-1-3", rest: "30 с" },
+    start: "Встань боком у стены, таз ровный, согнутая рука скользит по стене дугой.",
+    breathing: "На раскрытии спокойный вдох в рёбра, на возврате мягкий выдох.",
+    mistakes: [
+      "Прогиб в пояснице вместо грудного отдела - держи таз неподвижным.",
+      "Резкая попытка дотянуться дальше - оставайся в приятной средней амплитуде.",
+    ],
+    easierId: "neck_shoulders_release",
+    contraFlags: ["noEndRangeStretch"],
+  },
+  {
+    id: "mobility_ankle_hip",
+    title: "Подвижность голеностопа и таза",
+    venues: ["home", "outdoor", "gym", "mixed"],
+    kind: "mobility",
+    category: "Подвижность",
+    defaultDurationMin: 10,
+    params: { sets: "2 круга", reps: "10 на сторону", tempo: "ровный", rest: "30 с" },
+    start: "Держись рукой за спинку стула или стену для устойчивости.",
+    breathing: "Спокойное дыхание без задержки на кругах стопой и мягких отведениях ноги.",
+    mistakes: [
+      "Потеря равновесия и суета - обопрись о стену, главная цель здесь подвижность.",
+      "Боль в суставе - сразу уменьши круг движения.",
+    ],
+    easierId: "neck_shoulders_release",
+    contraFlags: [],
+  },
+  {
+    id: "seated_cat_cow",
+    title: "Мягкая волна спины сидя",
+    venues: ["home", "gym", "mixed"],
+    kind: "mobility",
+    category: "Спина",
+    defaultDurationMin: 8,
+    params: { sets: "2 подхода", reps: "8 повторов", tempo: "медленно", rest: "30 с" },
+    start: "Сядь на край устойчивого стула, стопы плотно на полу, ладони на коленях.",
+    breathing: "На лёгком раскрытии груди вдох, на мягком округлении выдох.",
+    mistakes: [
+      "Слишком глубокий прогиб или наклоны вниз головой - амплитуда небольшая и плавная.",
+      "Подъём плеч - тяни лопатки мягко вниз.",
+    ],
+    easierId: "breath_exhale_long",
+    contraFlags: ["noHeadDown"],
+  },
+  {
+    id: "scapula_squeeze",
+    title: "Сведение лопаток стоя или сидя",
+    venues: ["home", "outdoor", "gym", "mixed"],
+    kind: "mobility",
+    category: "Осанка",
+    defaultDurationMin: 10,
+    params: { sets: "3 подхода", reps: "12 повторов", tempo: "2 с пауза", rest: "45 с" },
+    start: "Корпус ровный, локти мягко согнуты у боков, шея длинная.",
+    breathing: "Выдох на плавном сведении лопаток, вдох при возврате.",
+    mistakes: [
+      "Плечи лезут к ушам - представь, что тянешь лопатки к задним карманам.",
+      "Выдвижение головы вперёд - держи подбородок спокойно втянутым.",
+    ],
+    easierId: "neck_shoulders_release",
+    contraFlags: [],
+  },
+  // --- Safe Strength & Stability (Home / Gym) ---
+  {
+    id: "wall_pushup",
+    title: "Отжимания от стены",
+    venues: ["home", "outdoor", "gym", "mixed"],
+    kind: "strength",
+    category: "Верх тела",
+    defaultDurationMin: 12,
+    params: { sets: "2-3 подхода", reps: "10-12 повторов", tempo: "2-1-2", rest: "60 с" },
+    start: "Ладони на стене на уровне груди, стопы на шаг от стены, тело ровная линия.",
+    breathing: "Вдох при сгибании локтей к стене, ровный выдох на отталкивании без задержки.",
+    mistakes: [
+      "Прогиб в пояснице - слегка подкрути таз и держи корпус ровным.",
+      "Локти резко в стороны - веди их под углом около 45 градусов.",
+    ],
+    easierId: "scapula_squeeze",
+    saferId: "scapula_squeeze",
+    contraFlags: [],
+  },
+  {
+    id: "towel_row_standing",
+    title: "Тяга полотенца или ленты к поясу",
+    venues: ["home", "gym", "mixed"],
+    kind: "strength",
+    category: "Спина",
+    defaultDurationMin: 12,
+    params: { sets: "3 подхода", reps: "12 повторов", tempo: "2-1-2", rest: "60 с" },
+    start: "Стопы на ширине таза, лёгкий наклон отсутствует или минимальный, полотенце натянуто.",
+    breathing: "Ровный выдох на тяге к себе, спокойный вдох при выпрямлении рук.",
+    mistakes: [
+      "Рывки корпусом - работай только лопатками и руками.",
+      "Зажатая шея - смотри прямо перед собой, плечи внизу.",
+    ],
+    easierId: "scapula_squeeze",
+    saferId: "scapula_squeeze",
+    contraFlags: [],
+  },
+  {
+    id: "balance_single_leg_support",
+    title: "Баланс на одной ноге с лёгкой опорой",
+    venues: ["home", "outdoor", "gym", "mixed"],
+    kind: "mobility",
+    category: "Баланс",
+    defaultDurationMin: 10,
+    params: { sets: "2-3 подхода", reps: "20-30 с на ногу", tempo: "спокойный", rest: "30 с" },
+    start: "Встань рядом со стеной или стулом, пальцы легко касаются опоры.",
+    breathing: "Дыши ровно и не замирай, взгляд на неподвижной точке впереди.",
+    mistakes: [
+      "Завал таза в сторону - держи оба крыла таза на одном уровне.",
+      "Переразогнутое колено - оставь опорное колено чуть мягким.",
+    ],
+    easierId: "mobility_ankle_hip",
+    contraFlags: [],
+  },
+  {
+    id: "glute_bridge_gentle",
+    title: "Ягодичный мост с ровным выдохом",
+    venues: ["home", "gym", "mixed"],
+    kind: "strength",
+    category: "Ягодицы и опора",
+    defaultDurationMin: 12,
+    params: { sets: "2-3 подхода", reps: "10-12 повторов", tempo: "2-1-2", rest: "60 с" },
+    start: "Лёжа на спине (через паузу после еды), стопы на ширине таза, колени согнуты, лопатки на полу.",
+    breathing: "На подъёме таза плавный выдох без натуживания, внизу спокойный вдох.",
+    mistakes: [
+      "Переразгибание в пояснице - поднимай таз только до прямой линии колено-таз-плечи.",
+      "Колени сводятся внутрь - мягко держи их над стопами.",
+    ],
+    easierId: "seated_leg_ext_iso",
+    saferId: "balance_single_leg_support",
+    contraFlags: ["noValsalva", "noStraining", "noAbdominalCompression"],
+  },
+  {
+    id: "seated_leg_ext_iso",
+    title: "Мягкое разгибание голени сидя",
+    venues: ["home", "gym", "mixed"],
+    kind: "strength",
+    category: "Ноги без нагрузки",
+    defaultDurationMin: 10,
+    params: { sets: "2-3 подхода", reps: "10 на ногу", tempo: "2-2-2", rest: "45 с" },
+    start: "Сядь ровно на стул, спина прижата к спинке, стопы на полу.",
+    breathing: "Выдох на выпрямлении ноги, вдох на опускании. Без задержки дыхания.",
+    mistakes: [
+      "Жёсткий замок в колене - не доразгибай сустав до боли и щелчка.",
+      "Ускорение рывком - держи верхнюю точку мягко 1-2 секунды.",
+    ],
+    easierId: "mobility_ankle_hip",
+    contraFlags: ["noHyperextension"],
+  },
+  {
+    id: "heel_raise_support",
+    title: "Подъёмы на носки у стены",
+    venues: ["home", "outdoor", "gym", "mixed"],
+    kind: "strength",
+    category: "Голеностоп",
+    defaultDurationMin: 10,
+    params: { sets: "2-3 подхода", reps: "12-15 повторов", tempo: "2-1-2", rest: "45 с" },
+    start: "Стопы на ширине таза, руки легко опираются о стену или спинку стула.",
+    breathing: "Плавный выдох на подъёме, спокойный вдох на опускании.",
+    mistakes: [
+      "Завал стопы на внешний край - дави равномерно через основание большого пальца.",
+      "Быстрое падение на пятки - опускайся под контролем.",
+    ],
+    easierId: "mobility_ankle_hip",
+    contraFlags: [],
+  },
+  {
+    id: "wall_angel_gentle",
+    title: "Скольжение руками вдоль стены",
+    venues: ["home", "gym", "mixed"],
+    kind: "mobility",
+    category: "Осанка",
+    defaultDurationMin: 10,
+    params: { sets: "2 подхода", reps: "8-10 повторов", tempo: "медленно", rest: "45 с" },
+    start: "Спина и затылок мягко касаются стены, стопы на полшага впереди.",
+    breathing: "На подъёме рук плавный вдох, на опускании спокойный выдох.",
+    mistakes: [
+      "Сильный прогиб поясницы - держи её близко к стене.",
+      "Боль в плечах - поднимай руки только в удобной средней зоне.",
+    ],
+    easierId: "scapula_squeeze",
+    contraFlags: ["noEndRangeStretch"],
+  },
+  {
+    id: "seated_march_calm",
+    title: "Шаги сидя для кровотока",
+    venues: ["home", "gym", "mixed"],
+    kind: "recovery",
+    category: "Лёгкое движение",
+    defaultDurationMin: 10,
+    params: { sets: "2-3 подхода", reps: "по 60 с", tempo: "спокойный", rest: "45 с" },
+    start: "Сядь ровно на край устойчивого стула, плечи расслаблены.",
+    breathing: "Свободное ровное дыхание, мягкий подъём колена по очереди.",
+    mistakes: [
+      "Округление спины - тянись макушкой вверх.",
+      "Подъём выше комфорта в тазобедренном - достаточно отрыва стопы на 10-15 см.",
+    ],
+    easierId: "breath_exhale_long",
+    contraFlags: [],
+  },
+  {
+    id: "band_side_step",
+    title: "Короткие шаги в сторону с лёгкой лентой",
+    venues: ["home", "gym", "mixed"],
+    kind: "strength",
+    category: "Стабильность таза",
+    defaultDurationMin: 12,
+    params: { sets: "2-3 подхода", reps: "8-10 на сторону", tempo: "медленно", rest: "60 с" },
+    start: "Стопы параллельно, колени чуть мягкие, лента выше колен с лёгким натяжением.",
+    breathing: "Выдох на шаге в сторону, вдох при сближении (не своди стопы полностью).",
+    mistakes: [
+      "Наклон корпуса за ногой - держи плечи спокойно над тазом.",
+      "Заваливание коленей внутрь - толкай колени ровно над носками.",
+    ],
+    easierId: "heel_raise_support",
+    saferId: "heel_raise_support",
+    contraFlags: ["noStraining"],
+  },
+  {
+    id: "side_lying_clamshell",
+    title: "Ракушка лёжа на боку",
+    venues: ["home", "gym", "mixed"],
+    kind: "strength",
+    category: "Стабильность таза",
+    defaultDurationMin: 10,
+    params: { sets: "2-3 подхода", reps: "10-12 на сторону", tempo: "2-1-2", rest: "45 с" },
+    start: "Лёжа на боку, колени согнуты, пятки вместе, корпус и таз ровно.",
+    breathing: "Плавный выдох на открытии верхнего колена, вдох при возврате.",
+    mistakes: [
+      "Откат таза назад - представь, что спина прижата к стене.",
+      "Слишком широкая амплитуда - достаточно спокойного подъёма без завала таза.",
+    ],
+    easierId: "seated_leg_ext_iso",
+    contraFlags: ["noAbdominalCompression"],
+  },
+  {
+    id: "chair_squat_controlled",
+    title: "Присед к стулу в средней амплитуде",
+    venues: ["home", "gym", "mixed"],
+    kind: "strength",
+    category: "Ноги",
+    defaultDurationMin: 12,
+    params: { sets: "2-3 подхода", reps: "8-10 повторов", tempo: "3-1-2", rest: "75 с" },
+    start: "Встань перед устойчивым стулом, стопы на ширине таза, носки слегка врозь.",
+    breathing: "Вдох на плавном опускании, ровный выдох на подъёме без задержки.",
+    mistakes: [
+      "Плюхаться на стул - касайся сиденья мягко и контролируемо.",
+      "Колени уходят внутрь - направляй их по линии носков.",
+    ],
+    easierId: "seated_leg_ext_iso",
+    saferId: "heel_raise_support",
+    contraFlags: ["noDeepSquatDeadlift", "noValsalva", "noStraining", "noHeavyAxial"],
+  },
+  {
+    id: "incline_dumbbell_row",
+    title: "Тяга гантели с опорой о скамью",
+    venues: ["gym", "home", "mixed"],
+    kind: "strength",
+    category: "Спина",
+    defaultDurationMin: 15,
+    params: { sets: "3 подхода", reps: "10-12 на руку", tempo: "2-1-2", rest: "60 с" },
+    start: "Лёгкий вес, опора коленом и ладонью о скамью, спина ровная.",
+    breathing: "Ровный выдох на тяге локтя к тазу, вдох на опускании.",
+    mistakes: [
+      "Скручивание плеча вверх - корпус остаётся ровным.",
+      "Тяга бицепсом вместо спины - веди движение от лопатки.",
+    ],
+    easierId: "towel_row_standing",
+    saferId: "towel_row_standing",
+    contraFlags: ["noAxialLoad", "noHeavyAxial", "noStraining", "noValsalva"],
+  },
+  {
+    id: "gym_seated_row_machine",
+    title: "Тяга блока сидя в тренажёре",
+    venues: ["gym", "mixed"],
+    kind: "strength",
+    category: "Спина (зал)",
+    defaultDurationMin: 15,
+    params: { sets: "3 подхода", reps: "10-12 повторов", tempo: "2-1-2", rest: "60-75 с" },
+    start: "Спина ровно, грудь касается упора (если есть), плечи опущены.",
+    breathing: "Выдох на тяге рукояти к животу, вдох при плавном возврате.",
+    mistakes: [
+      "Раскачивание поясницей - зафиксируй корпус.",
+      "Подъём плеч к ушам - держи лопатки внизу.",
+    ],
+    easierId: "towel_row_standing",
+    saferId: "scapula_squeeze",
+    contraFlags: ["noStraining", "noValsalva"],
+  },
+  {
+    id: "gym_chest_press_machine",
+    title: "Жим от груди в тренажёре",
+    venues: ["gym", "mixed"],
+    kind: "strength",
+    category: "Грудь (зал)",
+    defaultDurationMin: 15,
+    params: { sets: "3 подхода", reps: "10-12 повторов", tempo: "2-1-2", rest: "60-75 с" },
+    start: "Спина и затылок на спинке, рукояти на уровне середины груди, лёгкий рабочий вес.",
+    breathing: "Ровный выдох на жиме вперёд, вдох на возврате, без задержки дыхания.",
+    mistakes: [
+      "Переразгибание локтей в конце - оставляй локоть слегка мягким.",
+      "Отрыв лопаток - держи плечи прижатыми к спинке.",
+    ],
+    easierId: "wall_pushup",
+    saferId: "wall_pushup",
+    contraFlags: ["noStraining", "noValsalva", "noHyperextension"],
+  },
+  {
+    id: "gym_leg_curl_seated",
+    title: "Сгибание ног сидя в тренажёре",
+    venues: ["gym", "mixed"],
+    kind: "strength",
+    category: "Задняя поверхность бедра",
+    defaultDurationMin: 12,
+    params: { sets: "2-3 подхода", reps: "12 повторов", tempo: "2-1-2", rest: "60 с" },
+    start: "Отрегулируй валик над пятками, плотно прижми спину к спинке.",
+    breathing: "Выдох на сгибании, спокойный вдох на возврате.",
+    mistakes: [
+      "Рывок с разгибанием до щелчка - двигайся плавно.",
+      "Отрыв таза - снизь вес на один шаг.",
+    ],
+    easierId: "seated_leg_ext_iso",
+    saferId: "seated_leg_ext_iso",
+    contraFlags: ["noStraining", "noValsalva"],
+  },
+  {
+    id: "band_external_rotation",
+    title: "Наружное вращение плеча с лёгкой лентой",
+    venues: ["home", "gym", "mixed"],
+    kind: "strength",
+    category: "Стабильность плеч",
+    defaultDurationMin: 10,
+    params: { sets: "2-3 подхода", reps: "12 на сторону", tempo: "2-1-2", rest: "45 с" },
+    start: "Локоть прижат к боку через сложенное полотенце, предплечье параллельно полу.",
+    breathing: "Плавный выдох на отведении кисти в сторону, вдох при возврате.",
+    mistakes: [
+      "Отрыв локтя от корпуса - прижми полотенце мягко, но постоянно.",
+      "Поворот всего тела - двигается только предплечье.",
+    ],
+    easierId: "scapula_squeeze",
+    contraFlags: [],
+  },
+  {
+    id: "cool_calf_stretch",
+    title: "Мягкая растяжка икр у стены",
+    venues: ["home", "outdoor", "gym", "mixed"],
+    kind: "recovery",
+    category: "Заминка",
+    defaultDurationMin: 8,
+    params: { sets: "2 подхода", reps: "30 с на ногу", tempo: "без пружины", rest: "20 с" },
+    start: "Ладони на стене, одна нога на полшага сзади, пятка мягко тянется к полу.",
+    breathing: "Длинный спокойный выдох, плечи расслаблены.",
+    mistakes: [
+      "Пружинящие рывки - держи мягкое ровное натяжение без боли.",
+      "Переразогнутое заднее колено - оставь его комфортным.",
+    ],
+    easierId: "mobility_ankle_hip",
+    contraFlags: ["noEndRangeStretch"],
+  },
+  {
+    id: "posture_chin_tuck",
+    title: "Выравнивание шеи (мягкий кивок)",
+    venues: ["home", "outdoor", "gym", "mixed"],
+    kind: "mobility",
+    category: "Шея и осанка",
+    defaultDurationMin: 6,
+    params: { sets: "2 подхода", reps: "8 повторов", tempo: "2 с фиксация", rest: "30 с" },
+    start: "Сядь или встань ровно, взгляд прямо перед собой.",
+    breathing: "На лёгком движении подбородка назад выдох, при возврате вдох.",
+    mistakes: [
+      "Опускание головы вниз - двигайся строго горизонтально.",
+      "Сильное напряжение в горле - усилие минимальное, 2 из 10.",
+    ],
+    easierId: "breath_exhale_long",
+    contraFlags: [],
+  },
+];
+
+export function isExerciseSafe(ex: ExerciseItem, flags?: Partial<MedicalFlags> | null): boolean {
+  if (!flags) return true;
+  for (const cf of ex.contraFlags) {
+    if (flags[cf]) return false;
+  }
+  return true;
+}
+
+export function filterSafeExercises(
+  flags?: Partial<MedicalFlags> | null,
+  venue: TrainingVenue = "mixed",
+  kind?: WorkoutKind,
+): ExerciseItem[] {
+  return EXERCISES.filter((ex) => {
+    if (venue !== "mixed" && !ex.venues.includes(venue)) return false;
+    if (kind && ex.kind !== kind) return false;
+    return isExerciseSafe(ex, flags);
+  });
+}
+
+export function findExerciseById(id: string | null | undefined): ExerciseItem | undefined {
+  if (!id) return undefined;
+  return EXERCISES.find((e) => e.id === id);
+}
+
+export function findExerciseByTitle(title: string): ExerciseItem | undefined {
+  const low = title.toLowerCase();
+  return EXERCISES.find((e) => e.title.toLowerCase() === low || low.includes(e.title.toLowerCase().slice(0, 14)));
+}
+
+export function pickSafeReplacement(
+  usedIds: Set<string>,
+  flags?: Partial<MedicalFlags> | null,
+  venue: TrainingVenue = "mixed",
+  preferredKind?: WorkoutKind,
+): ExerciseItem {
+  const primary = filterSafeExercises(flags, venue, preferredKind).filter((e) => !usedIds.has(e.id));
+  if (primary.length) return primary[0];
+  const anyVenueKind = filterSafeExercises(flags, "mixed", preferredKind).filter((e) => !usedIds.has(e.id));
+  if (anyVenueKind.length) return anyVenueKind[0];
+  const anySafe = filterSafeExercises(flags, venue).filter((e) => !usedIds.has(e.id));
+  if (anySafe.length) return anySafe[0];
+  const fallback = filterSafeExercises(flags, "mixed").filter((e) => !usedIds.has(e.id));
+  if (fallback.length) return fallback[0];
+  return EXERCISES[0];
+}

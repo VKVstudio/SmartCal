@@ -3,12 +3,13 @@ import {
   enforcePlanConstraints,
   mondayOf,
   parseWorkoutPlan,
-  PLAN_SYSTEM_PROMPT,
-  planUserPrompt,
   type CoachContext,
 } from "../../../shared/coach";
+import { buildWorkoutPlannerPrompt } from "../../../shared/context";
+import { filterSafeExercises } from "../../../shared/exercises";
 import { analyzeMedicalProfile } from "../../../shared/medical-rules";
 import { addDaysIso } from "../../../shared/nutrition";
+import { WORKOUT_PLANNER_SYSTEM_PROMPT } from "../../../shared/prompts";
 import { isDemoAi } from "../../lib/env";
 import { json, withUser } from "../../lib/handler";
 import { HttpError } from "../../lib/http";
@@ -32,9 +33,19 @@ export const onRequestGet = withUser(async ({ env, user }) => {
   const today = await userToday(env.DB, user.id, env.APP_TIMEZONE || "Asia/Yerevan");
   const weekStart = mondayOf(today);
   if (!settings.module_workouts) {
-    return json({ plan: null, week_start: weekStart, today, disabled: true });
+    return json({ plan: null, week_start: weekStart, today, disabled: true, day_override: null });
   }
-  return json({ plan: await getWorkoutPlan(env.DB, user.id, weekStart, today), week_start: weekStart, today, disabled: false });
+  const dayOverride = await env.DB.prepare("SELECT venue_override, reason FROM workout_day_overrides WHERE user_id = ? AND date = ?")
+    .bind(user.id, today)
+    .first<{ venue_override: string; reason: string }>()
+    .catch(() => null);
+  return json({
+    plan: await getWorkoutPlan(env.DB, user.id, weekStart, today),
+    week_start: weekStart,
+    today,
+    disabled: false,
+    day_override: dayOverride,
+  });
 });
 
 export const onRequestPost = withUser(async ({ env, user }) => {
@@ -47,6 +58,7 @@ export const onRequestPost = withUser(async ({ env, user }) => {
   const today = await userToday(env.DB, user.id, env.APP_TIMEZONE || "Asia/Yerevan");
   const weekStart = mondayOf(today);
   const ctx = await buildContext(env.DB, user.id, user.display_name, today, weekStart);
+  const safeExercises = filterSafeExercises(ctx.medicalGuidance?.flags, ctx.venue || settings.training_venue);
 
   let plan = demoWorkoutPlan(ctx);
   let model = "demo-local";
@@ -55,11 +67,28 @@ export const onRequestPost = withUser(async ({ env, user }) => {
   if (!isDemoAi(env)) {
     await enforceAiRateLimit(env.DB, user.id, env);
     try {
+      const userPrompt = buildWorkoutPlannerPrompt({
+        weekStart,
+        goalMode: settings.goal_mode,
+        healthState: settings.health_state,
+        venue: ctx.venue || settings.training_venue,
+        stepsGoalMin: ctx.stepsGoalMin,
+        stepsGoalMax: ctx.stepsGoalMax,
+        avgKcal7d: ctx.loggedDays ? ctx.avgKcal : null,
+        avgProtein7d: ctx.loggedDays ? ctx.avgProtein : null,
+        avgSteps: ctx.avgSteps,
+        weightTrendKg: ctx.weightTrendKg,
+        checkin: ctx.checkin,
+        profile: ctx.profile,
+        medicalGuidance: ctx.medicalGuidance,
+        cycleNote: ctx.cyclePhaseLabel,
+        safeExerciseIds: safeExercises.map((e) => e.id),
+      });
       const completion = await completeJson(
         env,
         [
-          { role: "system", content: PLAN_SYSTEM_PROMPT },
-          { role: "user", content: planUserPrompt(ctx) },
+          { role: "system", content: WORKOUT_PLANNER_SYSTEM_PROMPT },
+          { role: "user", content: userPrompt },
         ],
         { task: "text", temperature: 0.3, maxTokens: 1600 },
       );
@@ -116,7 +145,7 @@ async function buildContext(
   const profile = await getHealthProfile(db, userId);
   const medicalFlags = settings.module_medical ? await medicalFlagsSummary(db, userId) : "";
   const medicalGuidance = settings.module_medical
-    ? analyzeMedicalProfile(profile.medical_conditions, profile.medical_notes, medicalFlags)
+    ? analyzeMedicalProfile(profile.medical_conditions, profile.medical_notes, medicalFlags, settings.health_state)
     : undefined;
 
   return {
@@ -138,5 +167,8 @@ async function buildContext(
     cyclePhaseLabel: cycle ? cycleMap[cycle.phase] : undefined,
     medicalFlags,
     medicalGuidance,
+    healthState: settings.health_state,
+    goalMode: settings.goal_mode,
+    venue: settings.training_venue,
   };
 }

@@ -144,13 +144,30 @@ export function profileView(state: {
             </select>
           </label>
         </div>
-        <label class="field-label"><span>Подготовка</span>
-          <select class="field" name="fitness_level">
-            ${opt("beginner", "Новичок", p.fitness_level || "beginner")}
-            ${opt("intermediate", "Средний", p.fitness_level || "beginner")}
-            ${opt("advanced", "Опытный", p.fitness_level || "beginner")}
-          </select>
-        </label>
+        <div class="row-grid-2">
+          <label class="field-label"><span>Подготовка</span>
+            <select class="field" name="fitness_level">
+              ${opt("beginner", "Новичок", p.fitness_level || "beginner")}
+              ${opt("intermediate", "Средний", p.fitness_level || "beginner")}
+              ${opt("advanced", "Опытный", p.fitness_level || "beginner")}
+            </select>
+          </label>
+          <label class="field-label"><span>Площадка для тренировок</span>
+            <select class="field" id="training-venue-select" name="training_venue">
+              ${opt("outdoor", "Улица", s.training_venue || "mixed")}
+              ${opt("home", "Дом", s.training_venue || "mixed")}
+              ${opt("gym", "Зал", s.training_venue || "mixed")}
+              ${opt("mixed", "Смешанно", s.training_venue || "mixed")}
+            </select>
+          </label>
+        </div>
+        <div class="row wrap-gap" style="align-items:flex-end">
+          <label class="field-label" style="flex:1;min-width:160px"><span>Город для погоды</span>
+            <input class="field" id="weather-city-input" placeholder="Например: Ереван" value="${escapeHtml(s.weather_city || "")}" />
+          </label>
+          <button type="button" class="btn sm secondary" id="weather-city-save-btn">Найти город</button>
+          <button type="button" class="btn sm ghost" id="weather-geo-btn">По геолокации</button>
+        </div>
         <label class="field-label"><span>Аллергии и непереносимости</span><input class="field" name="allergies" value="${escapeHtml(p.allergies || "")}" placeholder="лактоза, орехи, глютен…" /></label>
         <label class="field-label"><span>Нелюбимые продукты</span><input class="field" name="disliked_foods" value="${escapeHtml(p.disliked_foods || "")}" placeholder="не советовать в рекомендациях" /></label>
         <label class="field-label"><span>Любимые / базовые продукты</span><input class="field" name="favorite_foods" value="${escapeHtml(p.favorite_foods || "")}" placeholder="творог, гречка, индейка…" /></label>

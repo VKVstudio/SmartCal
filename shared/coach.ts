@@ -1,11 +1,25 @@
+import {
+  DAY_FOCUS_POOL,
+  findExerciseById,
+  findExerciseByTitle,
+  formatRuNumber,
+  formatRuRange,
+  isExerciseSafe,
+  pickSafeReplacement,
+  walkStepsRange,
+  type ExerciseItem,
+} from "./exercises";
 import { addDaysIso } from "./nutrition";
 import { analyzeMedicalProfile, formatMedicalGuidanceForPrompt, type MedicalGuidance } from "./medical-rules";
 import { extractJsonObject } from "./recognition";
 import { sanitizeRussianText } from "./sanitize";
 import type {
   Equipment,
+  GoalMode,
   HealthCheckin,
   HealthProfile,
+  HealthState,
+  TrainingVenue,
   WorkoutDayPlan,
   WorkoutKind,
   WorkoutPlanPayload,
@@ -33,6 +47,10 @@ export interface CoachContext {
   cyclePhaseLabel?: string;
   medicalFlags?: string;
   medicalGuidance?: MedicalGuidance;
+  healthState?: HealthState;
+  goalMode?: GoalMode;
+  venue?: TrainingVenue;
+  weatherSummary?: string;
 }
 
 export function normalizeEquipment(eq: Equipment): "walking_only" | "home_bodyweight" | "home_gear" | "gym" {
@@ -68,14 +86,32 @@ export function mondayOf(date: string): string {
   return addDaysIso(date, diff);
 }
 
-function session(key: string, title: string, kind: WorkoutKind, duration_min: number, notes: string): WorkoutSession {
+function sessionFromExercise(ex: ExerciseItem, key: string, dayIndex: number, extraNote = ""): WorkoutSession {
+  const stepsInfo = ex.kind === "walk" ? walkStepsRange(ex.defaultDurationMin) : null;
+  const breathNote = ex.breathingPlan
+    ? ` Циклы: ${ex.breathingPlan.cycles} (${Math.round(ex.breathingPlan.total_sec / 60)} мин).`
+    : "";
   return {
+    id: `d${dayIndex}-${key}`,
     key,
-    title: sanitizeRussianText(title),
-    kind,
-    duration_min,
-    notes: sanitizeRussianText(notes),
+    exercise_id: ex.id,
+    title: sanitizeRussianText(ex.title),
+    kind: ex.kind,
+    duration_min: ex.defaultDurationMin,
+    notes: sanitizeRussianText(`${ex.params.sets}, ${ex.params.reps}.${breathNote}${extraNote ? ` ${extraNote}` : ""}`).slice(0, 240),
+    steps_hint: stepsInfo ? stepsInfo.label : null,
+    venue: ex.venues[0] ?? null,
+    breathing_plan: ex.breathingPlan ?? null,
   };
+}
+
+function effectiveVenue(ctx: CoachContext): TrainingVenue {
+  if (ctx.venue) return ctx.venue;
+  const eq = normalizeEquipment(ctx.profile.equipment);
+  if (eq === "gym") return "gym";
+  if (eq === "walking_only") return "outdoor";
+  if (eq === "home_bodyweight" || eq === "home_gear") return "home";
+  return "mixed";
 }
 
 export function needsRecovery(ctx: Pick<CoachContext, "checkin" | "loggedDays" | "avgKcal" | "kcalTarget">): boolean {
@@ -116,10 +152,10 @@ export function buildTodayAdaptation(checkin: HealthCheckin | null, stepsGoalMin
   }
   if (reasons.length) {
     const gentleSteps = Math.max(4000, Math.round((stepsGoalMin * 0.65) / 500) * 500);
-    return `Адаптация на сегодня (${reasons.join(", ")}): лучше снизить темп на 25–30%, сделать спокойную прогулку от ${gentleSteps.toLocaleString("ru-RU")} шагов и лёгкую растяжку.`;
+    return `Адаптация на сегодня (${reasons.join(", ")}): лучше снизить темп на 25-30%, сделать спокойную прогулку от ${formatRuNumber(gentleSteps)} шагов и лёгкую растяжку.`;
   }
   if (checkin.energy >= 4 && (checkin.sleep_hours == null || checkin.sleep_hours >= 7)) {
-    return "Адаптация на сегодня: силы и сон хорошие — можно идти по основному плану.";
+    return "Адаптация на сегодня: силы и сон хорошие, можно идти по основному плану.";
   }
   return null;
 }
@@ -127,144 +163,106 @@ export function buildTodayAdaptation(checkin: HealthCheckin | null, stepsGoalMin
 export function demoWorkoutPlan(ctx: CoachContext): WorkoutPlanPayload {
   const eq = normalizeEquipment(ctx.profile.equipment);
   const walkingOnly = eq === "walking_only";
-  const med = ctx.medicalGuidance ?? analyzeMedicalProfile(ctx.profile.medical_conditions, ctx.profile.medical_notes, ctx.medicalFlags || "");
+  const venue = effectiveVenue(ctx);
+  const med =
+    ctx.medicalGuidance ??
+    analyzeMedicalProfile(ctx.profile.medical_conditions, ctx.profile.medical_notes, ctx.medicalFlags || "", ctx.healthState || "calm");
   const constraintsText = `${ctx.profile.injuries} ${ctx.profile.constraints_notes} ${ctx.medicalFlags || ""}`;
-  const kneeOrBack = med.flags.protectJoints || /колен|спин|поясниц|грыж|протруз|сустав|артроз/i.test(constraintsText);
   const gentleMedical =
     med.flags.noOverheating ||
     med.flags.noValsalva ||
     /гипертон|давлен|сердц|аритм|анем|ферритин|астм|диабет|варикоз|головокруж/i.test(constraintsText);
-  const gentle = gentleMedical || ctx.profile.preferred_pace === "gentle" || ctx.profile.fitness_level === "beginner";
-  const walkMin = gentleMedical ? 30 : gentle ? 35 : 45;
-  const pauseNote = med.flags.postMealPause ? " Пауза после еды ≥1,5–2 ч." : "";
-  const coolNote = med.flags.noOverheating ? " В прохладном темпе, с водой и паузами отдыха, без перегрева." : "";
-  const stepsMin = ctx.stepsGoalMin;
-  const stepsMax = ctx.stepsGoalMax;
-  const stepsLabel = `${stepsMin.toLocaleString("ru-RU")}–${stepsMax.toLocaleString("ru-RU")} шагов`;
-  const midSteps = Math.min(stepsMax, Math.max(stepsMin, Math.round(((stepsMin + stepsMax) / 2) / 500) * 500));
-  const recoveryMode = steepDeficit(ctx);
+  const pauseNote = med.flags.postMealPause ? "Пауза после еды от 90 мин." : "";
+  const coolNote = med.flags.noOverheating ? "Прохладный темп, вода и паузы отдыха." : "";
+  const breathSafetyNote =
+    med.flags.noValsalva || gentleMedical ? "Ровный выдох, без задержки дыхания и натуживания." : "";
+  const stepsLabel = `${formatRuRange(ctx.stepsGoalMin, ctx.stepsGoalMax)} шагов`;
+  const recoveryMode = steepDeficit(ctx) || ctx.healthState === "flare";
+
+  const usedIds = new Set<string>();
+  const pick = (kind: WorkoutKind, preferredVenue: TrainingVenue = venue): ExerciseItem => {
+    const chosen = pickSafeReplacement(usedIds, med.flags, preferredVenue, kind);
+    usedIds.add(chosen.id);
+    return chosen;
+  };
 
   const days: WorkoutDayPlan[] = [];
   for (let i = 0; i < 7; i++) {
     const date = addDaysIso(ctx.weekStart, i);
     const weekday = weekdayLabel(date);
+    const focus = DAY_FOCUS_POOL[i % DAY_FOCUS_POOL.length];
 
     if (walkingOnly) {
-      const titles = [
-        `Спокойная прогулка ${walkMin} мин`,
-        `Прогулка в ровном темпе ${walkMin + 5} мин`,
-        `Два выхода по ${Math.round(walkMin / 2)} мин`,
-        `Лёгкая ходьба и растяжка голеностопа`,
-        `Бодрая прогулка ${walkMin + 10} мин`,
-        `Длинная прогулка по парку`,
-        `Восстановительная прогулка`,
-      ];
-      const focusList = ["Ритм шагов", "Ровный темп", "Два выхода", "Восстановление", "Активный день", "Свободный маршрут", "Лёгкий день"];
-      const notesList = [
-        `Ориентир: ${stepsLabel} за день. Разговорный темп.`,
-        `Постарайся дойти до ${midSteps.toLocaleString("ru-RU")} шагов. Без спешки.`,
-        `Разбей шаги на утро и вечер, ориентир: ${stepsLabel}.`,
-        `Спокойный день: нижняя граница ${stepsMin.toLocaleString("ru-RU")} шагов и мягкая разминка плеч.`,
-        `Ускорься на 10 минут в середине прогулки, цель: ${stepsLabel}.`,
-        `Выбери новый маршрут в удобное время, ориентир: ${stepsLabel}.`,
-        `Прогулка в спокойном темпе без давления на время.`,
-      ];
-      days.push({
-        date,
-        weekday,
-        focus: focusList[i],
-        sessions: [
-          session(
-            i === 3 || i === 6 ? "recover-walk" : "walk",
-            titles[i],
-            i === 6 ? "recovery" : "walk",
-            i === 5 ? walkMin + 15 : walkMin + (i % 2) * 5,
-            notesList[i],
-          ),
-        ],
-      });
+      const walkEx = i === 6 ? pick("recovery", venue) : pick("walk", venue);
+      const s = sessionFromExercise(
+        walkEx,
+        i === 6 ? "recover-walk" : `walk-${i}`,
+        i,
+        `${coolNote} ${pauseNote} Дневная цель: ${stepsLabel}.`.trim(),
+      );
+      if (gentleMedical && s.kind === "walk") s.duration_min = Math.min(30, s.duration_min);
+      days.push({ date, weekday, focus, sessions: [s] });
       continue;
     }
 
-    if (recoveryMode && (i === 0 || i === 3)) {
+    if (recoveryMode && (i === 0 || i === 3 || i === 6)) {
+      const recEx = pick("recovery", "home");
+      const walkEx = pick("walk", venue);
       days.push({
         date,
         weekday,
-        focus: "Восстановление",
+        focus: i === 6 ? "Спокойное восстановление" : "Бережный день",
         sessions: [
-          session("recover", "Спокойная прогулка и мягкая растяжка", "recovery", 25, `Цель шагов: от ${stepsMin.toLocaleString("ru-RU")}. Бережём силы при сниженной калорийности.`),
+          sessionFromExercise(recEx, `rec-${i}`, i, `${pauseNote} ${coolNote}`.trim()),
+          sessionFromExercise(walkEx, `walk-${i}`, i, `Дневная цель: ${stepsLabel}.`),
         ],
       });
       continue;
     }
 
     if (i === 1 || i === 4) {
-      const strengthTitle =
-        eq === "gym"
-          ? i === 1
-            ? "Зал: ноги и спина (базовые тренажёры)"
-            : "Зал: грудь, плечи и мышцы кора"
-          : eq === "home_gear"
-            ? i === 1
-              ? "Сила с гантелями и резинкой: низ тела"
-              : "Сила с гантелями и резинкой: верх и кор"
-            : med.flags.noValsalva || med.flags.protectJoints
-              ? i === 1
-                ? "Стабилизация и верх тела: отжимания от стены, тяга полотенца, лёгкий баланс"
-                : "Спокойная опора и осанка: ягодичный мост без задержки дыхания, сведение лопаток, баланс на одной ноге"
-              : i === 1
-                ? "Круг со своим весом: присед к стулу, отжимания от стены, планка"
-                : "Круг со своим весом: выпады на месте, ягодичный мост, тяга полотенца";
+      const walkEx = pick("walk", venue);
+      const strengthEx = pick("strength", venue);
+      const walkSession = sessionFromExercise(walkEx, `walk-${i}`, i, `${pauseNote} ${coolNote} Дневная цель: ${stepsLabel}.`.trim());
+      if (gentleMedical) walkSession.duration_min = Math.min(30, walkSession.duration_min);
+      const strengthSession = sessionFromExercise(
+        strengthEx,
+        `strength-${i}`,
+        i,
+        `${breathSafetyNote} ${coolNote}`.trim(),
+      );
       days.push({
         date,
         weekday,
-        focus: eq === "gym" ? "Силовая в зале" : med.flags.noValsalva || med.flags.protectJoints ? "Мягкая стабилизация" : "Сила дома",
-        sessions: [
-          session("walk", `Прогулка ${walkMin} мин`, "walk", walkMin, `Ориентир дня: ${stepsLabel}.${pauseNote}${coolNote}`),
-          session(
-            "strength",
-            strengthTitle,
-            "strength",
-            gentle ? 20 : 30,
-            (med.flags.noValsalva
-              ? "Ровный выдох на усилии, без задержки дыхания и натуживания, в обострении — только прогулка."
-              : gentleMedical
-                ? "Спокойный пульс, без задержки дыхания и натуживания, ориентир на самочувствие."
-                : kneeOrBack
-                  ? "Без прыжков, плавная амплитуда, суставы и спина в приоритете."
-                  : "2–3 спокойных подхода, следи за дыханием.") + coolNote,
-          ),
-        ],
+        focus: med.flags.protectJoints || med.flags.noValsalva ? "Мягкая стабилизация" : i === 1 ? "Спокойная сила" : "Опора и спина",
+        sessions: [walkSession, strengthSession],
       });
       continue;
     }
 
     if (i === 3) {
+      const mobEx = pick("mobility", venue);
+      const walkEx = pick("walk", venue);
       days.push({
         date,
         weekday,
-        focus: "Подвижность",
+        focus: "Подвижность и баланс",
         sessions: [
-          session("mobility", "Разминка суставов и растяжка", "mobility", 15, "Шея, плечи, грудной отдел и таз — после рабочего дня."),
-          session("walk", `Прогулка ${walkMin} мин`, "walk", walkMin, `Спокойный ориентир: от ${stepsMin.toLocaleString("ru-RU")} шагов.`),
+          sessionFromExercise(mobEx, `mob-${i}`, i, pauseNote),
+          sessionFromExercise(walkEx, `walk-${i}`, i, `Дневная цель: ${stepsLabel}.`),
         ],
       });
       continue;
     }
 
+    const walkEx = i === 6 ? pick("recovery", venue) : pick("walk", venue);
+    const s = sessionFromExercise(walkEx, `walk-${i}`, i, `${coolNote} Дневная цель: ${stepsLabel}.`.trim());
+    if (gentleMedical && s.kind === "walk") s.duration_min = Math.min(30, s.duration_min);
     days.push({
       date,
       weekday,
-      focus: i === 6 ? "Лёгкий день" : "Шаги",
-      sessions: [
-        session(
-          "walk",
-          i === 6 ? "Прогулка в спокойном темпе" : `Прогулка ${walkMin + (i % 2) * 5} мин`,
-          i === 6 ? "recovery" : "walk",
-          i === 6 ? 30 : walkMin + (i % 2) * 5,
-          `Ориентир: ${stepsLabel}. Можно разбить на две части.`,
-        ),
-      ],
+      focus,
+      sessions: [s],
     });
   }
 
@@ -275,107 +273,95 @@ export function demoWorkoutPlan(ctx: CoachContext): WorkoutPlanPayload {
       : "Сбалансированная неделя движения";
 
   const summary = walkingOnly
-    ? `План только на ходьбу — без силовых кругов и зала. Ориентир: ${stepsLabel} в день.`
-    : `Формат: ${equipmentRuLabel(ctx.profile.equipment)}. Ориентир шагов: ${stepsLabel}. Дневная адаптация по сну и самочувствию показывается отдельно в блоке дня.`;
+    ? `План только на ходьбу, без силовых кругов и зала. Ориентир дня: ${stepsLabel}.`
+    : `Формат: ${equipmentRuLabel(ctx.profile.equipment)}. Дневная цель шагов: ${stepsLabel}. Шаги прогулки считаются отдельно от дневной цели.`;
 
   return { week_start: ctx.weekStart, title, summary, days };
 }
 
+const UNSAFE_VALSALVA_RE = /присед|станов|штанга|пресс|скручиван|планк|вело|гребл|выпад|тяж[её]л\p{L}*\s+вес|натуж/iu;
+const UNSAFE_HEAT_RE = /виит|hiit|табат|интервал|спринт|бег|до отказа|берпи|бёрпи|скакалк/iu;
+const UNSAFE_JOINTS_RE = /прыжк|берпи|бёрпи|скакалк|бег|глубок\p{L}*\s+растяж|шпагат|баллист|выпад/iu;
+const PLACEHOLDER_RE = /заменено ради безопасности/i;
+
 export function enforcePlanConstraints(plan: WorkoutPlanPayload, ctx: CoachContext): WorkoutPlanPayload {
   const walkingOnly = normalizeEquipment(ctx.profile.equipment) === "walking_only";
-  const med = ctx.medicalGuidance ?? analyzeMedicalProfile(ctx.profile.medical_conditions, ctx.profile.medical_notes, ctx.medicalFlags || "");
-  const days = plan.days.map((day) => {
-    let sessions = day.sessions.map((s) => ({
-      ...s,
-      title: sanitizeRussianText(s.title),
-      notes: sanitizeRussianText(s.notes),
-    }));
-    // Hard safety filter: never allow strength/cardio/gym circles when walking_only is selected
+  const venue = effectiveVenue(ctx);
+  const med =
+    ctx.medicalGuidance ??
+    analyzeMedicalProfile(ctx.profile.medical_conditions, ctx.profile.medical_notes, ctx.medicalFlags || "", ctx.healthState || "calm");
+
+  const usedIds = new Set<string>();
+  const days = plan.days.map((day, dayIndex) => {
     let stripped = false;
-    if (walkingOnly) {
-      const filtered = sessions.filter(
-        (s) =>
-          s.kind !== "strength" &&
-          s.kind !== "cardio" &&
-          !/силов|круг|гантел|штанга|отжиман|присед|выпад|планк|тренаж|пресс|берпи|бёрпи|скакалк|подтягиван|бег|прыжк|зал|кроссфит|табат/i.test(
-            `${s.title} ${s.notes}`,
-          ),
-      );
-      stripped = filtered.length < sessions.length;
-      sessions = filtered;
-    }
+    let sessions: WorkoutSession[] = [];
 
-    // Hard deterministic medical safety post-filter (never trusts compact LLM output blindly)
-    if (med.flags.noValsalva) {
-      sessions = sessions.map((s) => {
-        if (/присед|станов|штанга|пресс|скручиван|планк|вело|выпад|тяж[её]л\p{L}*\s+вес|натуж/iu.test(`${s.title} ${s.notes}`)) {
-          stripped = true;
-          return session(
-            s.key,
-            "Спокойная прогулка и лёгкая разминка верха тела",
-            "walk",
-            Math.min(35, Math.max(20, s.duration_min)),
-            "Заменено ради безопасности: без натуживания, задержки дыхания, приседаний с весом и нагрузки на пресс.",
-          );
-        }
-        return s;
-      });
-    }
+    for (let sIdx = 0; sIdx < day.sessions.length; sIdx++) {
+      const raw = day.sessions[sIdx];
+      const text = `${raw.title} ${raw.notes}`;
+      const matched = findExerciseById(raw.exercise_id) || findExerciseByTitle(raw.title);
 
-    if (med.flags.noOverheating) {
-      sessions = sessions.map((s) => {
-        if (/виит|hiit|табат|интервал|спринт|бег|до отказа|берпи|бёрпи|скакалк/iu.test(`${s.title} ${s.notes}`)) {
-          stripped = true;
-          return session(
-            s.key,
-            "Прогулка в прохладном темпе и упражнения на баланс",
-            "walk",
-            Math.min(30, Math.max(15, s.duration_min)),
-            "Заменено ради безопасности: короткие блоки с паузами отдыха и водой, строго без перегрева.",
-          );
-        }
-        return s;
-      });
-    }
+      const isWalkingViolation =
+        walkingOnly &&
+        (raw.kind === "strength" ||
+          raw.kind === "cardio" ||
+          /силов|круг|гантел|штанга|отжиман|присед|выпад|планк|тренаж|пресс|берпи|бёрпи|скакалк|подтягиван|бег|прыжк|зал|кроссфит|табат/i.test(text));
+      if (isWalkingViolation) {
+        stripped = true;
+        continue;
+      }
 
-    if (med.flags.protectJoints) {
-      sessions = sessions.map((s) => {
-        if (/прыжк|берпи|бёрпи|скакалк|бег|глубок\p{L}*\s+растяж|шпагат|баллист|выпад/iu.test(`${s.title} ${s.notes}`)) {
-          stripped = true;
-          return session(
-            s.key,
-            "Спокойная стабилизация суставов и ходьба",
-            "mobility",
-            Math.min(30, Math.max(15, s.duration_min)),
-            "Заменено ради безопасности: контролируемая средняя амплитуда без прыжков и переразгибания суставов.",
-          );
-        }
-        return s;
-      });
-    }
+      const unsafeValsalva = med.flags.noValsalva && UNSAFE_VALSALVA_RE.test(text);
+      const unsafeHeat = med.flags.noOverheating && UNSAFE_HEAT_RE.test(text);
+      const unsafeJoints = med.flags.protectJoints && UNSAFE_JOINTS_RE.test(text);
+      const unsafeCatalog = matched ? !isExerciseSafe(matched, med.flags) : false;
+      const isPlaceholder = PLACEHOLDER_RE.test(text);
 
-    if (med.flags.postMealPause) {
-      sessions = sessions.map((s) => {
-        if (s.kind === "mobility" && !/после еды/i.test(s.notes)) {
-          return { ...s, notes: `${s.notes ? `${s.notes} ` : ""}Пауза после еды ≥1,5–2 ч.`.trim() };
-        }
-        return s;
+      if (unsafeValsalva || unsafeHeat || unsafeJoints || unsafeCatalog || isPlaceholder) {
+        stripped = true;
+        const safeKind: WorkoutKind = med.flags.noOverheating || unsafeValsalva ? "walk" : "mobility";
+        const replacement = pickSafeReplacement(usedIds, med.flags, venue, safeKind);
+        usedIds.add(replacement.id);
+        const noteParts: string[] = [];
+        if (med.flags.noValsalva) noteParts.push("ровный выдох без задержки дыхания");
+        if (med.flags.noOverheating) noteParts.push("прохладный темп и паузы отдыха");
+        if (med.flags.protectJoints) noteParts.push("стабилизация и средняя амплитуда");
+        sessions.push(sessionFromExercise(replacement, raw.key || `s${sIdx}`, dayIndex, noteParts.join(", ")));
+        continue;
+      }
+
+      const cleanedTitle = sanitizeRussianText(raw.title);
+      let cleanedNotes = sanitizeRussianText(raw.notes);
+      if (med.flags.postMealPause && raw.kind === "mobility" && !/после еды/i.test(cleanedNotes)) {
+        cleanedNotes = `${cleanedNotes ? `${cleanedNotes} ` : ""}Пауза после еды от 90 мин.`.trim();
+      }
+      const stepsHint = raw.kind === "walk" ? walkStepsRange(raw.duration_min).label : raw.steps_hint ?? null;
+      if (matched) usedIds.add(matched.id);
+      sessions.push({
+        ...raw,
+        id: raw.id || `d${dayIndex}-${raw.key || `s${sIdx}`}`,
+        exercise_id: matched?.id ?? raw.exercise_id ?? null,
+        title: cleanedTitle,
+        notes: cleanedNotes,
+        steps_hint: stepsHint,
+        breathing_plan: matched?.breathingPlan ?? raw.breathing_plan ?? null,
       });
     }
 
     if (!sessions.length) {
+      const replacement = pickSafeReplacement(usedIds, med.flags, venue, "walk");
+      usedIds.add(replacement.id);
       sessions = [
-        session(
-          "walk",
-          "Прогулка в ровном темпе",
-          "walk",
-          30,
-          `Ориентир: ${ctx.stepsGoalMin.toLocaleString("ru-RU")}–${ctx.stepsGoalMax.toLocaleString("ru-RU")} шагов.`,
+        sessionFromExercise(
+          replacement,
+          `walk-${dayIndex}`,
+          dayIndex,
+          `Дневная цель: ${formatRuRange(ctx.stepsGoalMin, ctx.stepsGoalMax)} шагов.`,
         ),
       ];
     }
 
-    const cleanFocus = stripped ? "Щадящее движение" : sanitizeRussianText(day.focus || "Шаги");
+    const cleanFocus = stripped ? DAY_FOCUS_POOL[dayIndex % DAY_FOCUS_POOL.length] : sanitizeRussianText(day.focus || DAY_FOCUS_POOL[dayIndex % DAY_FOCUS_POOL.length]);
     return {
       ...day,
       weekday: sanitizeRussianText(day.weekday || weekdayLabel(day.date)),
@@ -405,7 +391,9 @@ export function parseWorkoutPlan(raw: unknown, weekStart: string, ctx?: CoachCon
       const item = (s ?? {}) as Record<string, unknown>;
       const kind = String(item.kind || "walk") as WorkoutKind;
       return {
+        id: `d${index}-${String(item.key || `s${sIndex + 1}`)}`,
         key: String(item.key || `s${sIndex + 1}`),
+        exercise_id: typeof item.exercise_id === "string" ? item.exercise_id : null,
         title: sanitizeRussianText(String(item.title || "Прогулка")),
         kind: ["walk", "strength", "mobility", "recovery", "cardio"].includes(kind) ? kind : "walk",
         duration_min: Math.max(5, Number(item.duration_min) || 25),
@@ -415,17 +403,18 @@ export function parseWorkoutPlan(raw: unknown, weekStart: string, ctx?: CoachCon
     return {
       date,
       weekday: sanitizeRussianText(String(row.weekday || weekdayLabel(date))),
-      focus: sanitizeRussianText(String(row.focus || "Шаги")),
-      sessions: sessions.length ? sessions : [session("walk", "Прогулка 30 мин", "walk", 30, "")],
+      focus: sanitizeRussianText(String(row.focus || DAY_FOCUS_POOL[index % DAY_FOCUS_POOL.length])),
+      sessions: sessions.length ? sessions : [sessionFromExercise(findExerciseById("walk_calm_30")!, `walk-${index}`, index)],
     };
   });
   while (days.length < 7) {
-    const date = addDaysIso(weekStart, days.length);
+    const idx = days.length;
+    const date = addDaysIso(weekStart, idx);
     days.push({
       date,
       weekday: weekdayLabel(date),
-      focus: "Шаги",
-      sessions: [session("walk", "Прогулка 30 мин", "walk", 30, "")],
+      focus: DAY_FOCUS_POOL[idx % DAY_FOCUS_POOL.length],
+      sessions: [sessionFromExercise(findExerciseById("walk_calm_30")!, `walk-${idx}`, idx)],
     });
   }
   const parsed: WorkoutPlanPayload = {

@@ -83,6 +83,7 @@ describe("coach and demo food", () => {
     const strength = plan.days.flatMap((d) => d.sessions).find((s) => s.kind === "strength");
     expect(strength?.notes).toMatch(/без задержки дыхания и натуживания/i);
     const firstWalk = plan.days[0].sessions[0];
-    expect(firstWalk.duration_min).toBe(30);
+    expect(firstWalk.duration_min).toBeLessThanOrEqual(30);
+    expect(firstWalk.duration_min).toBeGreaterThanOrEqual(15);
   });
 });

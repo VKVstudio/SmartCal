@@ -1,7 +1,9 @@
 import { escapeHtml } from "../format";
 import { icons } from "../icons";
 import { imageTypeLabel, mealTypeLabel, ru } from "../i18n/ru";
+import { findExerciseById, findExerciseByTitle } from "../../shared/exercises";
 import { suggestTopUps } from "../../shared/foods";
+import { analyzeMedicalProfile } from "../../shared/medical-rules";
 import { roundTotals, sumItems } from "../../shared/nutrition";
 import { gramsField, kbjuLine, sourceBadge } from "./today";
 
@@ -20,7 +22,7 @@ export const PRE_PHOTO_CHIPS = [
   "напиток без сахара",
 ];
 
-export type SheetType = "photo" | "text" | "voice" | "review" | "favorites" | "boosters" | null;
+export type SheetType = "photo" | "text" | "voice" | "review" | "favorites" | "boosters" | "exercise" | null;
 
 export function sheetView(state: {
   sheet: SheetType;
@@ -38,6 +40,7 @@ export function sheetView(state: {
   summary: any;
   healthProfile: any;
   settings?: any;
+  exerciseRef?: { exerciseId?: string; title?: string; weekStart?: string; dayIndex?: number; itemId?: string } | null;
   fractionPct: number;
 }) {
   if (state.aiBusyLabel) {
@@ -62,6 +65,7 @@ export function sheetView(state: {
   if (state.sheet === "review") return reviewSheet(state);
   if (state.sheet === "favorites") return favoritesSheet(state.favorites);
   if (state.sheet === "boosters") return boostersSheet(state.summary, state.healthProfile, state.settings);
+  if (state.sheet === "exercise") return exerciseSheet(state.exerciseRef, state.healthProfile, state.settings);
 
   if (state.sheet === "photo") {
     return `
@@ -327,6 +331,76 @@ function boostersSheet(summary: any, healthProfile: any, settings?: any) {
             : `<p class="muted">Все стандартные варианты пересекаются с твоими ограничениями - добавь любимый белковый продукт вручную.</p>`
         }
         <button type="button" class="btn ghost" data-close-sheet>${ru.cancel}</button>
+      </div>
+    </div>`;
+}
+
+function exerciseSheet(
+  ref: { exerciseId?: string; title?: string; weekStart?: string; dayIndex?: number; itemId?: string } | null | undefined,
+  healthProfile: any,
+  settings?: any,
+) {
+  const ex = findExerciseById(ref?.exerciseId) || (ref?.title ? findExerciseByTitle(ref.title) : undefined);
+  if (!ex) {
+    return `
+      <div class="sheet" data-close-sheet>
+        <div class="card stack sheet-card" data-sheet-card>
+          <div class="spread">
+            <h3>${escapeHtml(ref?.title || "Упражнение")}</h3>
+            <button type="button" class="icon-btn" data-close-sheet aria-label="Закрыть">${icons.close(18)}</button>
+          </div>
+          <p class="muted">Делай движение плавно в комфортной амплитуде, с ровным дыханием без задержек.</p>
+          <button type="button" class="btn ghost" data-close-sheet>Закрыть</button>
+        </div>
+      </div>`;
+  }
+  const med = settings?.module_medical
+    ? analyzeMedicalProfile(healthProfile?.medical_conditions || "", healthProfile?.medical_notes || "", "", settings?.health_state || "calm")
+    : null;
+  const swapId = ex.saferId || ex.easierId;
+  const swapEx = swapId ? findExerciseById(swapId) : undefined;
+  const safetyNote = med?.workoutRules?.[0] || "";
+
+  return `
+    <div class="sheet" data-close-sheet>
+      <div class="card stack sheet-card exercise-card" data-sheet-card>
+        <div class="spread">
+          <div>
+            <span class="kind-chip">${escapeHtml(ex.category)}</span>
+            <h3 style="margin-top:6px">${escapeHtml(ex.title)}</h3>
+          </div>
+          <button type="button" class="icon-btn" data-close-sheet aria-label="Закрыть">${icons.close(18)}</button>
+        </div>
+        ${ex.image ? `<img src="${escapeHtml(ex.image)}" alt="${escapeHtml(ex.title)}" width="480" height="270" loading="lazy" class="exercise-img" />` : ""}
+        <div class="exercise-params">
+          <div><span>Подходы</span><strong>${escapeHtml(ex.params.sets)}</strong></div>
+          <div><span>Повторы</span><strong>${escapeHtml(ex.params.reps)}</strong></div>
+          <div><span>Темп</span><strong>${escapeHtml(ex.params.tempo)}</strong></div>
+          <div><span>Отдых</span><strong>${escapeHtml(ex.params.rest)}</strong></div>
+        </div>
+        <div class="stack" style="gap:6px">
+          <h4>Исходное положение</h4>
+          <p class="muted">${escapeHtml(ex.start)}</p>
+        </div>
+        <div class="stack" style="gap:6px">
+          <h4>Техника и дыхание</h4>
+          <p class="muted">${escapeHtml(ex.breathing)}</p>
+          ${safetyNote ? `<div class="adaptation-pill tiny">${escapeHtml(safetyNote)}</div>` : ""}
+        </div>
+        <div class="stack" style="gap:6px">
+          <h4>Частые ошибки</h4>
+          <ul class="mistakes-list">
+            ${ex.mistakes.map((m) => `<li>${escapeHtml(m)}</li>`).join("")}
+          </ul>
+        </div>
+        <div class="row wrap-gap">
+          ${
+            swapEx && ref?.weekStart && ref?.itemId != null && ref?.dayIndex != null
+              ? `<button type="button" class="btn secondary" data-swap-exercise="${escapeHtml(swapEx.id)}" data-week-start="${escapeHtml(ref.weekStart)}" data-day-index="${ref.dayIndex}" data-item-id="${escapeHtml(ref.itemId)}">Проще / безопаснее: ${escapeHtml(swapEx.title)}</button>`
+              : ""
+          }
+          <button type="button" class="btn ghost" data-close-sheet>Закрыть</button>
+        </div>
       </div>
     </div>`;
 }

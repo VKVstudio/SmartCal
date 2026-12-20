@@ -79,6 +79,13 @@ export const client = {
   checkinSave: (payload: unknown) => api<any>("/api/health/checkins", { method: "POST", body: JSON.stringify(payload) }),
   planGet: () => api<any>("/api/coach/plan"),
   planMake: () => api<any>("/api/coach/plan", { method: "POST" }),
+  weather: (lat?: number, lon?: number) =>
+    api<any>(`/api/weather${lat != null && lon != null ? `?lat=${encodeURIComponent(String(lat))}&lon=${encodeURIComponent(String(lon))}` : ""}`),
+  weatherCity: (city: string) => api<any>(`/api/weather?city=${encodeURIComponent(city)}`),
+  workoutOverride: (payload: { date?: string; venue_override: string | null; reason?: string }) =>
+    api<any>("/api/workouts/override", { method: "POST", body: JSON.stringify(payload) }),
+  workoutSwap: (payload: { week_start: string; day_index: number; item_id: string; new_exercise_id: string }) =>
+    api<any>("/api/workouts/swap", { method: "POST", body: JSON.stringify(payload) }),
   completeWorkout: (id: number, completed: boolean) =>
     api("/api/workouts/complete", { method: "POST", body: JSON.stringify({ id, completed }) }),
   checkWorkout: (payload: { week_start: string; day_index: number; item_id: string; done: boolean; date?: string }) =>

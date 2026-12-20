@@ -37,6 +37,9 @@ const state: {
   habits: any;
   checkin: any;
   plan: any;
+  weather: any;
+  dayOverride: any;
+  exerciseRef: { exerciseId?: string; title?: string; weekStart?: string; dayIndex?: number; itemId?: string } | null;
   history: any;
   historyDays: 7 | 30;
   healthProfile: any;
@@ -78,6 +81,9 @@ const state: {
   habits: null,
   checkin: null,
   plan: null,
+  weather: null,
+  dayOverride: null,
+  exerciseRef: null,
   history: null,
   historyDays: 7,
   healthProfile: null,
@@ -485,6 +491,7 @@ function render() {
       summary: state.summary,
       healthProfile: state.healthProfile,
       settings: state.me?.settings,
+      exerciseRef: state.exerciseRef,
       fractionPct: state.fractionPct,
     })}
   `;
@@ -662,11 +669,24 @@ function bindShell() {
           state.healthProfile = hp.profile;
           state.medicalMarkers = markers.markers || [];
         }
-        if (next === "workouts") state.plan = (await client.planGet()).plan;
+        if (next === "workouts") {
+          const [planRes, weatherRes] = await Promise.all([
+            client.planGet(),
+            client.weather().catch(() => null),
+          ]);
+          state.plan = planRes.plan;
+          state.dayOverride = planRes.day_override ?? null;
+          state.weather = weatherRes;
+        }
       } catch (err) {
         toast(err instanceof Error ? err.message : ru.errorGeneric);
       }
       render();
+      if (next === "workouts") {
+        setTimeout(() => {
+          document.getElementById("today-workout-card")?.scrollIntoView({ behavior: "smooth", block: "center" });
+        }, 60);
+      }
     };
   });
 
@@ -1295,6 +1315,111 @@ function bindShell() {
       render();
     }
   });
+  // Phase 3: workouts rules accordion, weather override, exercise card & 1-tap swap
+  app.querySelector<HTMLDetailsElement>("#week-rules-accordion")?.addEventListener("toggle", async (e) => {
+    const el = e.currentTarget as HTMLDetailsElement;
+    if (!el.open && !state.me?.settings?.week_rules_seen) {
+      try {
+        const res = await client.settingsSave({ week_rules_seen: true });
+        state.me.settings = res.settings;
+      } catch {
+        // ignore non-critical UI pref error
+      }
+    }
+  });
+  app.querySelectorAll<HTMLButtonElement>("[data-weather-override]").forEach((btn) => {
+    btn.onclick = async () => {
+      const mode = btn.dataset.weatherOverride || "indoor_ice";
+      try {
+        const res = await client.workoutOverride({
+          date: state.summary?.today || state.selectedDate,
+          venue_override: mode === "clear" ? null : mode,
+          reason: mode === "clear" ? "" : "Не иду на улицу / гололёд: домашний блок",
+        });
+        state.dayOverride = res.override;
+        toast(mode === "clear" ? "Обычный план возвращён" : "Сегодня переключено на домашний блок");
+        render();
+      } catch (err) {
+        toast(err instanceof Error ? err.message : ru.errorGeneric);
+      }
+    };
+  });
+  app.querySelectorAll<HTMLButtonElement>("[data-open-exercise]").forEach((btn) => {
+    btn.onclick = () => {
+      state.exerciseRef = {
+        exerciseId: btn.dataset.openExercise || undefined,
+        title: btn.dataset.exerciseTitle || undefined,
+        weekStart: btn.dataset.weekStart || undefined,
+        dayIndex: btn.dataset.dayIndex != null ? Number(btn.dataset.dayIndex) : undefined,
+        itemId: btn.dataset.itemId || undefined,
+      };
+      state.sheet = "exercise";
+      render();
+    };
+  });
+  app.querySelectorAll<HTMLButtonElement>("[data-swap-exercise]").forEach((btn) => {
+    btn.onclick = async () => {
+      try {
+        const res = await client.workoutSwap({
+          week_start: btn.dataset.weekStart || "",
+          day_index: Number(btn.dataset.dayIndex ?? 0),
+          item_id: btn.dataset.itemId || "",
+          new_exercise_id: btn.dataset.swapExercise || "",
+        });
+        state.plan = res.plan;
+        state.sheet = null;
+        state.exerciseRef = null;
+        toast("Заменили на более бережный вариант");
+        render();
+      } catch (err) {
+        toast(err instanceof Error ? err.message : ru.errorGeneric);
+      }
+    };
+  });
+  app.querySelector<HTMLSelectElement>("#training-venue-select")?.addEventListener("change", async (e) => {
+    const val = (e.currentTarget as HTMLSelectElement).value;
+    try {
+      const res = await client.settingsSave({ training_venue: val });
+      state.me.settings = res.settings;
+      toast("Площадка сохранена");
+    } catch (err) {
+      toast(err instanceof Error ? err.message : ru.errorGeneric);
+    }
+  });
+  app.querySelector<HTMLButtonElement>("#weather-city-save-btn")?.addEventListener("click", async () => {
+    const input = app.querySelector<HTMLInputElement>("#weather-city-input");
+    const city = input?.value.trim() || "";
+    if (!city) return toast("Введи название города");
+    try {
+      const geo = await client.weatherCity(city);
+      if (geo?.ok) {
+        state.weather = await client.weather(geo.lat, geo.lon).catch(() => null);
+        state.me = await client.me();
+        toast(`Город сохранён: ${geo.city}`);
+        render();
+      } else {
+        toast(geo?.error || "Не удалось найти город");
+      }
+    } catch (err) {
+      toast(err instanceof Error ? err.message : ru.errorGeneric);
+    }
+  });
+  app.querySelector<HTMLButtonElement>("#weather-geo-btn")?.addEventListener("click", () => {
+    if (!navigator.geolocation) return toast("Геолокация недоступна на устройстве");
+    navigator.geolocation.getCurrentPosition(
+      async (pos) => {
+        try {
+          state.weather = await client.weather(pos.coords.latitude, pos.coords.longitude);
+          toast("Погода обновлена");
+          render();
+        } catch {
+          toast("Не удалось получить погоду");
+        }
+      },
+      () => toast("Нет доступа к геолокации. Введи город вручную."),
+    );
+  });
+
   app.querySelectorAll<HTMLButtonElement>("[data-workout-check]").forEach((btn) => {
     btn.onclick = async () => {
       const itemId = btn.dataset.workoutCheck || "";
