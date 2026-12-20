@@ -6,7 +6,7 @@ export const ru = {
   progress: "Прогресс",
   profile: "Профиль",
   loginTitle: "Кто сегодня?",
-  loginHint: "Четыре личных аккаунта. Данные не пересекаются.",
+  loginHint: "Личные аккаунты. Данные не пересекаются.",
   password: "Пароль",
   currentPassword: "Текущий пароль",
   newPassword: "Новый пароль",

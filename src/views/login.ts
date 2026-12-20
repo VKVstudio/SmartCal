@@ -21,6 +21,8 @@ export function loginView(state: {
         { username: "azhela", display_name: "Анжела" },
         { username: "sonya", display_name: "Соня" },
         { username: "anya", display_name: "Аня" },
+        { username: "vlad", display_name: "Влад" },
+        { username: "volodya", display_name: "Володя" },
       ];
 
   return `
