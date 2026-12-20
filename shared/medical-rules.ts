@@ -105,27 +105,40 @@ export function analyzeMedicalProfile(
     return { profiles, nutritionRules, nutritionAvoid, workoutRules, workoutForbidden, flags };
   }
 
-  // 1. Upper GI / duodenogastric reflux / gastritis / dyspepsia
-  if (/гастродуоденит|гастрит|дуоденогастральн|рефлюкс|гэрб|диспепси|диспенси|(?:^|[^\p{L}])дгр(?=$|[^\p{L}])/iu.test(combined)) {
+  // 1. Upper GI / duodenogastric reflux / gastritis / dyspepsia / nausea & vomiting
+  const hasUpperGi = /гастродуоденит|гастрит|дуоденогастральн|рефлюкс|гэрб|диспепси|диспенси|(?:^|[^\p{L}])дгр(?=$|[^\p{L}])/iu.test(combined);
+  const hasNauseaOrVomiting = /рвот|тошнот|эмезис/iu.test(combined);
+  if (hasUpperGi || hasNauseaOrVomiting) {
     const flare =
       explicitFlare ||
+      hasNauseaOrVomiting ||
       /гастродуоденит[^\n;.]{0,40}обострени|дгр[^\n;.]{0,30}обострени|рефлюкс[^\n;.]{0,30}обострени|гастрит[^\n;.]{0,30}обострени/iu.test(combined);
     flags.gentleGi = true;
     flags.postMealPause = true;
     flags.noHeadDown = true;
     flags.noAbdominalCompression = true;
     flags.regularFractionalMeals = true;
+    if (hasNauseaOrVomiting) flags.flareMode = true;
     profiles.push({
       id: "upper_gi",
-      label: "Щадящий режим ЖКТ",
+      label: hasNauseaOrVomiting ? "Щадящий режим ЖКТ (тошнота / рвота)" : "Щадящий режим ЖКТ",
       flare,
-      summary: "Дробные тёплые порции 4-5 раз в день, пауза 90+ мин перед нагрузкой и сном.",
+      summary: hasNauseaOrVomiting
+        ? "Микропорции тёплой мягкой пищи, питьё мелкими глотками, без давления по дефициту калорий."
+        : "Дробные тёплые порции 4-5 раз в день, пауза 90+ мин перед нагрузкой и сном.",
     });
     pushUnique(nutritionRules, [
       "Дробное питание небольшими порциями 4-5 раз в день без переедания.",
       "Тёплая пища (не горячая и не ледяная), мягкая термообработка: варка, пар, тушение, запекание без корочки.",
       "Не ложиться 2-3 часа после еды.",
     ]);
+    if (hasNauseaOrVomiting) {
+      pushUnique(nutritionRules, [
+        "При тошноте и рвоте: микропорции тёплой щадящей пищи, питьё воды или некрепкого тёплого чая мелкими глотками для регидратации.",
+        "В дни тошноты и рвоты нет давления по дефициту калорий и норме белка: ориентир только на комфорт и переносимость.",
+        "Повторяющуюся рвоту важно обсуждать с гастроэнтерологом (приложение даёт только справочные подсказки).",
+      ]);
+    }
     pushUnique(nutritionAvoid, [
       "жареное, острое, кислое и копчёное",
       "газированные напитки и крепкий кофе натощак",
@@ -227,15 +240,20 @@ export function analyzeMedicalProfile(
   }
 
   // 5. Multiple sclerosis / immunomodulatory therapy
-  if (/рассеянн\p{L}*\s+склероз|(?:^|[^\p{L}])g35(?=$|[^\p{L}])|окревус|окрелизумаб|edss|питрс/iu.test(combined)) {
+  if (/рассеянн\p{L}*\s+склероз|(?:^|[^\p{L}])g35(?=$|[^\p{L}])|окревус|окрелизумаб|ритуксимаб|ацеллби|реддитукс|непереносим\p{L}*\s+жар|edss|питрс/iu.test(combined)) {
+    const activeLesion = /активн\p{L}*\s+очаг|очаг\p{L}*\s+на\s+мрт/iu.test(combined);
+    const flare = explicitFlare || activeLesion;
     flags.noOverheating = true;
     flags.heatSensitive = true;
     flags.fatigable = true;
+    if (activeLesion) flags.flareMode = true;
     profiles.push({
       id: "ms_neuro",
-      label: "Без перегрева и паузы (РС)",
-      flare: explicitFlare,
-      summary: "Охлаждающий режим, вода, короткие блоки, усилие не выше 6/10; без тренировок до отказа и ВИИТ.",
+      label: activeLesion ? "Без перегрева и стресса (РС, активный очаг)" : "Без перегрева и паузы (РС)",
+      flare,
+      summary: activeLesion
+        ? "Усиленно бережный режим: прохлада, вода, короткие блоки без перегрузок, стресса и тренировок до отказа."
+        : "Охлаждающий режим, вода, короткие блоки, усилие не выше 6/10; без тренировок до отказа и ВИИТ.",
     });
     pushUnique(nutritionRules, [
       "Противовоспалительный рацион: рыба (омега-3), овощи, цельные продукты и достаточный белок.",
@@ -251,26 +269,35 @@ export function analyzeMedicalProfile(
       "Дроби нагрузку на короткие блоки с паузами отдыха, держи субъективное усилие не выше 6 из 10.",
       "При усталости, жаре или недосыпе снижай объём нагрузки на 30-50% без чувства вины.",
     ]);
+    if (flare) {
+      pushUnique(workoutRules, [
+        "Дополнительная бережность при активности по МРТ или обострении: никаких стрессовых перегрузок, перегрева и тренировок до отказа.",
+      ]);
+    }
     pushUnique(workoutForbidden, [
       "ВИИТ/табата, интервальные тренировки до изнеможения, спринт и интенсивный бег с перегревом",
     ]);
   }
 
-  // 6. Hemorrhoids / bleeding episodes
-  if (/геморро|кровоточ/iu.test(combined)) {
+  // 6. Hemorrhoids / prolapse / bleeding episodes
+  if (/геморро|кровоточ|выпаден\p{L}*\s+узл/iu.test(combined)) {
+    const advancedOrProlapse = /iii\s*стад|3\s*стад|iv\s*стад|4\s*стад|выпаден\p{L}*\s+узл|вправлен/iu.test(combined);
     const flare = explicitFlare || /геморро[^\n;.]{0,40}(?:обострени|кровит|кровотечен)|кровоточ/iu.test(combined);
+    const strictLoadBan = flare || advancedOrProlapse;
     flags.noValsalva = true;
-    flags.noStraining = flare;
-    flags.noAxialLoad = flare;
-    flags.noDeepSquatDeadlift = flare;
-    flags.noSaddle = flare;
+    flags.noStraining = strictLoadBan;
+    flags.noAxialLoad = strictLoadBan;
+    flags.noDeepSquatDeadlift = strictLoadBan;
+    flags.noSaddle = strictLoadBan;
     profiles.push({
       id: "hemorrhoids",
-      label: "Без натуживания и мягкий стул",
+      label: advancedOrProlapse ? "Без натуживания и осевой нагрузки (III+ стадия)" : "Без натуживания и мягкий стул",
       flare,
-      summary: flare
-        ? "В обострении: только спокойная ходьба, мягкая мобильность и контроль выдоха. Без осевых весов, глубоких приседаний и седла."
-        : "Ровный выдох без задержки дыхания, вода и мягкая клетчатка; без тяжёлой Вальсальвы.",
+      summary: advancedOrProlapse
+        ? "Постоянно без натуживания, осевых весов, глубоких приседаний и жёсткого седла; в обострении только спокойная ходьба и дыхание."
+        : flare
+          ? "В обострении: только спокойная ходьба, мягкая мобильность и контроль выдоха. Без осевых весов, глубоких приседаний и седла."
+          : "Ровный выдох без задержки дыхания, вода и мягкая клетчатка; без тяжёлой Вальсальвы.",
     });
     pushUnique(nutritionRules, [
       "Профилактика запоров: регулярная вода в течение дня и мягкая растворимая клетчатка (овсянка, тушёные овощи, киви, чернослив по переносимости).",
@@ -282,9 +309,11 @@ export function analyzeMedicalProfile(
     ]);
     pushUnique(workoutRules, [
       "Ровный выдох на каждом усилии без задержки дыхания; приоритет - спокойная ходьба.",
-      flare
-        ? "Сейчас фаза обострения: только спокойная прогулка, мягкая мобильность и дыхание без давления на таз."
-        : "Вне обострения избегай тяжёлой задержки дыхания и пиковых натуживаний.",
+      advancedOrProlapse
+        ? "При выпадении узлов / III-IV стадии постоянно исключай рост внутрибрюшного давления, осевые веса, глубокие приседания и жёсткое седло; в обострении оставляй только спокойную ходьбу и дыхание."
+        : flare
+          ? "Сейчас фаза обострения: только спокойная прогулка, мягкая мобильность и дыхание без давления на таз."
+          : "Вне обострения избегай тяжёлой задержки дыхания и пиковых натуживаний.",
     ]);
     pushUnique(workoutForbidden, [
       "натуживание (приём Вальсальвы) и задержка дыхания под нагрузкой",

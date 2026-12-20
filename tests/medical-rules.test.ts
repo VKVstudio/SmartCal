@@ -142,4 +142,39 @@ describe("anonymized medical safety rules engine", () => {
     expect(safe.days[0].sessions[0].title).not.toMatch(/прыжки|берпи|шпагат/i);
     expect(safe.days[0].sessions[0].notes).toMatch(/стабилизац|амплитуд/i);
   });
+
+  it("keeps strict load bans in calm state for stage III prolapse hemorrhoids", () => {
+    const guidance = analyzeMedicalProfile("геморрой 3 стадии, выпадение узлов", "", "", "calm");
+    expect(guidance.flags.noValsalva).toBe(true);
+    expect(guidance.flags.noStraining).toBe(true);
+    expect(guidance.flags.noAxialLoad).toBe(true);
+    expect(guidance.flags.noDeepSquatDeadlift).toBe(true);
+    expect(guidance.flags.noSaddle).toBe(true);
+    expect(formatMedicalGuidanceForPrompt(guidance, "workout")).toMatch(/выпадении узлов|III-IV стадии/i);
+  });
+
+  it("marks MS flare mode when active MRI lesion or rituximab/heat intolerance is mentioned", () => {
+    const guidance = analyzeMedicalProfile("рассеянный склероз, активный очаг на мрт, непереносимость жары", "", "", "calm");
+    const msRule = guidance.profiles.find((p) => p.id === "ms_neuro");
+    expect(msRule?.flare).toBe(true);
+    expect(guidance.flags.heatSensitive).toBe(true);
+    expect(guidance.flags.noOverheating).toBe(true);
+    expect(guidance.flags.flareMode).toBe(true);
+    expect(formatMedicalGuidanceForPrompt(guidance, "workout")).toMatch(/перегрузок|до отказа/i);
+  });
+
+  it("handles GI profile with frequent vomiting, DGR, DSO, biliary sludge, dyspepsia, SIBO, CTD", () => {
+    const sample =
+      "частая рвота; хронический гастродуоденит на фоне дгр, обострение; джвп, дсо, биллиардный сладж, холецистит вне обострения; сибр; диспенсия, спазм сфинктера одди; синдром дисплазии соединительных тканей, артрит ремиссия";
+    const guidance = analyzeMedicalProfile(sample, "", "", "calm");
+    const ids = guidance.profiles.map((p) => p.id);
+    expect(ids).toEqual(expect.arrayContaining(["upper_gi", "biliary", "sibo_ibs", "ctd_joints"]));
+    expect(guidance.flags.gentleGi).toBe(true);
+    expect(guidance.flags.flareMode).toBe(true);
+    const advicePrompt = formatMedicalGuidanceForPrompt(guidance, "advice");
+    expect(advicePrompt).toMatch(/микропорции/i);
+    expect(advicePrompt).toMatch(/регидратац/i);
+    expect(advicePrompt).toMatch(/нет давления по дефициту/i);
+    expect(advicePrompt).toMatch(/гастроэнтеролог/i);
+  });
 });
