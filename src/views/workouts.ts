@@ -38,17 +38,22 @@ export function workoutsView(state: {
   const dayOverride = state.dayOverride;
   const venueLabelMap: Record<string, string> = { outdoor: "Улица", home: "Дом", gym: "Зал", mixed: "Смешанно" };
   const venueLabel = venueLabelMap[s?.training_venue || "mixed"] || "Смешанно";
+  const venueKey = ["home", "gym", "outdoor"].includes(s?.training_venue) ? s.training_venue : "outdoor";
+  const venueImg = dayOverride ? "/visuals/workout-home.webp" : `/visuals/workout-${venueKey}.webp`;
 
   return `
     <div class="bento anim-in">
       <section class="card span-12 stack hero-soft">
         <div class="spread wrap-gap">
-          <div class="plan-head-copy">
-            <h2>${plan ? escapeHtml(plan.title) : ru.workouts}</h2>
-            <p class="muted">${plan ? escapeHtml(plan.summary) : `Плана на эту неделю ещё нет. Дневная цель шагов: ${stepsRange}.`}</p>
-            <div class="row wrap-gap tiny muted" style="margin-top:4px;column-gap:12px">
-              <span>Площадка: <strong>${venueLabel}</strong></span>
-              <span>Дневная цель: <strong>${stepsRange}</strong> шагов</span>
+          <div class="row wrap-gap" style="align-items:center;flex:1;min-width:220px">
+            <img src="${venueImg}" alt="" width="88" height="66" loading="lazy" class="venue-thumb" />
+            <div class="plan-head-copy" style="flex:1;min-width:160px">
+              <h2>${plan ? escapeHtml(plan.title) : ru.workouts}</h2>
+              <p class="muted">${plan ? escapeHtml(plan.summary) : `Плана на эту неделю ещё нет. Дневная цель шагов: ${stepsRange}.`}</p>
+              <div class="row wrap-gap tiny muted" style="margin-top:4px;column-gap:12px">
+                <span>Площадка: <strong>${venueLabel}</strong></span>
+                <span>Дневная цель: <strong>${stepsRange}</strong> шагов</span>
+              </div>
             </div>
           </div>
           <button class="btn wrap-btn" id="make-plan">${icons.refresh(16)}<span>${plan ? ru.rebuildPlan : ru.generatePlan}</span></button>
@@ -138,7 +143,8 @@ export function workoutsView(state: {
                   </section>`;
               })
               .join("")
-          : `<section class="card span-12 stack empty-card">
+          : `<section class="card span-12 stack empty-card" style="align-items:center;text-align:center">
+               <img src="/visuals/empty-workouts.webp" alt="" width="240" height="180" loading="lazy" class="empty-visual" />
                <p class="muted">Нажми «${ru.generatePlan}» - подберём безопасные упражнения, ходьбу и восстановление по профилю и площадке.</p>
              </section>`
       }

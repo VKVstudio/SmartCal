@@ -72,6 +72,18 @@ export function profileView(state: {
             </select>
           </label>
         </div>
+        <div class="goal-cover-strip">
+          <img src="/visuals/goal-${["lose", "maintain", "gain", "health"].includes(s.goal_mode) ? s.goal_mode : "lose"}.webp" alt="" width="120" height="90" loading="lazy" class="goal-cover-thumb" />
+          <p class="muted tiny">${
+            s.goal_mode === "gain"
+              ? "Фокус на комфортный профицит и энергоплотность без перегрузки ЖКТ."
+              : s.goal_mode === "maintain"
+                ? "Фокус на 7-дневное среднее и стабильный белок."
+                : s.goal_mode === "health"
+                  ? "Без давления по дефициту: регулярность, мягкость и ровная энергия."
+                  : "Фокус на сытость: белок, умеренная энергоплотность и контроль жиров."
+          }</p>
+        </div>
         <div class="row wrap-gap">
           <button class="btn" type="submit">${ru.save}</button>
           <button class="btn secondary" type="button" id="calc-mifflin-btn">${icons.sparkle(15)}<span>Рассчитать нормы</span></button>

@@ -644,6 +644,46 @@ export const EXERCISES: ExerciseItem[] = [
   },
 ];
 
+const EXERCISE_IMAGE_MAP: Record<string, string> = {
+  wall_pushup: "/visuals/ex-wall-pushup.webp",
+  glute_bridge_gentle: "/visuals/ex-glute-bridge.webp",
+  scapula_squeeze: "/visuals/ex-scapula-squeeze.webp",
+  seated_leg_ext_iso: "/visuals/ex-seated-leg-ext.webp",
+  band_external_rotation: "/visuals/ex-band-ext-rot.webp",
+  walk_calm_20: "/visuals/workout-outdoor.webp",
+  walk_calm_30: "/visuals/workout-outdoor.webp",
+  walk_calm_40: "/visuals/workout-outdoor.webp",
+  walk_cool_25: "/visuals/workout-outdoor.webp",
+  walk_home_15: "/visuals/workout-home.webp",
+  walk_treadmill_25: "/visuals/workout-gym.webp",
+  breath_box_calm: "/visuals/workout-recovery.webp",
+  breath_exhale_long: "/visuals/workout-recovery.webp",
+  neck_shoulders_release: "/visuals/workout-recovery.webp",
+  thoracic_open_wall: "/visuals/ex-scapula-squeeze.webp",
+  mobility_ankle_hip: "/visuals/workout-home.webp",
+  seated_cat_cow: "/visuals/workout-recovery.webp",
+  towel_row_standing: "/visuals/ex-scapula-squeeze.webp",
+  balance_single_leg_support: "/visuals/workout-home.webp",
+  heel_raise_support: "/visuals/workout-home.webp",
+  wall_angel_gentle: "/visuals/ex-scapula-squeeze.webp",
+  seated_march_calm: "/visuals/workout-recovery.webp",
+  band_side_step: "/visuals/workout-home.webp",
+  side_lying_clamshell: "/visuals/ex-glute-bridge.webp",
+  chair_squat_controlled: "/visuals/ex-seated-leg-ext.webp",
+  incline_dumbbell_row: "/visuals/workout-gym.webp",
+  gym_seated_row_machine: "/visuals/workout-gym.webp",
+  gym_chest_press_machine: "/visuals/workout-gym.webp",
+  gym_leg_curl_seated: "/visuals/workout-gym.webp",
+  cool_calf_stretch: "/visuals/workout-recovery.webp",
+  posture_chin_tuck: "/visuals/workout-recovery.webp",
+};
+
+for (const ex of EXERCISES) {
+  if (!ex.image && EXERCISE_IMAGE_MAP[ex.id]) {
+    ex.image = EXERCISE_IMAGE_MAP[ex.id];
+  }
+}
+
 export function isExerciseSafe(ex: ExerciseItem, flags?: Partial<MedicalFlags> | null): boolean {
   if (!flags) return true;
   for (const cf of ex.contraFlags) {

@@ -31,6 +31,15 @@ export function progressView(state: { history: any; historyDays: 7 | 30; me: any
         </div>
       </section>
 
+      ${
+        loggedDays.length === 0
+          ? `<section class="card span-12 stack empty-card" style="align-items:center;text-align:center">
+               <img src="/visuals/empty-progress.webp" alt="" width="240" height="180" loading="lazy" class="empty-visual" />
+               <p class="muted">Добавь первые записи питания, чтобы увидеть тренды и 7-дневное среднее.</p>
+             </section>`
+          : ""
+      }
+
       <section class="card span-6">
         <h3>Калории</h3>
         ${renderChart({ days, key: "kcal", targetKey: "kcal_target", color: "#2563EB", unit: "ккал", title: "График калорий", decimals: 0 })}
