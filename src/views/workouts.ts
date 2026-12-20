@@ -46,9 +46,9 @@ export function workoutsView(state: {
           <div class="plan-head-copy">
             <h2>${plan ? escapeHtml(plan.title) : ru.workouts}</h2>
             <p class="muted">${plan ? escapeHtml(plan.summary) : `Плана на эту неделю ещё нет. Дневная цель шагов: ${stepsRange}.`}</p>
-            <div class="row wrap-gap tiny muted" style="margin-top:4px">
+            <div class="row wrap-gap tiny muted" style="margin-top:4px;column-gap:12px">
               <span>Площадка: <strong>${venueLabel}</strong></span>
-              <span>· Дневная цель: <strong>${stepsRange}</strong> шагов</span>
+              <span>Дневная цель: <strong>${stepsRange}</strong> шагов</span>
             </div>
           </div>
           <button class="btn wrap-btn" id="make-plan">${icons.refresh(16)}<span>${plan ? ru.rebuildPlan : ru.generatePlan}</span></button>

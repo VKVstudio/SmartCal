@@ -101,10 +101,10 @@ export function todayView(state: {
 
       <!-- Hero Card: Calorie Ring + Macros -->
       <section class="card span-7 hero-card">
-        <div class="spread">
+        <div class="spread wrap-gap">
           <div>
             <h2>${s.is_today ? ru.today : ruDate(activeDate)}</h2>
-            <p class="muted">${s.holiday_mode ? "Режим поддержки (праздники)" : `Цель ${n0(target)} ккал`}</p>
+            <p class="muted" style="white-space:nowrap">${s.holiday_mode ? "Режим поддержки (праздники)" : `Цель ${n0(target)} ккал`}</p>
           </div>
           <div class="row wrap-gap">
             ${
