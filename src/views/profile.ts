@@ -24,6 +24,7 @@ export function profileView(state: {
   healthProfile: any;
   medicalMarkers: any[];
   labDraft: any[] | null;
+  installStandalone?: boolean;
 }) {
   const u = state.me.user;
   const s = state.me.settings;
@@ -258,6 +259,11 @@ export function profileView(state: {
         <label class="field-label"><span>${ru.currentPassword}</span><input class="field" type="password" name="current_pin" autocomplete="current-password" maxlength="${PASSWORD_MAX_LENGTH}" spellcheck="false" /></label>
         <label class="field-label"><span>${ru.newPassword}</span><input class="field" type="password" name="next_pin" autocomplete="new-password" maxlength="${PASSWORD_MAX_LENGTH}" spellcheck="false" /></label>
         <button class="btn" type="submit">${ru.changePassword}</button>
+        ${
+          !state.installStandalone
+            ? `<button class="btn sm secondary block" id="profile-install-btn" type="button">${icons.smartphone(16)}<span>Установить на экран «Домой»</span></button>`
+            : ""
+        }
         <div class="row wrap-gap">
           <button class="btn sm secondary" id="export-json" type="button">${icons.download(15)}<span>${ru.exportJson}</span></button>
           <button class="btn sm secondary" id="export-csv" type="button">${icons.download(15)}<span>${ru.exportCsv}</span></button>

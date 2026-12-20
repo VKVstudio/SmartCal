@@ -3,6 +3,16 @@ import { client, ApiError } from "./api";
 import { escapeHtml, parseGrams } from "./format";
 import { icons } from "./icons";
 import { compressImage, validateImageFile } from "./image";
+import {
+  clearInstallDismissed,
+  detectPlatform,
+  dismissInstallPrompt,
+  installBannerHtml,
+  isInstallDismissed,
+  isStandaloneMode,
+  type BeforeInstallPromptEvent,
+  type InstallPlatform,
+} from "./install";
 import { ru } from "./i18n/ru";
 import { enqueueAction, flushQueue, loadQueue } from "./offline";
 import { canListen, listenRu, speakRu } from "./speech";
@@ -57,6 +67,10 @@ const state: {
   deleteConfirmMealId: number | null;
   offline: boolean;
   syncing: boolean;
+  installStandalone: boolean;
+  installDismissed: boolean;
+  installHelpOpen: boolean;
+  installPlatform: InstallPlatform;
 } = {
   tab: "today",
   me: null,
@@ -94,7 +108,24 @@ const state: {
   deleteConfirmMealId: null,
   offline: typeof navigator !== "undefined" ? !navigator.onLine : false,
   syncing: false,
+  installStandalone: isStandaloneMode(),
+  installDismissed: isInstallDismissed(),
+  installHelpOpen: false,
+  installPlatform: detectPlatform(),
 };
+
+let deferredInstallPrompt: BeforeInstallPromptEvent | null = null;
+
+function currentInstallBanner(placement: "login" | "today"): string {
+  return installBannerHtml({
+    canNativePrompt: Boolean(deferredInstallPrompt),
+    platform: state.installPlatform,
+    expanded: state.installHelpOpen,
+    standalone: state.installStandalone,
+    dismissed: state.installDismissed,
+    placement,
+  });
+}
 
 const LAST_USER_KEY = "smartcal_last_user";
 let cleanupConfirmUntil = 0;
@@ -208,6 +239,22 @@ async function boot() {
   });
   window.addEventListener("offline", () => {
     state.offline = true;
+    render();
+  });
+  window.addEventListener("beforeinstallprompt", (e) => {
+    e.preventDefault();
+    deferredInstallPrompt = e as BeforeInstallPromptEvent;
+    render();
+  });
+  window.addEventListener("appinstalled", () => {
+    deferredInstallPrompt = null;
+    state.installStandalone = true;
+    state.installHelpOpen = false;
+    toast("SmartCal добавлен на экран «Домой»");
+    render();
+  });
+  window.matchMedia?.("(display-mode: standalone)")?.addEventListener?.("change", (ev) => {
+    state.installStandalone = ev.matches || isStandaloneMode();
     render();
   });
   document.addEventListener("visibilitychange", () => {
@@ -371,6 +418,7 @@ function render() {
       accounts: state.accounts,
       selectedUser: state.selectedUser,
       showPassword: state.showPassword,
+      installBannerHtml: currentInstallBanner("login"),
     });
     bindLogin();
     return;
@@ -409,6 +457,7 @@ function render() {
       ${state.offline ? `<div class="banner offline">${ru.offlineBanner}</div>` : ""}
       ${state.syncing ? `<div class="banner offline">${ru.syncingBanner}</div>` : ""}
       ${state.me.demo_ai ? `<div class="banner">${ru.demoBanner}</div>` : ""}
+      ${state.tab === "today" ? currentInstallBanner("today") : ""}
 
       <nav class="nav" aria-label="Навигация">
         ${tabs
@@ -450,7 +499,55 @@ function renderView() {
   return todayView(state);
 }
 
+async function triggerInstallAction() {
+  if (deferredInstallPrompt) {
+    const promptEv = deferredInstallPrompt;
+    deferredInstallPrompt = null;
+    try {
+      await promptEv.prompt();
+      const choice = await promptEv.userChoice;
+      if (choice.outcome === "accepted") {
+        state.installStandalone = true;
+        state.installHelpOpen = false;
+      }
+    } catch {
+      state.installHelpOpen = true;
+    }
+    render();
+    return;
+  }
+  state.installHelpOpen = !state.installHelpOpen;
+  render();
+}
+
+function bindInstallActions() {
+  app.querySelectorAll<HTMLButtonElement>("[data-install-action]").forEach((btn) => {
+    btn.onclick = () => void triggerInstallAction();
+  });
+  app.querySelectorAll<HTMLButtonElement>("[data-install-dismiss]").forEach((btn) => {
+    btn.onclick = () => {
+      dismissInstallPrompt();
+      state.installDismissed = true;
+      state.installHelpOpen = false;
+      render();
+    };
+  });
+  app.querySelector<HTMLButtonElement>("#profile-install-btn")?.addEventListener("click", () => {
+    if (deferredInstallPrompt) {
+      void triggerInstallAction();
+      return;
+    }
+    clearInstallDismissed();
+    state.installDismissed = false;
+    state.installHelpOpen = true;
+    state.tab = "today";
+    render();
+    window.scrollTo({ top: 0, behavior: "smooth" });
+  });
+}
+
 function bindLogin() {
+  bindInstallActions();
   app.querySelectorAll<HTMLButtonElement>("[data-user]").forEach((btn) => {
     btn.onclick = () => {
       const typed = app.querySelector<HTMLInputElement>("#login-pin")?.value || "";
@@ -548,6 +645,7 @@ function bindOnboarding() {
 }
 
 function bindShell() {
+  bindInstallActions();
   // Navigation tabs
   app.querySelectorAll<HTMLButtonElement>("[data-tab]").forEach((btn) => {
     btn.onclick = async () => {

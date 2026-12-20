@@ -37,4 +37,6 @@ export const icons = {
   shield: (s = 18) => svg(`<path d="M12 3l7 3v6c0 4.5-3 7.8-7 9-4-1.2-7-4.5-7-9V6l7-3z"/><path d="M9.5 12l1.8 1.8 3.5-3.6"/>`, s),
   oil: (s = 16) => svg(`<path d="M12 3s5 6.2 5 9.5a5 5 0 1 1-10 0C7 9.2 12 3 12 3z"/>`, s),
   download: (s = 16) => svg(`<path d="M12 3v12m0 0l-4-4m4 4l4-4M4 19h16"/>`, s),
+  smartphone: (s = 18) => svg(`<rect x="6" y="2.5" width="12" height="19" rx="2.5"/><path d="M10.5 18h3"/>`, s),
+  share: (s = 15) => svg(`<path d="M12 3v11M8.5 6.5L12 3l3.5 3.5M5 12v7a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2v-7"/>`, s),
 };

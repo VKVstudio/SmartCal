@@ -12,6 +12,7 @@ export function loginView(state: {
   accounts: Array<{ username: string; display_name: string }>;
   selectedUser: string;
   showPassword: boolean;
+  installBannerHtml: string;
 }) {
   const accounts = state.accounts.length
     ? state.accounts
@@ -35,41 +36,44 @@ export function loginView(state: {
             </div>
           </div>
         </div>
-        <form class="card login-card stack" id="login-form">
-          <div class="login-mobile-brand">
-            ${icons.logo(40)}
-            <strong>${ru.app}</strong>
-          </div>
-          <div>
-            <h2>${ru.loginTitle}</h2>
-            <p class="muted login-sub">${ru.loginHint}</p>
-          </div>
-          <div class="account-grid">
-            ${accounts
-              .map(
-                (acc) => `
-                <button type="button" class="account ${state.selectedUser === acc.username ? "on" : ""}" data-user="${escapeHtml(acc.username)}">
-                  <span class="avatar-dot">${escapeHtml(avatarInitial(acc.display_name))}</span>
-                  <span class="account-meta">
-                    <strong>${escapeHtml(acc.display_name)}</strong>
-                    <small>@${escapeHtml(acc.username)}</small>
-                  </span>
-                </button>`,
-              )
-              .join("")}
-          </div>
-          <input class="visually-hidden" type="text" name="username" autocomplete="username" value="${escapeHtml(state.selectedUser)}" tabindex="-1" aria-hidden="true" />
-          <label class="field-label">
-            <span>${ru.password}</span>
-            <div class="password-wrap">
-              <input class="field" type="${state.showPassword ? "text" : "password"}" name="pin" id="login-pin" autocomplete="current-password" maxlength="${PASSWORD_MAX_LENGTH}" spellcheck="false" autocapitalize="off" autocorrect="off" placeholder="Введите пароль" />
-              <button type="button" class="icon-btn" id="toggle-pw" aria-label="${state.showPassword ? "Скрыть пароль" : "Показать пароль"}">
-                ${state.showPassword ? icons.eyeOff(18) : icons.eye(18)}
-              </button>
+        <div class="login-col">
+          <form class="card login-card stack" id="login-form">
+            <div class="login-mobile-brand">
+              ${icons.logo(40)}
+              <strong>${ru.app}</strong>
             </div>
-          </label>
-          <button class="btn block" type="submit">${ru.enter}</button>
-        </form>
+            <div>
+              <h2>${ru.loginTitle}</h2>
+              <p class="muted login-sub">${ru.loginHint}</p>
+            </div>
+            <div class="account-grid">
+              ${accounts
+                .map(
+                  (acc) => `
+                  <button type="button" class="account ${state.selectedUser === acc.username ? "on" : ""}" data-user="${escapeHtml(acc.username)}">
+                    <span class="avatar-dot">${escapeHtml(avatarInitial(acc.display_name))}</span>
+                    <span class="account-meta">
+                      <strong>${escapeHtml(acc.display_name)}</strong>
+                      <small>@${escapeHtml(acc.username)}</small>
+                    </span>
+                  </button>`,
+                )
+                .join("")}
+            </div>
+            <input class="visually-hidden" type="text" name="username" autocomplete="username" value="${escapeHtml(state.selectedUser)}" tabindex="-1" aria-hidden="true" />
+            <label class="field-label">
+              <span>${ru.password}</span>
+              <div class="password-wrap">
+                <input class="field" type="${state.showPassword ? "text" : "password"}" name="pin" id="login-pin" autocomplete="current-password" maxlength="${PASSWORD_MAX_LENGTH}" spellcheck="false" autocapitalize="off" autocorrect="off" placeholder="Введите пароль" />
+                <button type="button" class="icon-btn" id="toggle-pw" aria-label="${state.showPassword ? "Скрыть пароль" : "Показать пароль"}">
+                  ${state.showPassword ? icons.eyeOff(18) : icons.eye(18)}
+                </button>
+              </div>
+            </label>
+            <button class="btn block" type="submit">${ru.enter}</button>
+          </form>
+          ${state.installBannerHtml}
+        </div>
       </div>
     </div>
   `;
