@@ -171,6 +171,7 @@ function mapItem(row: Record<string, unknown>): MealItemRecord {
     ai_protein_g: row.ai_protein_g == null ? null : Number(row.ai_protein_g),
     ai_fat_g: row.ai_fat_g == null ? null : Number(row.ai_fat_g),
     ai_carbs_g: row.ai_carbs_g == null ? null : Number(row.ai_carbs_g),
+    satiety_profile: (row.satiety_profile as MealItemRecord["satiety_profile"]) ?? null,
     corrected: Boolean(row.corrected),
   };
 }
@@ -294,8 +295,8 @@ export async function insertMeal(
           meal_id, user_id, name, grams, kcal, protein_g, fat_g, carbs_g, fiber_g,
           per100_kcal, per100_protein_g, per100_fat_g, per100_carbs_g, per100_fiber_g,
           nutrition_source, kcal_warning, confidence,
-          ai_name, ai_grams, ai_kcal, ai_protein_g, ai_fat_g, ai_carbs_g, corrected
-        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+          ai_name, ai_grams, ai_kcal, ai_protein_g, ai_fat_g, ai_carbs_g, satiety_profile, corrected
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       )
       .bind(
         mealId,
@@ -321,6 +322,7 @@ export async function insertMeal(
         item.ai_protein_g ?? item.protein_g,
         item.ai_fat_g ?? item.fat_g,
         item.ai_carbs_g ?? item.carbs_g,
+        item.satiety_profile ?? null,
         corrected,
       )
       .run();

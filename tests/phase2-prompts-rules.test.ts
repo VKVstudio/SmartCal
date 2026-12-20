@@ -1,0 +1,131 @@
+import { describe, expect, it } from "vitest";
+import { suggestTopUps } from "../shared/foods";
+import { analyzeMedicalProfile } from "../shared/medical-rules";
+import { calculateMifflinTargets, energyDensity, proteinDensity, rollingAvg7 } from "../shared/nutrition";
+import { sanitizeRussianText } from "../shared/sanitize";
+import { buildDayCoachPrompt } from "../shared/context";
+
+describe("phase 2 prompts, health states, goals, nutrition metrics", () => {
+  it("distinguishes calm vs flare state in medical rules", () => {
+    const hemoCalm = analyzeMedicalProfile("геморрой в ремиссии", "", "", "calm");
+    expect(hemoCalm.flags.noValsalva).toBe(true);
+    expect(hemoCalm.flags.noStraining).toBe(false);
+    expect(hemoCalm.flags.noSaddle).toBe(false);
+
+    const hemoFlare = analyzeMedicalProfile("геморрой в ремиссии", "", "", "flare");
+    expect(hemoFlare.flags.noStraining).toBe(true);
+    expect(hemoFlare.flags.noAxialLoad).toBe(true);
+    expect(hemoFlare.flags.noDeepSquatDeadlift).toBe(true);
+    expect(hemoFlare.flags.noSaddle).toBe(true);
+
+    const gi = analyzeMedicalProfile("гастродуоденит, дгр; джвп, дсо; сибр; сдст", "", "", "flare");
+    expect(gi.flags.postMealPause).toBe(true);
+    expect(gi.flags.noHeadDown).toBe(true);
+    expect(gi.flags.noAbdominalCompression).toBe(true);
+    expect(gi.flags.regularFractionalMeals).toBe(true);
+    expect(gi.flags.fatNotZero).toBe(true);
+    expect(gi.flags.gentleFiber).toBe(true);
+    expect(gi.flags.noHyperextension).toBe(true);
+    expect(gi.flags.noImpact).toBe(true);
+    expect(gi.flags.noEndRangeStretch).toBe(true);
+
+    const ms = analyzeMedicalProfile("рассеянный склероз", "", "", "calm");
+    expect(ms.flags.heatSensitive).toBe(true);
+    expect(ms.flags.fatigable).toBe(true);
+    expect(ms.flags.noOverheating).toBe(true);
+  });
+
+  it("filters top-ups when fat remaining < 5g and never writes 0 g fat", () => {
+    const res = suggestTopUps(
+      { kcal: 220, protein_g: 26, fat_g: 3, carbs_g: 20 },
+      "lose",
+      {},
+      null,
+      "calm",
+    );
+    expect(res.title).toBe("Чем добрать белок");
+    expect(res.items.length).toBeGreaterThan(0);
+    expect(res.items.some((i) => /яйца/i.test(i.name))).toBe(false);
+    expect(res.items.every((i) => i.fat_g <= 4.5)).toBe(true);
+    const lowFatItem = res.items.find((i) => i.fat_g < 1);
+    expect(lowFatItem?.fat_label).toBe("меньше 1 г");
+
+    const gain = suggestTopUps(
+      { kcal: 500, protein_g: 30, fat_g: 3, carbs_g: 60 },
+      "gain",
+      {},
+      null,
+      "calm",
+    );
+    expect(gain.title).toBe("Чем добрать калории и белок");
+  });
+
+  it("calculates energy density, protein density, rollingAvg7, and health goal mode", () => {
+    expect(energyDensity(250, 200)).toBe(125);
+    expect(energyDensity(100, 0)).toBe(0);
+    expect(proteinDensity(30, 150)).toBe(20);
+    expect(proteinDensity(10, 0)).toBe(0);
+    expect(rollingAvg7([1800, 2000, null, 2200, 0])).toBe(2000);
+    expect(rollingAvg7([null, 0])).toBeNull();
+
+    const health = calculateMifflinTargets({
+      sex: "female",
+      age: 30,
+      height_cm: 168,
+      weight_kg: 62,
+      activity_level: "light",
+      goal_mode: "health",
+    });
+    expect(health.kcal_target).toBe(health.maintenance_kcal);
+  });
+
+  it("sanitizes em-dash, typos, and leaked field names", () => {
+    const cleaned = sanitizeRussianText("План на утреней прогулке — держи protein_g в норме.");
+    expect(cleaned).not.toContain("—");
+    expect(cleaned).not.toContain("protein_g");
+    expect(cleaned).toContain("утренней");
+  });
+
+  it("builds day coach prompt with goal mode, health state, and precomputed densities", () => {
+    const prompt = buildDayCoachPrompt({
+      timeNow: "19:30",
+      goalMode: "health",
+      healthState: "flare",
+      kcalTarget: 1900,
+      proteinTarget: 100,
+      fatTarget: 60,
+      carbsTarget: 230,
+      eatenKcal: 1200,
+      eatenProtein: 60,
+      eatenFat: 40,
+      eatenCarbs: 150,
+      remainingKcal: 700,
+      remainingProtein: 40,
+      remainingFat: 20,
+      remainingCarbs: 80,
+      eatenGrams: 1000,
+      avgKcal7d: 1850,
+      avgProtein7d: 96,
+      eatenList: "завтрак: овсянка 200 г",
+      steps: 5400,
+      stepsGoalMin: 7000,
+      stepsGoalMax: 10000,
+      waterMl: 1200,
+      waterGoalMl: 2000,
+      holidayMode: false,
+      maintenanceKcal: 1900,
+      allergies: "",
+      dislikedFoods: "",
+      favoriteFoods: "",
+      cuisines: "",
+      medicalFlags: "",
+      cycleNote: "",
+      checkin: "энергия 3/5",
+      workoutToday: "прогулка",
+    });
+    expect(prompt).toContain("здоровье и энергия");
+    expect(prompt).toContain("обострение");
+    expect(prompt).toContain("Энергоплотность рациона сегодня: 120 ккал/100 г");
+    expect(prompt).toContain("Среднее за 7 дней: 1850 ккал и 96 г белка");
+  });
+});

@@ -1,0 +1,179 @@
+import type {
+  DevicePreset,
+  GoalMode,
+  HealthCheckin,
+  HealthProfile,
+  HealthState,
+  TrainingVenue,
+} from "./types";
+import type { MedicalGuidance } from "./medical-rules";
+import { energyDensity, proteinDensity } from "./nutrition";
+
+/**
+ * Per-block context builders ensuring every LLM call receives only the minimal,
+ * pre-computed slice belonging strictly to a single user_id.
+ */
+
+export interface DayCoachContextInput {
+  timeNow: string;
+  goalMode: GoalMode;
+  healthState: HealthState;
+  kcalTarget: number;
+  proteinTarget: number;
+  fatTarget: number;
+  carbsTarget: number;
+  eatenKcal: number;
+  eatenProtein: number;
+  eatenFat: number;
+  eatenCarbs: number;
+  remainingKcal: number;
+  remainingProtein: number;
+  remainingFat: number;
+  remainingCarbs: number;
+  eatenGrams?: number;
+  avgKcal7d?: number | null;
+  avgProtein7d?: number | null;
+  eatenList: string;
+  steps: number | null;
+  stepsGoalMin: number;
+  stepsGoalMax: number;
+  waterMl: number;
+  waterGoalMl: number;
+  holidayMode: boolean;
+  maintenanceKcal: number;
+  allergies: string;
+  dislikedFoods: string;
+  favoriteFoods: string;
+  cuisines: string;
+  medicalFlags: string;
+  cycleNote: string;
+  checkin: string;
+  workoutToday: string;
+  weatherSummary?: string;
+  recoveryMetrics?: string;
+  topUpHints?: string[];
+  question?: string;
+}
+
+const GOAL_LABEL: Record<GoalMode, string> = {
+  lose: "похудение (дефицит, фокус на сытость и белок)",
+  maintain: "поддержание / рекомпозиция (фокус на 7-дневное среднее и белок)",
+  gain: "набор массы (умеренный профицит, комфортная энергоплотность без перегрузки ЖКТ)",
+  health: "здоровье и энергия (без давления по дефициту, фокус на регулярность и ровную энергию)",
+};
+
+export function buildDayCoachPrompt(input: DayCoachContextInput): string {
+  const eatenDensity =
+    input.eatenGrams && input.eatenGrams > 0 ? energyDensity(input.eatenKcal, input.eatenGrams) : null;
+  const eatenProteinDens = input.eatenKcal > 0 ? proteinDensity(input.eatenProtein, input.eatenKcal) : null;
+
+  const lines = [
+    `Время: ${input.timeNow}`,
+    `Цель: ${GOAL_LABEL[input.goalMode] || GOAL_LABEL.maintain}.`,
+    `Состояние здоровья сейчас: ${input.healthState === "flare" ? "обострение (максимально бережно)" : "спокойно"}.`,
+    `Норма дня: ${Math.round(input.kcalTarget)} ккал, белок ${Math.round(input.proteinTarget)} г, жиры ${Math.round(input.fatTarget)} г, углеводы ${Math.round(input.carbsTarget)} г.`,
+    `Уже съедено сегодня: ${Math.round(input.eatenKcal)} ккал, Б ${Math.round(input.eatenProtein)} г, Ж ${Math.round(input.eatenFat)} г, У ${Math.round(input.eatenCarbs)} г.`,
+    `Осталось до нормы: ${Math.round(input.remainingKcal)} ккал, белок ${Math.round(input.remainingProtein)} г, жиры ${Math.round(input.remainingFat)} г, углеводы ${Math.round(input.remainingCarbs)} г.`,
+  ];
+
+  if (eatenDensity != null && eatenDensity > 0) {
+    lines.push(`Энергоплотность рациона сегодня: ${eatenDensity} ккал/100 г.`);
+  }
+  if (eatenProteinDens != null && eatenProteinDens > 0) {
+    lines.push(`Белковая плотность сегодня: ${eatenProteinDens} г белка/100 ккал.`);
+  }
+  if (input.avgKcal7d != null && input.avgProtein7d != null) {
+    lines.push(`Среднее за 7 дней: ${Math.round(input.avgKcal7d)} ккал и ${Math.round(input.avgProtein7d)} г белка.`);
+  }
+
+  lines.push(`Фактически съеденные блюда сегодня: ${input.eatenList || "пока ничего не записано"}.`);
+  lines.push(`Шаги сегодня: ${input.steps ?? "не указаны"} (цель ${input.stepsGoalMin}-${input.stepsGoalMax}).`);
+  lines.push(`Вода сегодня: ${input.waterMl} / ${input.waterGoalMl} мл.`);
+  lines.push(`Режим дня: ${input.holidayMode ? `поддержка / праздники (${Math.round(input.maintenanceKcal)} ккал)` : "обычный"}.`);
+  lines.push(`Самочувствие: ${input.checkin}.`);
+  if (input.recoveryMetrics) lines.push(`Сон и нагрузка по трекеру: ${input.recoveryMetrics}.`);
+  if (input.weatherSummary) lines.push(`Погода: ${input.weatherSummary}.`);
+  lines.push(`Движение на сегодня: ${input.workoutToday}.`);
+  if (input.topUpHints?.length) {
+    lines.push(`Безопасные варианты добора (не противоречь им): ${input.topUpHints.join("; ")}.`);
+  }
+  lines.push(`Аллергии и непереносимости (СТРОГО НЕ ПРЕДЛАГАТЬ): ${input.allergies || "нет"}.`);
+  lines.push(`Нелюбимые продукты (НЕ предлагать): ${input.dislikedFoods || "нет"}.`);
+  lines.push(`Любимые продукты: ${input.favoriteFoods || "не указаны"}.`);
+  lines.push(`Предпочтительные кухни: ${input.cuisines || "обычная домашняя"}.`);
+  lines.push(`Подтверждённые медправила (справочно): ${input.medicalFlags || "нет"}.`);
+  if (input.cycleNote) lines.push(`Контекст цикла: ${input.cycleNote}.`);
+  lines.push(`Вопрос пользователя: ${input.question || "нет"}`);
+  return lines.join("\n");
+}
+
+export interface MacroTopUpContextInput {
+  goalMode: GoalMode;
+  healthState: HealthState;
+  remaining: { kcal: number; protein_g: number; fat_g: number; carbs_g: number };
+  candidates: Array<{ name: string; portion: string; protein_g: number; fat_g: number; carbs_g: number; kcal: number }>;
+}
+
+export function buildMacroTopUpPrompt(input: MacroTopUpContextInput): string {
+  const list = input.candidates
+    .map(
+      (c, i) =>
+        `${i}: ${c.name} (${c.portion}) - ${Math.round(c.kcal)} ккал, Б ${Math.round(c.protein_g)} г, Ж ${c.fat_g < 1 ? "меньше 1" : Math.round(c.fat_g)} г, У ${Math.round(c.carbs_g)} г`,
+    )
+    .join("\n");
+  return `Цель: ${GOAL_LABEL[input.goalMode] || GOAL_LABEL.maintain}.
+Состояние: ${input.healthState === "flare" ? "обострение" : "спокойно"}.
+Остатки: ${Math.round(input.remaining.kcal)} ккал, белок ${Math.round(input.remaining.protein_g)} г, жиры ${Math.round(input.remaining.fat_g)} г, углеводы ${Math.round(input.remaining.carbs_g)} г.
+Безопасные кандидаты:
+${list}`;
+}
+
+export interface WorkoutPlannerContextInput {
+  weekStart: string;
+  goalMode: GoalMode;
+  healthState: HealthState;
+  venue: TrainingVenue;
+  stepsGoalMin: number;
+  stepsGoalMax: number;
+  avgKcal7d: number | null;
+  avgProtein7d: number | null;
+  avgSteps: number | null;
+  weightTrendKg: number | null;
+  checkin: HealthCheckin | null;
+  profile: Partial<HealthProfile>;
+  medicalGuidance?: MedicalGuidance;
+  weatherSummary?: string;
+  recoveryMetrics?: string;
+  cycleNote?: string;
+  safeExerciseIds?: string[];
+}
+
+export function buildWorkoutPlannerPrompt(input: WorkoutPlannerContextInput): string {
+  const lines = [
+    `Неделя с ${input.weekStart}.`,
+    `Цель: ${GOAL_LABEL[input.goalMode] || GOAL_LABEL.maintain}.`,
+    `Состояние здоровья: ${input.healthState === "flare" ? "обострение (только щадящий режим)" : "спокойно"}.`,
+    `Предпочитаемая площадка: ${input.venue}.`,
+    `Дневная цель шагов: ${input.stepsGoalMin}-${input.stepsGoalMax}.`,
+    input.avgKcal7d != null ? `Среднее за 7 дней: ${Math.round(input.avgKcal7d)} ккал, ${Math.round(input.avgProtein7d ?? 0)} г белка.` : "",
+    input.avgSteps != null ? `Средние шаги: ${Math.round(input.avgSteps)}.` : "",
+    input.weightTrendKg != null ? `Тренд веса за неделю: ${input.weightTrendKg > 0 ? "+" : ""}${input.weightTrendKg} кг.` : "",
+    input.checkin
+      ? `Самочувствие: энергия ${input.checkin.energy}/5, настроение ${input.checkin.mood}/5, сон ${input.checkin.sleep_hours ?? "не указан"} ч.`
+      : "",
+    input.recoveryMetrics ? `Данные трекера (сон/стресс/пульс): ${input.recoveryMetrics}.` : "",
+    input.weatherSummary ? `Погода: ${input.weatherSummary}.` : "",
+    input.cycleNote ? `Фаза цикла: ${input.cycleNote}.` : "",
+    input.safeExerciseIds?.length ? `Разрешённые exercise_id: ${input.safeExerciseIds.join(", ")}.` : "",
+  ];
+  return lines.filter(Boolean).join("\n");
+}
+
+export function buildActivityVisionPrompt(devicePreset: DevicePreset | null, extraHint = ""): string {
+  const lines = ["Извлеки показатели активности и сна со скриншота."];
+  if (devicePreset === "ticwatch_mobvoi") {
+    lines.push("Источник: Mobvoi Health или Sleep as Android (TicWatch Pro 3 Ultra).");
+  }
+  if (extraHint) lines.push(extraHint);
+  return lines.join("\n");
+}

@@ -1,7 +1,7 @@
-import { escapeHtml, n0 } from "../format";
+import { escapeHtml } from "../format";
 import { icons } from "../icons";
 import { imageTypeLabel, mealTypeLabel, ru } from "../i18n/ru";
-import { suggestProteinBoosters } from "../../shared/foods";
+import { suggestTopUps } from "../../shared/foods";
 import { roundTotals, sumItems } from "../../shared/nutrition";
 import { gramsField, kbjuLine, sourceBadge } from "./today";
 
@@ -37,6 +37,7 @@ export function sheetView(state: {
   favorites: any[];
   summary: any;
   healthProfile: any;
+  settings?: any;
   fractionPct: number;
 }) {
   if (state.aiBusyLabel) {
@@ -60,7 +61,7 @@ export function sheetView(state: {
   if (!state.sheet) return "";
   if (state.sheet === "review") return reviewSheet(state);
   if (state.sheet === "favorites") return favoritesSheet(state.favorites);
-  if (state.sheet === "boosters") return boostersSheet(state.summary, state.healthProfile);
+  if (state.sheet === "boosters") return boostersSheet(state.summary, state.healthProfile, state.settings);
 
   if (state.sheet === "photo") {
     return `
@@ -290,17 +291,23 @@ function favoritesSheet(favorites: any[]) {
     </div>`;
 }
 
-function boostersSheet(summary: any, healthProfile: any) {
-  const rem = Math.max(10, Number(summary?.remaining?.protein_g || 25));
-  const list = suggestProteinBoosters(rem, healthProfile);
+function boostersSheet(summary: any, healthProfile: any, settings?: any) {
+  const remaining = {
+    kcal: Number(summary?.remaining?.kcal || 0),
+    protein_g: Math.max(0, Number(summary?.remaining?.protein_g || 25)),
+    fat_g: Number(summary?.remaining?.fat_g || 0),
+    carbs_g: Number(summary?.remaining?.carbs_g || 0),
+  };
+  const topUp = suggestTopUps(remaining, settings?.goal_mode || "lose", healthProfile, null, settings?.health_state || "calm");
+  const list = topUp.items;
   return `
     <div class="sheet" data-close-sheet>
       <div class="card stack sheet-card" data-sheet-card>
         <div class="spread">
-          <h3>Чем добрать белок</h3>
+          <h3>${escapeHtml(topUp.title)}</h3>
           <button type="button" class="icon-btn" data-close-sheet aria-label="Закрыть">${icons.close(18)}</button>
         </div>
-        <p class="muted">Осталось около <strong class="tnum">${n0(rem)} г</strong> белка. Варианты подобраны с учётом твоих аллергий и нелюбимых продуктов.</p>
+        <p class="muted">${escapeHtml(topUp.subtitle)}</p>
         ${
           list.length
             ? `<div class="stack">
@@ -310,14 +317,14 @@ function boostersSheet(summary: any, healthProfile: any) {
                     <div class="fav-row">
                       <div>
                         <strong>${escapeHtml(b.name)}</strong>
-                        <div class="muted tiny tnum">${escapeHtml(b.portion)} · +${Math.round(b.protein_g)} г белка · ${b.kcal} ккал</div>
+                        <div class="muted tiny tnum">${escapeHtml(b.portion)} · ${Math.round(b.kcal)} ккал · Б ${Math.round(b.protein_g)} г · Ж ${escapeHtml(b.fat_label)} · У ${Math.round(b.carbs_g)} г</div>
                       </div>
                       <button type="button" class="btn sm secondary" data-add-booster="${idx}">Записать</button>
                     </div>`,
                   )
                   .join("")}
               </div>`
-            : `<p class="muted">Все стандартные варианты пересекаются с твоими ограничениями — добавь любимый белковый продукт вручную.</p>`
+            : `<p class="muted">Все стандартные варианты пересекаются с твоими ограничениями - добавь любимый белковый продукт вручную.</p>`
         }
         <button type="button" class="btn ghost" data-close-sheet>${ru.cancel}</button>
       </div>

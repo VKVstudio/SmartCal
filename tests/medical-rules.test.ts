@@ -57,7 +57,7 @@ describe("anonymized medical safety rules engine", () => {
     expect(guidance.flags.flareMode).toBe(true);
 
     const advicePrompt = formatMedicalGuidanceForPrompt(guidance, "advice");
-    expect(advicePrompt).toMatch(/4–5 раз/);
+    expect(advicePrompt).toMatch(/4[–-]5 раз/);
     expect(advicePrompt).toMatch(/low-FODMAP/);
     expect(advicePrompt).toMatch(/белокочанная капуста/);
 

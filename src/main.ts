@@ -16,7 +16,7 @@ import {
 import { ru } from "./i18n/ru";
 import { enqueueAction, flushQueue, loadQueue } from "./offline";
 import { canListen, listenRu, speakRu } from "./speech";
-import { applyVariantProfile, createOilItem, suggestProteinBoosters } from "../shared/foods";
+import { applyVariantProfile, createOilItem, suggestTopUps } from "../shared/foods";
 import { addDaysIso, applyPortionMath, calculateMifflinTargets, capitalizeDishName, roundTotals, suggestMealType, sumItems } from "../shared/nutrition";
 import { PASSWORD_MAX_LENGTH } from "../shared/password";
 import { canSavePhotoDraft } from "../shared/photo";
@@ -484,6 +484,7 @@ function render() {
       favorites: state.favorites,
       summary: state.summary,
       healthProfile: state.healthProfile,
+      settings: state.me?.settings,
       fractionPct: state.fractionPct,
     })}
   `;
@@ -989,11 +990,37 @@ function bindShell() {
     };
   });
 
+  // Health state toggle (calm / flare)
+  app.querySelectorAll<HTMLButtonElement>("[data-health-state]").forEach((btn) => {
+    btn.onclick = async () => {
+      const next = btn.dataset.healthState === "flare" ? "flare" : "calm";
+      if (state.me?.settings?.health_state === next) return;
+      try {
+        const res = await client.settingsSave({ health_state: next });
+        state.me.settings = res.settings;
+        toast(next === "flare" ? "Включён щадящий режим (обострение)" : "Режим: спокойно");
+        state.advice = "";
+        render();
+        if (state.me?.settings?.module_coach !== false && !state.me?.settings?.coach_manual_only) {
+          void fetchCoachAdvice(true);
+        }
+      } catch (err) {
+        toast(err instanceof Error ? err.message : ru.errorGeneric);
+      }
+    };
+  });
+
   // Protein booster 1-tap instant save (zero AI tokens!)
   app.querySelectorAll<HTMLButtonElement>("[data-add-booster]").forEach((btn) => {
     btn.onclick = async () => {
-      const rem = Math.max(10, Number(state.summary?.remaining?.protein_g || 25));
-      const list = suggestProteinBoosters(rem, state.healthProfile);
+      const s = state.me?.settings || {};
+      const remaining = {
+        kcal: Number(state.summary?.remaining?.kcal || 0),
+        protein_g: Math.max(0, Number(state.summary?.remaining?.protein_g || 25)),
+        fat_g: Number(state.summary?.remaining?.fat_g || 0),
+        carbs_g: Number(state.summary?.remaining?.carbs_g || 0),
+      };
+      const list = suggestTopUps(remaining, s.goal_mode || "lose", state.healthProfile, null, s.health_state || "calm").items;
       const b = list[Number(btn.dataset.addBooster)];
       if (!b) return;
       btn.disabled = true;

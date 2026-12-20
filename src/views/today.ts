@@ -1,7 +1,8 @@
 import { escapeHtml, n0, n1, pct, ruDate, ruTime } from "../format";
 import { icons } from "../icons";
 import { cyclePhaseLabel, mealTypeLabel, ru } from "../i18n/ru";
-import { addDaysIso, capitalizeDishName, roundTotals, sumItems } from "../../shared/nutrition";
+import { addDaysIso, capitalizeDishName, energyDensity, proteinDensity, roundTotals, sumItems } from "../../shared/nutrition";
+import { suggestTopUps } from "../../shared/foods";
 
 const SHORT_WD = ["вс", "пн", "вт", "ср", "чт", "пт", "сб"];
 
@@ -21,6 +22,7 @@ export function todayView(state: {
   adviceCached: boolean;
   deleteConfirmMealId: number | null;
   selectedDate: string;
+  healthProfile?: any;
 }) {
   const s = state.summary;
   if (!s) {
@@ -103,11 +105,21 @@ export function todayView(state: {
             <h2>${s.is_today ? ru.today : ruDate(activeDate)}</h2>
             <p class="muted">${s.holiday_mode ? "Режим поддержки (праздники)" : `Цель ${n0(target)} ккал`}</p>
           </div>
-          ${
-            s.remaining.protein_g > 15
-              ? `<button type="button" class="chip accent-chip" data-open="boosters">${icons.sparkle(14)}<span>Чем добрать белок</span></button>`
-              : ""
-          }
+          <div class="row wrap-gap">
+            ${
+              settings.module_medical && String(state.healthProfile?.medical_conditions || "").trim()
+                ? `<div class="segmented" role="group" aria-label="Состояние здоровья">
+                     <button type="button" class="${settings.health_state !== "flare" ? "on" : ""}" data-health-state="calm">Спокойно</button>
+                     <button type="button" class="${settings.health_state === "flare" ? "on" : ""}" data-health-state="flare">Обострение</button>
+                   </div>`
+                : ""
+            }
+            ${
+              s.remaining.protein_g > 15
+                ? `<button type="button" class="chip accent-chip" data-open="boosters">${icons.sparkle(14)}<span>${escapeHtml(suggestTopUps(s.remaining, settings.goal_mode || "lose", state.healthProfile, null, settings.health_state || "calm").title)}</span></button>`
+                : ""
+            }
+          </div>
         </div>
         <div class="kcal-hero-grid">
           <div class="svg-ring-wrap">
@@ -369,6 +381,7 @@ function mealCard(meal: any, isToday: boolean, deleteConfirmId: number | null) {
             <div class="meal-item-main">
               <input class="name-input" data-name="${item.id}" value="${escapeHtml(capitalizeDishName(item.name || ""))}" />
               <div class="muted item-meta tnum" data-item-macros="${item.id}">${kbjuLine(item)} ${sourceBadge(item.source)}</div>
+              ${item.grams > 0 && item.kcal > 0 ? `<div class="muted tiny tnum">Плотность: ${n0(energyDensity(item.kcal, item.grams))} ккал/100 г · белок ${n1(proteinDensity(item.protein_g, item.kcal))} г/100 ккал${item.fiber_g > 0 ? ` · клетчатка ${n1(item.fiber_g)} г` : ""}</div>` : ""}
               ${item.kcal_warning ? `<div class="warn">${ru.labelKcalWarning}</div>` : ""}
             </div>
             <div class="row item-actions">

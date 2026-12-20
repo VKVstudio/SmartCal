@@ -45,6 +45,7 @@ export interface RecognitionItem {
   kcal_warning: boolean;
   confidence: number;
   notes: string;
+  satiety_profile?: SatietyProfile | null;
   catalog_key?: string | null;
   unit_label?: string | null;
   piece_grams?: number | null;
@@ -140,6 +141,7 @@ export interface MealItemRecord {
   ai_protein_g: number | null;
   ai_fat_g: number | null;
   ai_carbs_g: number | null;
+  satiety_profile?: SatietyProfile | null;
   corrected: boolean;
 }
 

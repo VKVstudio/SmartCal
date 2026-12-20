@@ -1,6 +1,9 @@
 import { demoCoachAdvice, mondayOf, needsRecovery, type CoachContext } from "../../../shared/coach";
+import { buildDayCoachPrompt } from "../../../shared/context";
+import { suggestTopUps } from "../../../shared/foods";
 import { analyzeMedicalProfile, formatMedicalGuidanceForPrompt } from "../../../shared/medical-rules";
-import { ADVICE_SYSTEM_PROMPT, adviceUserPrompt } from "../../../shared/prompts";
+import { addDaysIso, rollingAvg7 } from "../../../shared/nutrition";
+import { ADVICE_SYSTEM_PROMPT } from "../../../shared/prompts";
 import { sanitizeRussianText } from "../../../shared/sanitize";
 import { isDemoAi } from "../../lib/env";
 import { json, withUser } from "../../lib/handler";
@@ -15,6 +18,7 @@ import {
   getSettings,
   getSummary,
   getWorkoutPlan,
+  historyRange,
   medicalFlagsSummary,
   recentFoodNames,
   saveCoachCache,
@@ -78,7 +82,7 @@ export const onRequestPost = withUser(async ({ request, env, user }) => {
       : "план ещё не собран";
   const medicalFlagsRaw = settings.module_medical ? await medicalFlagsSummary(env.DB, user.id) : "";
   const medicalGuidance = settings.module_medical
-    ? analyzeMedicalProfile(profile.medical_conditions, profile.medical_notes, medicalFlagsRaw)
+    ? analyzeMedicalProfile(profile.medical_conditions, profile.medical_notes, medicalFlagsRaw, settings.health_state)
     : undefined;
   const medicalPromptBlock = formatMedicalGuidanceForPrompt(medicalGuidance, "advice");
   const medicalFlags = [medicalFlagsRaw, medicalPromptBlock].filter(Boolean).join("\n");
@@ -204,14 +208,29 @@ export const onRequestPost = withUser(async ({ request, env, user }) => {
       minute: "2-digit",
     }).format(new Date());
 
+    const eatenGrams = summary.meals.flatMap((m) => m.items).reduce((sum, it) => sum + (Number(it.grams) || 0), 0);
+    const hist = await historyRange(env.DB, user.id, addDaysIso(date, -7), addDaysIso(date, -1), today);
+    const avgKcal7d = rollingAvg7(hist.filter((d) => d.has_meals).map((d) => d.kcal));
+    const avgProtein7d = rollingAvg7(hist.filter((d) => d.has_meals).map((d) => d.protein_g));
+    const topUps = suggestTopUps(
+      summary.remaining,
+      settings.goal_mode,
+      profile,
+      medicalGuidance?.flags,
+      settings.health_state,
+    );
+    const topUpHints = topUps.items.slice(0, 3).map((t) => `${t.name} (${t.portion}, Б ${Math.round(t.protein_g)} г, Ж ${t.fat_label})`);
+
     const completion = await completeText(
       env,
       [
         { role: "system", content: ADVICE_SYSTEM_PROMPT },
         {
           role: "user",
-          content: adviceUserPrompt({
+          content: buildDayCoachPrompt({
             timeNow: timeStr,
+            goalMode: settings.goal_mode,
+            healthState: settings.health_state,
             kcalTarget: summary.targets.kcal,
             proteinTarget: summary.targets.protein_g,
             fatTarget: summary.targets.fat_g,
@@ -224,6 +243,9 @@ export const onRequestPost = withUser(async ({ request, env, user }) => {
             remainingProtein: summary.remaining.protein_g,
             remainingFat: summary.remaining.fat_g,
             remainingCarbs: summary.remaining.carbs_g,
+            eatenGrams,
+            avgKcal7d,
+            avgProtein7d,
             eatenList,
             steps: summary.steps,
             stepsGoalMin: settings.steps_goal_min,
@@ -242,6 +264,7 @@ export const onRequestPost = withUser(async ({ request, env, user }) => {
               ? `энергия ${checkin.energy}/5, настроение ${checkin.mood}/5, сон ${checkin.sleep_hours ?? "не указан"} ч, качество сна ${checkin.sleep_quality ?? "не указано"}/5, усталость мышц ${checkin.soreness ?? "не указана"}/5${needsRecovery(ctx) ? ", сегодня лучше бережнее" : ""}`
               : "чек-ин сегодня ещё не отмечен",
             workoutToday,
+            topUpHints,
             question,
           }),
         },

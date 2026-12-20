@@ -353,10 +353,12 @@ export function calculateMifflinTargets(input: {
   if (input.goal_mode === "lose") target = Math.max(input.sex === "female" ? 1250 : 1500, Math.round((maintenance * 0.82) / 10) * 10);
   else if (input.goal_mode === "gain") target = Math.round((maintenance * 1.1) / 10) * 10;
 
-  // Protein: ~1.5 g/kg for loss/muscle protection, ~1.35 g/kg otherwise, capped safely
-  const proteinPerKg = input.goal_mode === "lose" ? 1.55 : input.goal_mode === "gain" ? 1.65 : 1.35;
+  // Protein: ~1.55 g/kg for loss, ~1.65 for gain, ~1.3 for health, ~1.35 otherwise
+  const proteinPerKg =
+    input.goal_mode === "lose" ? 1.55 : input.goal_mode === "gain" ? 1.65 : input.goal_mode === "health" ? 1.3 : 1.35;
   const protein_g = Math.round(clamp(weight * proteinPerKg, 65, 210));
-  const fat_g = Math.round(clamp((target * 0.28) / 9, 45, 110));
+  const fatShare = input.goal_mode === "health" ? 0.29 : 0.28;
+  const fat_g = Math.round(clamp((target * fatShare) / 9, 45, 110));
   const carbs_g = Math.round(Math.max(60, (target - protein_g * 4 - fat_g * 9) / 4));
   const water_goal_ml = Math.round(clamp(weight * 30, 1500, 3500) / 50) * 50;
 
@@ -369,4 +371,26 @@ export function calculateMifflinTargets(input: {
     carbs_g,
     water_goal_ml,
   };
+}
+
+/** Energy density in kcal per 100 g. */
+export function energyDensity(kcal: number, grams: number): number {
+  if (!(grams > 0) || !Number.isFinite(kcal)) return 0;
+  return Math.round((kcal / grams) * 100 * 10) / 10;
+}
+
+/** Protein density in grams of protein per 100 kcal. */
+export function proteinDensity(proteinG: number, kcal: number): number {
+  if (!(kcal > 0) || !Number.isFinite(proteinG)) return 0;
+  return Math.round((proteinG / kcal) * 100 * 10) / 10;
+}
+
+/** 7-day rolling average of positive finite values (returns null if no data). */
+export function rollingAvg7(values: Array<number | null | undefined>): number | null {
+  const valid = values
+    .filter((v): v is number => typeof v === "number" && Number.isFinite(v) && v > 0)
+    .slice(-7);
+  if (!valid.length) return null;
+  const sum = valid.reduce((a, b) => a + b, 0);
+  return Math.round((sum / valid.length) * 10) / 10;
 }

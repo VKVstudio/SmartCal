@@ -175,6 +175,12 @@ export function normalizeItem(input: unknown, defaultSource: NutritionSource = "
   if (confidence > 1 && confidence <= 100) confidence = confidence / 100;
   confidence = Math.min(1, Math.max(0, confidence));
 
+  const allowedSatiety = ["balanced", "fast_carbs_solo", "high_energy_density", "protein_rich", "gentle_gi"];
+  const rawSatiety = typeof row.satiety_profile === "string" ? row.satiety_profile.trim() : "";
+  const satiety_profile = allowedSatiety.includes(rawSatiety)
+    ? (rawSatiety as RecognitionItem["satiety_profile"])
+    : null;
+
   return {
     name,
     grams: round1(weight),
@@ -188,6 +194,7 @@ export function normalizeItem(input: unknown, defaultSource: NutritionSource = "
     kcal_warning: policy.kcal_warning,
     confidence: Math.round(confidence * 100) / 100,
     notes: sanitizeNotes(asString(row.notes)),
+    satiety_profile,
     catalog_key: typeof row.catalog_key === "string" ? row.catalog_key : null,
     piece_grams: row.piece_grams != null ? asNumber(row.piece_grams) || null : null,
     variant: typeof row.variant === "string" ? row.variant : null,

@@ -17,6 +17,7 @@ const DISH_TYPO_MAP: Array<[RegExp, string]> = [
   [/сосись?к/gi, "сосиск"],
   [/яишниц/gi, "яичниц"],
   [/омлетик/gi, "омлет"],
+  [/утреней/gi, "утренней"],
   [/йогур(?=$|[^\p{L}])/giu, "йогурт"],
   [/шаурм(?=$|[^\p{L}])/giu, "шаурма"],
 ];
@@ -26,6 +27,7 @@ const SYSTEM_LEAKS: RegExp[] = [
   /сначала\s+дай\s+per_?100g[^.]*\.?/gi,
   /отвечай\s+только\s+валидным\s+json[^.]*\.?/gi,
   /омлет\s+из\s+яичной\s+основы/gi,
+  /\b(?:protein_g|fat_g|carbs_g|fiber_g|kcal_target|satiety_profile|health_state|goal_mode|meal_type)\b/gi,
 ];
 
 const ENGLISH_REPLACEMENTS: Array<[RegExp, string]> = [
@@ -87,6 +89,7 @@ export function sanitizeRussianText(raw: string): string {
   for (const [re, rep] of DISH_TYPO_MAP) {
     out = out.replace(re, rep);
   }
+  out = out.replace(/—/g, "-");
   out = out.replace(/[`*_]+/g, "");
   out = out.replace(/\s+([,.!?;:])/g, "$1");
   out = out.replace(/\s{2,}/g, " ").trim();

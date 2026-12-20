@@ -111,9 +111,10 @@ export function onboardingView(user: any) {
         </div>
         <label class="field-label"><span>Цель</span>
           <select class="field" name="goal_mode">
-            <option value="lose">Спокойное снижение веса</option>
-            <option value="maintain" selected>Удержание и самочувствие</option>
-            <option value="gain">Набор и энергия</option>
+            <option value="lose">Похудение (дефицит)</option>
+            <option value="maintain" selected>Поддержание / рекомпозиция</option>
+            <option value="gain">Набор массы (профицит)</option>
+            <option value="health">Здоровье и энергия</option>
           </select>
         </label>
         <label class="field-label"><span>Активность</span>

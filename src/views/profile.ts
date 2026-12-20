@@ -63,9 +63,10 @@ export function profileView(state: {
           </label>
           <label class="field-label"><span>Цель</span>
             <select class="field" name="goal_mode">
-              ${opt("lose", "Снижение веса", s.goal_mode || "lose")}
-              ${opt("maintain", "Удержание", s.goal_mode || "lose")}
-              ${opt("gain", "Набор", s.goal_mode || "lose")}
+              ${opt("lose", "Похудение (дефицит)", s.goal_mode || "lose")}
+              ${opt("maintain", "Поддержание / рекомпозиция", s.goal_mode || "lose")}
+              ${opt("gain", "Набор массы (профицит)", s.goal_mode || "lose")}
+              ${opt("health", "Здоровье и энергия", s.goal_mode || "lose")}
             </select>
           </label>
         </div>

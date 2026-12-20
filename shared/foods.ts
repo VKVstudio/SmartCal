@@ -582,26 +582,97 @@ export function createOilItem(tsp: 0.5 | 1): RecognitionItem {
   return catalogItemFromRef(oilRef, grams, label);
 }
 
-import { analyzeMedicalProfile } from "./medical-rules";
+import { analyzeMedicalProfile, type MedicalFlags } from "./medical-rules";
+import type { GoalMode, HealthState } from "./types";
+
+export interface TopUpOption {
+  name: string;
+  portion: string;
+  grams: number;
+  protein_g: number;
+  fat_g: number;
+  carbs_g: number;
+  kcal: number;
+  fat_label: string;
+}
+
+function formatFatLabel(fatG: number): string {
+  if (fatG < 1) return "меньше 1 г";
+  return `${Math.round(fatG * 10) / 10} г`;
+}
+
+/** Deterministic macro top-up engine synchronized between Coach and the top-up modal. */
+export function suggestTopUps(
+  remaining: { kcal: number; protein_g: number; fat_g: number; carbs_g: number },
+  goalMode: GoalMode = "lose",
+  profile?: Partial<HealthProfile> | null,
+  explicitFlags?: Partial<MedicalFlags> | null,
+  healthState: HealthState = "calm",
+): { title: string; subtitle: string; items: TopUpOption[] } {
+  const banned = `${profile?.allergies || ""} ${profile?.disliked_foods || ""}`.toLowerCase();
+  const med = analyzeMedicalProfile(profile?.medical_conditions || "", profile?.medical_notes || "", "", healthState);
+  const avoidLactoseDairy = Boolean(explicitFlags?.avoidHighFodmapDairy ?? med.flags.avoidHighFodmapDairy) || Boolean(explicitFlags?.gentleGi ?? med.flags.gentleGi);
+  const flare = healthState === "flare" || Boolean(explicitFlags?.flareMode ?? med.flags.flareMode);
+  const lowFatLeft = remaining.fat_g < 5 && goalMode !== "gain";
+  const needKcalToo = remaining.kcal >= 350 && remaining.protein_g >= 15;
+
+  const catalog = [
+    { name: "Творог 1,5%", portion: "150 г", grams: 150, protein_g: 26.3, fat_g: 2.3, carbs_g: 3.8, kcal: 141, tags: ["молок", "лактоз", "молочк", "бкм", "казеин", "творог"], dairy: true, gentle: false, highEnergy: false },
+    { name: "Белая рыба на пару (треска)", portion: "130 г", grams: 130, protein_g: 23.4, fat_g: 0.9, carbs_g: 0, kcal: 102, tags: ["рыб", "треск", "морепрод"], dairy: false, gentle: true, highEnergy: false },
+    { name: "Филе индейки запечённое", portion: "120 г", grams: 120, protein_g: 32.4, fat_g: 3.6, carbs_g: 0, kcal: 162, tags: ["индейк", "птиц"], dairy: false, gentle: true, highEnergy: false },
+    { name: "Запечённая куриная грудка", portion: "120 г", grams: 120, protein_g: 35.4, fat_g: 4.3, carbs_g: 0, kcal: 180, tags: ["куриц", "курятин", "куру", "птиц"], dairy: false, gentle: true, highEnergy: false },
+    { name: "2 варёных яйца С1", portion: "104 г", grams: 104, protein_g: 13.2, fat_g: 12.0, carbs_g: 0.7, kcal: 164, tags: ["яйц", "яиц"], dairy: false, gentle: !flare, highEnergy: true },
+    { name: "Яичный белок на пару (3 шт.)", portion: "100 г", grams: 100, protein_g: 11.0, fat_g: 0.2, carbs_g: 0.7, kcal: 50, tags: ["яйц", "яиц", "белок"], dairy: false, gentle: true, highEnergy: false },
+    { name: "Йогурт натуральный", portion: "180 г", grams: 180, protein_g: 11.7, fat_g: 4.5, carbs_g: 8.1, kcal: 120, tags: ["молок", "лактоз", "молочк", "бкм", "казеин", "йогурт"], dairy: true, gentle: false, highEnergy: false },
+    { name: "Тунец в собственном соку", portion: "120 г", grams: 120, protein_g: 27.0, fat_g: 0.9, carbs_g: 0, kcal: 117, tags: ["рыб", "тунец", "морепрод"], dairy: false, gentle: true, highEnergy: false },
+    { name: "Рис с индейкой (тёплый)", portion: "260 г", grams: 260, protein_g: 26.0, fat_g: 4.2, carbs_g: 36.0, kcal: 286, tags: ["индейк", "птиц", "рис"], dairy: false, gentle: true, highEnergy: true },
+    { name: "Овсянка с бананом и белком", portion: "250 г", grams: 250, protein_g: 18.0, fat_g: 4.5, carbs_g: 42.0, kcal: 280, tags: ["овсян", "банан", "глютен", "яйц", "яиц", "молок", "лактоз"], dairy: false, gentle: true, highEnergy: true },
+    { name: "Лосось запечённый с рисом", portion: "240 г", grams: 240, protein_g: 28.0, fat_g: 14.0, carbs_g: 30.0, kcal: 360, tags: ["рыб", "лосос", "рис", "морепрод"], dairy: false, gentle: !flare, highEnergy: true },
+  ];
+
+  const filtered = catalog.filter((o) => {
+    if (o.tags.some((t) => banned.includes(t))) return false;
+    if (avoidLactoseDairy && o.dairy) return false;
+    if (flare && !o.gentle) return false;
+    if (lowFatLeft && o.fat_g > 4.5) return false;
+    return true;
+  });
+
+  const sorted = [...filtered].sort((a, b) => {
+    if (goalMode === "gain" || needKcalToo) {
+      return Number(b.highEnergy) - Number(a.highEnergy) || b.kcal - a.kcal;
+    }
+    if (lowFatLeft) {
+      return a.fat_g - b.fat_g || b.protein_g - a.protein_g;
+    }
+    return b.protein_g / Math.max(1, b.kcal) - a.protein_g / Math.max(1, a.kcal);
+  });
+
+  const title = needKcalToo || goalMode === "gain" ? "Чем добрать калории и белок" : "Чем добрать белок";
+  const fatRem = Math.round(remaining.fat_g);
+  const subtitle = lowFatLeft
+    ? `Осталось около ${Math.max(0, Math.round(remaining.protein_g))} г белка и ${fatRem < 1 ? "меньше 1 г" : `${fatRem} г`} жиров. Подобрали постные безопасные варианты.`
+    : `Осталось около ${Math.max(0, Math.round(remaining.kcal))} ккал и ${Math.max(0, Math.round(remaining.protein_g))} г белка (жиров в остатке: ${fatRem < 1 ? "меньше 1 г" : `${fatRem} г`}).`;
+
+  return {
+    title,
+    subtitle,
+    items: sorted.slice(0, 4).map(({ tags: _t, dairy: _d, gentle: _g, highEnergy: _h, ...pub }) => ({
+      ...pub,
+      fat_label: formatFatLabel(pub.fat_g),
+    })),
+  };
+}
 
 /** Zero-token protein booster suggestions strictly respecting user allergies, dislikes, and medical guidance. */
 export function suggestProteinBoosters(
   remainingProtein: number,
   profile?: Partial<HealthProfile> | null,
 ): Array<{ name: string; portion: string; grams: number; protein_g: number; fat_g: number; carbs_g: number; kcal: number }> {
-  const banned = `${profile?.allergies || ""} ${profile?.disliked_foods || ""}`.toLowerCase();
-  const med = analyzeMedicalProfile(profile?.medical_conditions || "", profile?.medical_notes || "");
-  const avoidLactoseDairy = med.flags.avoidHighFodmapDairy || med.flags.gentleGi;
-  const options = [
-    { name: "Творог 1,5%", portion: "150 г", grams: 150, protein_g: 26.3, fat_g: 2.3, carbs_g: 3.8, kcal: 141, tags: ["молок", "лактоз", "молочк", "бкм", "казеин", "творог"], dairy: true },
-    { name: "2 варёных яйца С1", portion: "104 г", grams: 104, protein_g: 13.2, fat_g: 12.0, carbs_g: 0.7, kcal: 164, tags: ["яйц", "яиц"], dairy: false },
-    { name: "Запечённая куриная грудка", portion: "120 г", grams: 120, protein_g: 35.4, fat_g: 4.3, carbs_g: 0, kcal: 180, tags: ["куриц", "курятин", "куру", "птиц"], dairy: false },
-    { name: "Йогурт натуральный", portion: "180 г", grams: 180, protein_g: 11.7, fat_g: 4.5, carbs_g: 8.1, kcal: 120, tags: ["молок", "лактоз", "молочк", "бкм", "казеин", "йогурт"], dairy: true },
-    { name: "Белая рыба / тунец", portion: "120 г", grams: 120, protein_g: 24.0, fat_g: 2.4, carbs_g: 0, kcal: 118, tags: ["рыб", "тунец", "морепрод"], dairy: false },
-    { name: "Филе индейки", portion: "120 г", grams: 120, protein_g: 32.4, fat_g: 3.6, carbs_g: 0, kcal: 162, tags: ["индейк", "птиц"], dairy: false },
-  ];
-  const filtered = options.filter((o) => !o.tags.some((t) => banned.includes(t)) && !(avoidLactoseDairy && o.dairy));
-  if (!filtered.length) return [];
-  const chosen = remainingProtein <= 18 ? filtered.filter((o) => o.protein_g <= 28) : filtered;
-  return (chosen.length ? chosen : filtered).slice(0, 3).map(({ tags: _t, dairy: _d, ...pub }) => pub);
+  const res = suggestTopUps(
+    { kcal: remainingProtein > 18 ? 300 : 180, protein_g: remainingProtein, fat_g: 15, carbs_g: 30 },
+    "lose",
+    profile,
+  );
+  return res.items.map(({ fat_label: _f, ...rest }) => rest);
 }

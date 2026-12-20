@@ -1,10 +1,15 @@
 import { renderChart } from "../charts";
+import { n0, n1 } from "../format";
 import { ru } from "../i18n/ru";
+import { rollingAvg7 } from "../../shared/nutrition";
 
 export function progressView(state: { history: any; historyDays: 7 | 30; me: any }) {
   const days = state.history?.days || [];
   const profileWeight = state.history?.profile_weight_kg ?? state.me?.user?.weight_kg ?? null;
   const s = state.me?.settings || {};
+  const loggedDays = days.filter((d: any) => d.has_meals);
+  const avgKcal7 = rollingAvg7(loggedDays.map((d: any) => d.kcal));
+  const avgProtein7 = rollingAvg7(loggedDays.map((d: any) => d.protein_g));
 
   return `
     <div class="bento anim-in">
@@ -13,6 +18,11 @@ export function progressView(state: { history: any; historyDays: 7 | 30; me: any
           <div>
             <h2>${ru.progress}</h2>
             <p class="muted">Средние считаются только по заполненным дням. Текущий день помечен пунктиром.</p>
+            ${
+              avgKcal7 != null || avgProtein7 != null
+                ? `<p class="tiny tnum"><strong>7-дневное среднее:</strong> ${avgKcal7 != null ? `${n0(avgKcal7)} ккал` : "-"}${avgProtein7 != null ? ` · ${n1(avgProtein7)} г белка` : ""}</p>`
+                : ""
+            }
           </div>
           <div class="segmented">
             <button type="button" class="${state.historyDays === 7 ? "on" : ""}" data-days="7">${ru.days7}</button>
