@@ -20,7 +20,7 @@ export function progressView(state: { history: any; historyDays: 7 | 30; me: any
             <p class="muted">Средние считаются только по заполненным дням. Текущий день помечен пунктиром.</p>
             ${
               avgKcal7 != null || avgProtein7 != null
-                ? `<p class="tiny tnum"><strong>7-дневное среднее:</strong> ${avgKcal7 != null ? `${n0(avgKcal7)} ккал` : "-"}${avgProtein7 != null ? ` · ${n1(avgProtein7)} г белка` : ""}</p>`
+                ? `<p class="tiny tnum"><strong>${ru.avg7Label}:</strong> ${avgKcal7 != null ? `${n0(avgKcal7)} ккал` : "-"}${avgProtein7 != null ? ` · ${n1(avgProtein7)} г белка` : ""}</p>`
                 : ""
             }
           </div>

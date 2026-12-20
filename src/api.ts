@@ -52,6 +52,8 @@ export const client = {
   recalcDraft: (items: unknown[], correction: string) =>
     api<any>("/api/analyze/recalc", { method: "POST", body: JSON.stringify({ items, correction }) }),
   saveMeal: (payload: unknown) => api<any>("/api/meals", { method: "POST", body: JSON.stringify(payload) }),
+  patchMeal: (id: number, patch: { meal_type?: string; eaten_at?: string; date?: string }) =>
+    api<any>(`/api/meals/${id}`, { method: "PATCH", body: JSON.stringify(patch) }),
   deleteMeal: (id: number, date: string) => api(`/api/meals/${id}?date=${encodeURIComponent(date)}`, { method: "DELETE" }),
   patchItem: (id: number, patch: unknown) => api(`/api/meal-items/${id}`, { method: "PATCH", body: JSON.stringify(patch) }),
   deleteItem: (id: number) => api(`/api/meal-items/${id}`, { method: "DELETE" }),

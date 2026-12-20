@@ -32,9 +32,12 @@ export function todayView(state: {
   const settings = state.me?.settings || {};
   const eaten = s.eaten.kcal;
   const target = s.targets.kcal;
+  const goalMode = settings.goal_mode || "lose";
   const ringPct = pct(eaten, target);
   const remKcal = s.remaining.kcal;
-  const over = remKcal < 0;
+  const kcalOverThreshold = goalMode === "gain" ? target * 1.1 : target;
+  const over = eaten > kcalOverThreshold;
+  const kcalOverAmt = Math.max(0, Math.round(eaten - target));
   const todayIso = s.today || state.selectedDate;
   const activeDate = s.date || state.selectedDate;
   const daysSet = new Set<string>(s.days_with_meals || []);
@@ -44,13 +47,10 @@ export function todayView(state: {
   const stripEnd = addDaysIso(activeDate, 6) < todayIso ? addDaysIso(activeDate, 3) : endStrip;
   const stripDates = Array.from({ length: 7 }, (_, i) => addDaysIso(stripEnd, i - 6));
 
-  // Group & sort cleanly by meal_type order so Breakfast never appears below Lunch/Dinner
-  const mealOrder: Record<string, number> = { breakfast: 1, lunch: 2, dinner: 3, snack: 4 };
-  const sortedMeals = [...(s.meals || [])].sort((a: any, b: any) => {
-    const orderDiff = (mealOrder[a.meal_type] || 5) - (mealOrder[b.meal_type] || 5);
-    if (orderDiff !== 0) return orderDiff;
-    return new Date(a.eaten_at).getTime() - new Date(b.eaten_at).getTime();
-  });
+  // Strict chronological sorting by eaten_at
+  const sortedMeals = [...(s.meals || [])].sort(
+    (a: any, b: any) => new Date(a.eaten_at).getTime() - new Date(b.eaten_at).getTime(),
+  );
 
   const habits = state.habits;
   const waterGoal = s.targets.water_goal_ml || settings.water_goal_ml || 2000;
@@ -109,8 +109,8 @@ export function todayView(state: {
             ${
               settings.module_medical && String(state.healthProfile?.medical_conditions || "").trim()
                 ? `<div class="segmented" role="group" aria-label="Состояние здоровья">
-                     <button type="button" class="${settings.health_state !== "flare" ? "on" : ""}" data-health-state="calm">Спокойно</button>
-                     <button type="button" class="${settings.health_state === "flare" ? "on" : ""}" data-health-state="flare">Обострение</button>
+                     <button type="button" class="${settings.health_state !== "flare" ? "on" : ""}" data-health-state="calm">${ru.calmState}</button>
+                     <button type="button" class="${settings.health_state === "flare" ? "on" : ""}" data-health-state="flare">${ru.flareState}</button>
                    </div>`
                 : ""
             }
@@ -130,18 +130,18 @@ export function todayView(state: {
                 stroke-dashoffset="${ringOffset.toFixed(1)}" />
             </svg>
             <div class="svg-ring-center">
-              <strong class="tnum">${n0(Math.abs(remKcal))}</strong>
-              <span>${over ? ru.overTarget : ru.remaining}</span>
+              <strong class="tnum">${n0(over ? kcalOverAmt : Math.abs(remKcal))}</strong>
+              <span>${over ? "перебор" : remKcal < 0 ? "профицит" : ru.remaining}</span>
             </div>
           </div>
           <div class="macros">
             <div class="spread eaten-line">
               <span class="muted">${ru.eaten}</span>
-              <strong class="tnum">${n0(eaten)} / ${n0(target)} ${ru.kcal}</strong>
+              <strong class="tnum">${n0(eaten)} / ${n0(target)} ${ru.kcal}${over ? `<span class="over-tag">перебор +${n0(kcalOverAmt)}</span>` : ""}</strong>
             </div>
-            ${macroBar(ru.protein, s.eaten.protein_g, s.targets.protein_g, "p")}
-            ${macroBar(ru.fat, s.eaten.fat_g, s.targets.fat_g, "f")}
-            ${macroBar(ru.carbs, s.eaten.carbs_g, s.targets.carbs_g, "c")}
+            ${macroBar(ru.protein, s.eaten.protein_g, s.targets.protein_g, "p", false)}
+            ${macroBar(ru.fat, s.eaten.fat_g, s.targets.fat_g, "f", true)}
+            ${macroBar(ru.carbs, s.eaten.carbs_g, s.targets.carbs_g, "c", true)}
           </div>
         </div>
       </section>
@@ -339,14 +339,17 @@ function habitDot(label: string, on: boolean) {
   return `<div class="habit-dot ${on ? "on" : ""}">${on ? icons.check(14) : ""}<span>${label}</span></div>`;
 }
 
-function macroBar(label: string, value: number, target: number, cls: string) {
+function macroBar(label: string, value: number, target: number, cls: string, markOver = false) {
+  const realPct = target > 0 ? Math.round((value / target) * 100) : 0;
+  const isOver = markOver && target > 0 && value > target;
+  const overAmt = isOver ? Math.round((value - target) * 10) / 10 : 0;
   return `
-    <div class="macro">
+    <div class="macro ${isOver ? "over" : ""}">
       <div class="macro-head">
-        <span>${label}</span>
-        <span class="tnum">${n1(value)} / ${n0(target)} г</span>
+        <span>${label}${isOver ? `<span class="over-tag">перебор +${n1(overAmt)} г</span>` : ""}</span>
+        <span class="tnum">${n1(value)} / ${n0(target)} г (${realPct}%)</span>
       </div>
-      <div class="bar ${cls}"><i style="width:${pct(value, target)}%"></i></div>
+      <div class="bar ${isOver ? "over" : cls}"><i style="width:${Math.min(100, Math.max(0, realPct))}%"></i></div>
     </div>`;
 }
 
@@ -368,10 +371,16 @@ function mealCard(meal: any, isToday: boolean, deleteConfirmId: number | null) {
   const totals = roundTotals(sumItems(meal.items || []));
   const time = ruTime(meal.eaten_at);
   const confirming = deleteConfirmId === meal.id;
+  const mealTypes = ["breakfast", "second_breakfast", "lunch", "dinner", "snack"];
   return `
     <article class="meal-card">
       <div class="spread meal-card-head wrap-gap">
-        <strong>${mealTypeLabel[meal.meal_type] || "Приём пищи"}${time ? ` · ${time}` : ""}</strong>
+        <div class="row wrap-gap" style="gap:6px">
+          <select class="meal-type-select" data-meal-type-edit="${meal.id}" aria-label="Тип приёма">
+            ${mealTypes.map((t) => `<option value="${t}" ${meal.meal_type === t ? "selected" : ""}>${mealTypeLabel[t] || t}</option>`).join("")}
+          </select>
+          <input type="time" class="meal-time-input tnum" data-meal-time-edit="${meal.id}" data-meal-date="${escapeHtml(meal.date)}" value="${escapeHtml(time)}" aria-label="Время приёма" />
+        </div>
         <span class="muted tnum" data-meal-kcal="${meal.id}">${kbjuLine(totals)}</span>
       </div>
       ${(meal.items || [])
@@ -379,14 +388,14 @@ function mealCard(meal: any, isToday: boolean, deleteConfirmId: number | null) {
           (item: any) => `
           <div class="meal-item">
             <div class="meal-item-main">
-              <input class="name-input" data-name="${item.id}" value="${escapeHtml(capitalizeDishName(item.name || ""))}" />
+              <textarea class="name-input auto-resize" rows="1" data-name="${item.id}">${escapeHtml(capitalizeDishName(item.name || ""))}</textarea>
               <div class="muted item-meta tnum" data-item-macros="${item.id}">${kbjuLine(item)} ${sourceBadge(item.source)}</div>
-              ${item.grams > 0 && item.kcal > 0 ? `<div class="muted tiny tnum">Плотность: ${n0(energyDensity(item.kcal, item.grams))} ккал/100 г · белок ${n1(proteinDensity(item.protein_g, item.kcal))} г/100 ккал${item.fiber_g > 0 ? ` · клетчатка ${n1(item.fiber_g)} г` : ""}</div>` : ""}
+              ${item.grams > 0 && item.kcal > 0 ? `<div class="muted tiny tnum">${ru.densityLabel}: ${n0(energyDensity(item.kcal, item.grams))} ккал/100 г · белок ${n1(proteinDensity(item.protein_g, item.kcal))} г/100 ккал${item.fiber_g > 0 ? ` · клетчатка ${n1(item.fiber_g)} г` : ""}</div>` : ""}
               ${item.kcal_warning ? `<div class="warn">${ru.labelKcalWarning}</div>` : ""}
             </div>
             <div class="row item-actions">
               ${gramsField(`data-grams="${item.id}"`, item.grams)}
-              <button type="button" class="icon-btn danger-ghost" data-del-item="${item.id}" aria-label="Удалить блюдо">${icons.close(16)}</button>
+              <button type="button" class="icon-btn danger-ghost" data-del-item="${item.id}" aria-label="Убрать ингредиент" title="Убрать ингредиент">${icons.close(16)}</button>
             </div>
           </div>`,
         )
@@ -394,7 +403,7 @@ function mealCard(meal: any, isToday: boolean, deleteConfirmId: number | null) {
       <div class="meal-card-foot">
         <button type="button" class="chip" data-repeat-meal="${meal.id}">${icons.repeat(14)}<span>${isToday ? "Повторить ещё" : ru.repeatToday}</span></button>
         <button type="button" class="chip" data-fav-meal="${meal.id}">${icons.star(14)}<span>${ru.addFavorite}</span></button>
-        <button type="button" class="chip ${confirming ? "danger-chip" : "ghost-chip"}" data-del-meal="${meal.id}">${icons.trash(14)}<span>${confirming ? ru.deleteMealConfirm : "Удалить"}</span></button>
+        <button type="button" class="chip ${confirming ? "danger-chip" : "ghost-chip"}" data-del-meal="${meal.id}">${icons.trash(14)}<span>${confirming ? ru.deleteMealConfirm : ru.deleteMealBtn}</span></button>
       </div>
     </article>`;
 }

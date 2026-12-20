@@ -280,6 +280,15 @@ async function boot() {
     state.healthProfile = state.me.health_profile || null;
     state.selectedDate = state.me.today || state.selectedDate;
     applyTheme(state.me.settings?.theme || "light");
+    const deviceTz = Intl.DateTimeFormat().resolvedOptions().timeZone;
+    if (deviceTz && state.me.settings?.timezone && deviceTz !== state.me.settings.timezone) {
+      client
+        .settingsSave({ timezone: deviceTz })
+        .then((res) => {
+          if (state.me) state.me.settings = res.settings;
+        })
+        .catch(() => {});
+    }
     await syncOfflineIfNeeded();
     await refreshDay();
     if (state.tab === "workouts" && !state.me.settings?.module_workouts) state.tab = "today";
@@ -1134,7 +1143,43 @@ function bindShell() {
       commit(false).catch(() => toast(ru.errorGeneric));
     };
   });
-  app.querySelectorAll<HTMLInputElement>("[data-name]").forEach((input) => {
+  app.querySelectorAll<HTMLTextAreaElement>("textarea.auto-resize").forEach((ta) => {
+    const resize = () => {
+      ta.style.height = "auto";
+      ta.style.height = `${Math.max(36, ta.scrollHeight)}px`;
+    };
+    resize();
+    ta.addEventListener("input", resize);
+  });
+  app.querySelectorAll<HTMLSelectElement>("[data-meal-type-edit]").forEach((sel) => {
+    sel.onchange = async () => {
+      try {
+        await client.patchMeal(Number(sel.dataset.mealTypeEdit), { meal_type: sel.value, date: state.selectedDate });
+        await refreshDay();
+        render();
+      } catch (err) {
+        toast(err instanceof Error ? err.message : ru.errorGeneric);
+      }
+    };
+  });
+  app.querySelectorAll<HTMLInputElement>("[data-meal-time-edit]").forEach((input) => {
+    input.onchange = async () => {
+      const timeVal = input.value;
+      const dateVal = input.dataset.mealDate || state.selectedDate;
+      if (!/^\d{2}:\d{2}$/.test(timeVal)) return;
+      const [hh, mm] = timeVal.split(":").map(Number);
+      const [y, m, d] = dateVal.split("-").map(Number);
+      const dt = new Date(y, m - 1, d, hh, mm, 0);
+      try {
+        await client.patchMeal(Number(input.dataset.mealTimeEdit), { eaten_at: dt.toISOString(), date: dateVal });
+        await refreshDay();
+        render();
+      } catch (err) {
+        toast(err instanceof Error ? err.message : ru.errorGeneric);
+      }
+    };
+  });
+  app.querySelectorAll<HTMLInputElement | HTMLTextAreaElement>("[data-name]").forEach((input) => {
     input.onchange = async () => {
       const name = capitalizeDishName(input.value);
       if (!name) return toast("Название не должно быть пустым");
@@ -1146,6 +1191,7 @@ function bindShell() {
   });
   app.querySelectorAll<HTMLButtonElement>("[data-del-item]").forEach((btn) => {
     btn.onclick = async () => {
+      if (!confirm("Убрать этот ингредиент из приёма?")) return;
       await client.deleteItem(Number(btn.dataset.delItem));
       await refreshDay();
       render();

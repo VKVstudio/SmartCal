@@ -298,6 +298,42 @@ export function suggestMealType(hour: number, existingTypes: MealType[] = []): M
   return "snack";
 }
 
+/**
+ * Chronology-based meal type classification by day rhythm.
+ * - First substantial meal (>= 200 kcal) -> breakfast (even at 12:00-14:00)
+ * - Light start (< 200 kcal) -> snack
+ * - Within <= 120 min of previous meal: >= 220 kcal -> second_breakfast, else snack
+ * - Later meals: >= 300 kcal without lunch -> lunch; >= 280 kcal with lunch without dinner -> dinner; else snack
+ */
+export function classifyMealTypeByRhythm(input: {
+  eatenAtMs: number;
+  kcal: number;
+  existingMeals: Array<{ eatenAtMs: number; meal_type: MealType; kcal: number }>;
+  wakeTime?: string | null;
+}): MealType {
+  const sorted = [...input.existingMeals].sort((a, b) => a.eatenAtMs - b.eatenAtMs);
+  const hasBreakfast = sorted.some((m) => m.meal_type === "breakfast");
+  const hasLunch = sorted.some((m) => m.meal_type === "lunch");
+  const hasDinner = sorted.some((m) => m.meal_type === "dinner");
+
+  if (!hasBreakfast) {
+    if (input.kcal >= 200) return "breakfast";
+    return "snack";
+  }
+
+  const prev = sorted[sorted.length - 1];
+  const gapMin = prev ? (input.eatenAtMs - prev.eatenAtMs) / 60_000 : Infinity;
+
+  if (gapMin >= 0 && gapMin <= 120) {
+    return input.kcal >= 220 ? "second_breakfast" : "snack";
+  }
+
+  if (!hasLunch && input.kcal >= 300) return "lunch";
+  if (hasLunch && !hasDinner && input.kcal >= 280) return "dinner";
+  if (!hasLunch && gapMin > 180 && input.kcal >= 220) return "lunch";
+  return "snack";
+}
+
 export function addDaysIso(date: string, days: number): string {
   const [y, m, d] = date.split("-").map(Number);
   const dt = new Date(Date.UTC(y, m - 1, d + days));

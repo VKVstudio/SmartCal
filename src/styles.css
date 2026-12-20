@@ -30,6 +30,8 @@
   --danger: #dc2626;
   --danger-bg: #fef2f2;
   --danger-line: #fecaca;
+  --over: #b4533c;
+  --over-bg: #fdf2ef;
   --chart-grid: #e2e8f0;
 
   --shadow: 0 8px 24px rgba(15, 23, 42, 0.05), 0 1px 2px rgba(15, 23, 42, 0.04);
@@ -63,6 +65,8 @@
   --warn-bg: #2e210a;
   --warn-line: #785212;
   --danger-bg: #321519;
+  --over: #e07a64;
+  --over-bg: #351d1a;
   --danger-line: #7f1d1d;
   --chart-grid: #23324d;
   --shadow: 0 10px 28px rgba(0, 0, 0, 0.28);
@@ -515,7 +519,7 @@ body.sheet-open { overflow: hidden; }
   stroke-linecap: round;
   transition: stroke-dashoffset 0.55s cubic-bezier(0.22, 1, 0.36, 1), stroke 0.25s ease;
 }
-.svg-ring-bar.over { stroke: var(--fat); }
+.svg-ring-bar.over { stroke: var(--over); }
 
 .svg-ring-center {
   position: absolute;
@@ -545,7 +549,42 @@ body.sheet-open { overflow: hidden; }
 .bar.p > i { background: var(--protein); }
 .bar.f > i { background: var(--fat); }
 .bar.c > i { background: var(--carbs); }
+.bar.over > i { background: var(--over); }
 .bar.water > i { background: linear-gradient(90deg, var(--accent), var(--sky)); }
+.macro.over .macro-head { color: var(--over); }
+.over-tag { font-size: 0.72rem; font-weight: 700; color: var(--over); margin-left: 6px; }
+.oil-grid-3 {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 6px;
+}
+.oil-grid-3 .chip {
+  justify-content: center;
+  min-height: 38px;
+  text-align: center;
+  white-space: nowrap;
+}
+textarea.auto-resize {
+  resize: none;
+  overflow: hidden;
+  min-height: 36px;
+  line-height: 1.35;
+}
+.meal-type-select, .meal-time-input {
+  border: 1px solid var(--line);
+  background: var(--card-tint);
+  color: var(--ink);
+  border-radius: 10px;
+  padding: 4px 7px;
+  font: inherit;
+  font-size: 0.82rem;
+  font-weight: 650;
+}
+.chip[aria-pressed="true"], .chip.on {
+  background: var(--accent-soft);
+  border-color: var(--accent);
+  color: var(--accent-strong);
+}
 
 /* Quick Capture 2x2 */
 .capture-card { display: grid; gap: 12px; }
@@ -1065,10 +1104,10 @@ body.sheet-open { overflow: hidden; }
 .sheet {
   position: fixed;
   inset: 0;
-  background: rgba(15, 23, 42, 0.45);
+  background: rgba(15, 23, 42, 0.5);
   display: grid;
   align-items: end;
-  z-index: 20;
+  z-index: 50;
   animation: fadeIn 0.18s ease;
 }
 .sheet-card {

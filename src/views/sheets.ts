@@ -173,7 +173,7 @@ function reviewSheet(state: {
         <label class="field-label">
           <span>Приём пищи</span>
           <select class="field" id="meal-type">
-            ${["breakfast", "lunch", "dinner", "snack"]
+            ${["breakfast", "second_breakfast", "lunch", "dinner", "snack"]
               .map((t) => `<option value="${t}" ${state.mealType === t ? "selected" : ""}>${mealTypeLabel[t]}</option>`)
               .join("")}
           </select>
@@ -186,12 +186,12 @@ function reviewSheet(state: {
             <input class="field" id="recalc-input" value="${escapeHtml(state.recalcText)}" placeholder="${ru.recalcPlaceholder}" />
             <button type="button" class="icon-btn" id="recalc-voice-btn" aria-label="Продиктовать правку">${icons.mic(18)}</button>
           </div>
-          <div class="row wrap-gap">
-            <button type="button" class="btn sm secondary" id="recalc-go-btn">${icons.refresh(15)}<span>${ru.recalcBtn}</span></button>
-            <button type="button" class="chip sm-chip ${oilState === "none" ? "on" : ""}" data-oil-action="none">Без масла</button>
-            <button type="button" class="chip sm-chip ${oilState === "0.5" ? "on" : ""}" data-oil-action="0.5">${icons.oil(13)}<span>+½ ч. л.</span></button>
-            <button type="button" class="chip sm-chip ${oilState === "1" ? "on" : ""}" data-oil-action="1">${icons.oil(13)}<span>+1 ч. л.</span></button>
+          <div class="oil-grid-3">
+            <button type="button" class="chip sm-chip ${oilState === "none" ? "on" : ""}" aria-pressed="${oilState === "none"}" data-oil-action="none">Без масла</button>
+            <button type="button" class="chip sm-chip ${oilState === "0.5" ? "on" : ""}" aria-pressed="${oilState === "0.5"}" data-oil-action="0.5">${icons.oil(13)}<span>+½ ч. л.</span></button>
+            <button type="button" class="chip sm-chip ${oilState === "1" ? "on" : ""}" aria-pressed="${oilState === "1"}" data-oil-action="1">${icons.oil(13)}<span>+1 ч. л.</span></button>
           </div>
+          <button type="button" class="btn sm secondary" id="recalc-go-btn">${icons.refresh(15)}<span>${ru.recalcBtn}</span></button>
         </div>
 
         <!-- Eaten Fraction Selector -->
@@ -214,7 +214,7 @@ function reviewSheet(state: {
                 <div class="draft-item">
                   <div class="draft-item-row">
                     <div class="draft-item-main">
-                      <input class="field" data-draft-name="${i}" value="${escapeHtml(item.name)}" />
+                      <textarea class="field auto-resize" rows="1" data-draft-name="${i}">${escapeHtml(item.name)}</textarea>
                       <div class="muted item-meta tnum" data-draft-macros="${i}">${kbjuLine(item)} ${sourceBadge(item.source)}</div>
                       ${item.kcal_warning ? `<div class="warn">${ru.labelKcalWarning}</div>` : ""}
                     </div>
@@ -238,9 +238,9 @@ function reviewSheet(state: {
                            </div>`
                         : isMeatOrCheese
                           ? `<div class="chip-wrap variant-row">
-                               <button type="button" class="chip tiny-chip ${item.variant === "lean" ? "on" : ""}" data-variant-idx="${i}" data-variant="lean">Постное</button>
-                               <button type="button" class="chip tiny-chip ${item.variant === "medium" ? "on" : ""}" data-variant-idx="${i}" data-variant="medium">Среднее</button>
-                               <button type="button" class="chip tiny-chip ${item.variant === "fatty" ? "on" : ""}" data-variant-idx="${i}" data-variant="fatty">Жирное</button>
+                               <button type="button" class="chip tiny-chip ${item.variant === "lean" ? "on" : ""}" aria-pressed="${item.variant === "lean"}" data-variant-idx="${i}" data-variant="lean">Постное</button>
+                               <button type="button" class="chip tiny-chip ${item.variant === "medium" ? "on" : ""}" aria-pressed="${item.variant === "medium"}" data-variant-idx="${i}" data-variant="medium">Среднее</button>
+                               <button type="button" class="chip tiny-chip ${item.variant === "fatty" ? "on" : ""}" aria-pressed="${item.variant === "fatty"}" data-variant-idx="${i}" data-variant="fatty">Жирное</button>
                              </div>`
                           : ""
                   }
