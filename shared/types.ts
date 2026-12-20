@@ -126,6 +126,7 @@ export interface UserSettings {
   quiet_from?: string;
   quiet_to?: string;
   day_cutoff_hour?: number;
+  day_cutoff_min?: number;
 }
 
 export interface MealItemRecord {

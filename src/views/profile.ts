@@ -116,14 +116,25 @@ export function profileView(state: {
             </select>
           </label>
           <label class="field-label"><span>Начало нового дня (от сна ко сну)</span>
-            <select class="field" name="day_cutoff_hour">
-              ${opt("0", "00:00 (обычный день)", String(s.day_cutoff_hour ?? 0))}
-              ${opt("3", "03:00", String(s.day_cutoff_hour ?? 0))}
-              ${opt("4", "04:00", String(s.day_cutoff_hour ?? 0))}
-              ${opt("5", "05:00", String(s.day_cutoff_hour ?? 0))}
-              ${opt("6", "06:00", String(s.day_cutoff_hour ?? 0))}
-              ${opt("7", "07:00", String(s.day_cutoff_hour ?? 0))}
-              ${opt("8", "08:00", String(s.day_cutoff_hour ?? 0))}
+            <select class="field" name="day_cutoff">
+              ${(() => {
+                const cur = `${s.day_cutoff_hour ?? 0}:${s.day_cutoff_min ?? 0}`;
+                return [
+                  ["0:0", "00:00 (обычный день)"],
+                  ["2:0", "02:00"],
+                  ["3:0", "03:00"],
+                  ["3:30", "03:30"],
+                  ["4:0", "04:00"],
+                  ["4:30", "04:30"],
+                  ["5:0", "05:00"],
+                  ["5:30", "05:30"],
+                  ["6:0", "06:00"],
+                  ["7:0", "07:00"],
+                  ["8:0", "08:00"],
+                ]
+                  .map(([v, label]) => opt(v, label, cur))
+                  .join("");
+              })()}
             </select>
           </label>
         </div>

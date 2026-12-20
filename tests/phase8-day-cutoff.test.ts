@@ -22,6 +22,16 @@ describe("phase 8 waking day cutoff (sleep-to-sleep)", () => {
     expect(logicalTodayInTimeZone("Asia/Yerevan", 6, at0600)).toBe("2026-12-21");
   });
 
+  it("supports half-hour cutoff (04:30 Asia/Yerevan)", () => {
+    // 2026-12-21 00:29 UTC == 2026-12-21 04:29 Asia/Yerevan
+    const at0429 = new Date("2026-12-21T00:29:00Z");
+    expect(logicalTodayInTimeZone("Asia/Yerevan", 4, at0429, 30)).toBe("2026-12-20");
+
+    // 2026-12-21 00:30 UTC == 2026-12-21 04:30 Asia/Yerevan
+    const at0430 = new Date("2026-12-21T00:30:00Z");
+    expect(logicalTodayInTimeZone("Asia/Yerevan", 4, at0430, 30)).toBe("2026-12-21");
+  });
+
   it("classifies late-night meal at 01:30 as dinner when breakfast and lunch already exist", () => {
     const existing = [
       { eatenAtMs: Date.parse("2026-12-20T10:00:00Z"), meal_type: "breakfast" as const, kcal: 420 },

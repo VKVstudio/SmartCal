@@ -67,6 +67,7 @@ export const onRequestPut = withUser(async ({ request, env, user }) => {
           : current.cycle_last_start ?? null,
     cycle_length: num(body.cycle_length, current.cycle_length ?? 28, 21, 40),
     day_cutoff_hour: Math.round(num(body.day_cutoff_hour, current.day_cutoff_hour ?? 0, 0, 8)),
+    day_cutoff_min: Math.round(num(body.day_cutoff_min, current.day_cutoff_min ?? 0, 0, 59)),
   };
   if (next.steps_goal_max < next.steps_goal_min) {
     throw new HttpError("Верхняя цель шагов меньше нижней", 400);
@@ -81,7 +82,7 @@ export const onRequestPut = withUser(async ({ request, env, user }) => {
       water_goal_ml=?, activity_level=?, goal_mode=?, theme=?,
       health_state=?, health_state_since=?, training_venue=?, wake_time=?,
       week_rules_seen=?, cycle_hide_tips=?, cycle_last_start=?, cycle_length=?,
-      day_cutoff_hour=?
+      day_cutoff_hour=?, day_cutoff_min=?
      WHERE user_id=?`,
   )
     .bind(
@@ -115,6 +116,7 @@ export const onRequestPut = withUser(async ({ request, env, user }) => {
       next.cycle_last_start,
       next.cycle_length,
       next.day_cutoff_hour,
+      next.day_cutoff_min,
       user.id,
     )
     .run();

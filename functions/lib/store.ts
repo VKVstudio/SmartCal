@@ -87,6 +87,7 @@ export async function getSettings(db: D1Database, userId: number): Promise<UserS
     quiet_from: String(row.quiet_from || "22:00"),
     quiet_to: String(row.quiet_to || "09:00"),
     day_cutoff_hour: Math.min(8, Math.max(0, Math.round(Number(row.day_cutoff_hour ?? 0) || 0))),
+    day_cutoff_min: Math.min(59, Math.max(0, Math.round(Number(row.day_cutoff_min ?? 0) || 0))),
   };
 }
 
@@ -215,7 +216,12 @@ export function prepareMealItem(item: RecognitionItem & Partial<MealItemRecord>)
 
 export async function getSummary(db: D1Database, userId: number, date: string, fallbackTz = "Asia/Yerevan"): Promise<SummaryResponse> {
   const settings = await getSettings(db, userId);
-  const today = logicalTodayInTimeZone(settings.timezone || fallbackTz, settings.day_cutoff_hour || 0);
+  const today = logicalTodayInTimeZone(
+    settings.timezone || fallbackTz,
+    settings.day_cutoff_hour || 0,
+    new Date(),
+    settings.day_cutoff_min || 0,
+  );
   const meals = await listMeals(db, userId, date);
   const eaten = roundTotals(sumItems(meals.flatMap((meal) => meal.items)));
   const kcalTarget = activeKcalTarget(settings);
@@ -438,7 +444,14 @@ export async function deleteMealItem(db: D1Database, userId: number, itemId: num
 
 export async function historyRange(db: D1Database, userId: number, from: string, to: string, today?: string): Promise<HistoryDay[]> {
   const settings = await getSettings(db, userId);
-  const actualToday = today || logicalTodayInTimeZone(settings.timezone || "Asia/Yerevan", settings.day_cutoff_hour || 0);
+  const actualToday =
+    today ||
+    logicalTodayInTimeZone(
+      settings.timezone || "Asia/Yerevan",
+      settings.day_cutoff_hour || 0,
+      new Date(),
+      settings.day_cutoff_min || 0,
+    );
   const kcalTarget = activeKcalTarget(settings);
   const days = eachDate(from, to);
 
@@ -756,7 +769,14 @@ export async function getWorkoutPlan(
     .all<Record<string, unknown>>();
   const checks = await listWorkoutChecks(db, userId, weekStart);
   const settings = await getSettings(db, userId);
-  const actualToday = today || logicalTodayInTimeZone(settings.timezone || "Asia/Yerevan", settings.day_cutoff_hour || 0);
+  const actualToday =
+    today ||
+    logicalTodayInTimeZone(
+      settings.timezone || "Asia/Yerevan",
+      settings.day_cutoff_hour || 0,
+      new Date(),
+      settings.day_cutoff_min || 0,
+    );
   const todayCheckin = await getCheckin(db, userId, actualToday);
   const today_adaptation = buildTodayAdaptation(todayCheckin, settings.steps_goal_min);
   return {
@@ -873,7 +893,12 @@ export async function refreshHabits(db: D1Database, userId: number, today: strin
 
 export async function userToday(db: D1Database, userId: number, fallbackTz: string): Promise<string> {
   const settings = await getSettings(db, userId);
-  return logicalTodayInTimeZone(settings.timezone || fallbackTz, settings.day_cutoff_hour || 0);
+  return logicalTodayInTimeZone(
+    settings.timezone || fallbackTz,
+    settings.day_cutoff_hour || 0,
+    new Date(),
+    settings.day_cutoff_min || 0,
+  );
 }
 
 export async function recentFoodNames(db: D1Database, userId: number): Promise<string[]> {

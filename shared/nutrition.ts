@@ -277,17 +277,42 @@ export function hourInTimeZone(timeZone: string, now = new Date()): number {
   }
 }
 
+export function minutesInTimeZone(timeZone: string, now = new Date()): number {
+  try {
+    const parts = new Intl.DateTimeFormat("en-GB", {
+      timeZone,
+      hour: "2-digit",
+      minute: "2-digit",
+      hour12: false,
+    }).formatToParts(now);
+    const h = Number(parts.find((p) => p.type === "hour")?.value ?? NaN);
+    const m = Number(parts.find((p) => p.type === "minute")?.value ?? NaN);
+    if (Number.isFinite(h) && Number.isFinite(m)) {
+      return (h % 24) * 60 + m;
+    }
+  } catch {
+    // fall through
+  }
+  return now.getHours() * 60 + now.getMinutes();
+}
+
 /**
  * Logical waking day ("sleep-to-sleep") in user's timezone.
- * When dayCutoffHour > 0 (e.g. 6 = 06:00), post-midnight times before that hour
+ * When cutoff > 00:00 (e.g. 04:30), post-midnight times before that cutoff
  * belong to the previous calendar day.
  */
-export function logicalTodayInTimeZone(timeZone: string, dayCutoffHour = 0, now = new Date()): string {
+export function logicalTodayInTimeZone(
+  timeZone: string,
+  dayCutoffHour = 0,
+  now = new Date(),
+  dayCutoffMin = 0,
+): string {
   const cal = todayInTimeZone(timeZone, now);
-  const cutoff = Math.min(8, Math.max(0, Math.round(Number(dayCutoffHour) || 0)));
-  if (cutoff <= 0) return cal;
-  const h = hourInTimeZone(timeZone, now);
-  return h < cutoff ? addDaysIso(cal, -1) : cal;
+  const cutoffH = Math.min(8, Math.max(0, Math.round(Number(dayCutoffHour) || 0)));
+  const cutoffM = Math.min(59, Math.max(0, Math.round(Number(dayCutoffMin) || 0)));
+  const totalCutoff = cutoffH * 60 + cutoffM;
+  if (totalCutoff <= 0) return cal;
+  return minutesInTimeZone(timeZone, now) < totalCutoff ? addDaysIso(cal, -1) : cal;
 }
 
 /** Smart meal type detection based on local time and existing meals logged today. */

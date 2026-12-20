@@ -1173,8 +1173,10 @@ function bindShell() {
       const dateVal = input.dataset.mealDate || state.selectedDate;
       if (!/^\d{2}:\d{2}$/.test(timeVal)) return;
       const [hh, mm] = timeVal.split(":").map(Number);
-      const cutoff = Number(state.me?.settings?.day_cutoff_hour || 0);
-      const effectiveDate = cutoff > 0 && hh < cutoff ? addDaysIso(dateVal, 1) : dateVal;
+      const cutoffH = Number(state.me?.settings?.day_cutoff_hour || 0);
+      const cutoffM = Number(state.me?.settings?.day_cutoff_min || 0);
+      const cutoffTotal = cutoffH * 60 + cutoffM;
+      const effectiveDate = cutoffTotal > 0 && hh * 60 + mm < cutoffTotal ? addDaysIso(dateVal, 1) : dateVal;
       const [y, m, d] = effectiveDate.split("-").map(Number);
       const dt = new Date(y, m - 1, d, hh, mm, 0);
       try {
@@ -1724,7 +1726,10 @@ function bindShell() {
         steps_goal_max: Number(fd.get("steps_goal_max")),
         water_goal_ml: Number(fd.get("water_goal_ml")),
         theme: fd.get("theme"),
-        day_cutoff_hour: Number(fd.get("day_cutoff_hour") || 0),
+        ...(() => {
+          const [ch, cm] = String(fd.get("day_cutoff") || "0:0").split(":").map(Number);
+          return { day_cutoff_hour: ch || 0, day_cutoff_min: cm || 0 };
+        })(),
         holiday_mode: form.querySelector<HTMLInputElement>("[name=holiday_mode]")?.checked,
       });
       state.me = await client.me();
