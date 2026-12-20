@@ -1,12 +1,14 @@
-import type { ActivityLevel, GoalMode, ThemeMode } from "../../shared/types";
+import type { ActivityLevel, GoalMode, HealthState, ThemeMode, TrainingVenue } from "../../shared/types";
 import { json, withUser } from "../lib/handler";
 import { HttpError, readJson } from "../lib/http";
 import { getSettings } from "../lib/store";
 import { sanitizeText } from "../lib/validate";
 
 const ACTIVITIES: ActivityLevel[] = ["sedentary", "light", "moderate", "active"];
-const GOALS: GoalMode[] = ["lose", "maintain", "gain"];
+const GOALS: GoalMode[] = ["lose", "maintain", "gain", "health"];
 const THEMES: ThemeMode[] = ["light", "dark", "auto"];
+const HEALTH_STATES: HealthState[] = ["calm", "flare"];
+const VENUES: TrainingVenue[] = ["outdoor", "home", "gym", "mixed"];
 
 export const onRequestGet = withUser(async ({ env, user }) => {
   return json({ settings: await getSettings(env.DB, user.id) });
@@ -39,6 +41,24 @@ export const onRequestPut = withUser(async ({ request, env, user }) => {
       : current.activity_level,
     goal_mode: GOALS.includes(body.goal_mode as GoalMode) ? (body.goal_mode as GoalMode) : current.goal_mode,
     theme: THEMES.includes(body.theme as ThemeMode) ? (body.theme as ThemeMode) : current.theme,
+    health_state: HEALTH_STATES.includes(body.health_state as HealthState)
+      ? (body.health_state as HealthState)
+      : current.health_state,
+    health_state_since:
+      body.health_state != null && HEALTH_STATES.includes(body.health_state as HealthState) && body.health_state !== current.health_state
+        ? new Date().toISOString()
+        : current.health_state_since,
+    training_venue: VENUES.includes(body.training_venue as TrainingVenue)
+      ? (body.training_venue as TrainingVenue)
+      : current.training_venue,
+    wake_time:
+      body.wake_time === null || body.wake_time === ""
+        ? null
+        : typeof body.wake_time === "string" && /^\d{2}:\d{2}$/.test(body.wake_time.trim())
+          ? body.wake_time.trim()
+          : current.wake_time,
+    week_rules_seen: body.week_rules_seen == null ? current.week_rules_seen : Boolean(body.week_rules_seen),
+    cycle_hide_tips: body.cycle_hide_tips == null ? current.cycle_hide_tips : Boolean(body.cycle_hide_tips),
   };
   if (next.steps_goal_max < next.steps_goal_min) {
     throw new HttpError("Верхняя цель шагов меньше нижней", 400);
@@ -50,7 +70,9 @@ export const onRequestPut = withUser(async ({ request, env, user }) => {
       holiday_mode=?, advice_voice=?, timezone=?,
       module_workouts=?, module_coach=?, coach_manual_only=?,
       module_missions=?, module_medical=?, module_water=?, module_cycle=?,
-      water_goal_ml=?, activity_level=?, goal_mode=?, theme=?
+      water_goal_ml=?, activity_level=?, goal_mode=?, theme=?,
+      health_state=?, health_state_since=?, training_venue=?, wake_time=?,
+      week_rules_seen=?, cycle_hide_tips=?
      WHERE user_id=?`,
   )
     .bind(
@@ -75,9 +97,18 @@ export const onRequestPut = withUser(async ({ request, env, user }) => {
       next.activity_level,
       next.goal_mode,
       next.theme,
+      next.health_state,
+      next.health_state_since,
+      next.training_venue,
+      next.wake_time,
+      next.week_rules_seen ? 1 : 0,
+      next.cycle_hide_tips ? 1 : 0,
       user.id,
     )
     .run();
+  if (next.health_state !== current.health_state) {
+    await env.DB.prepare("DELETE FROM coach_cache WHERE user_id = ?").bind(user.id).run().catch(() => {});
+  }
   return json({ settings: await getSettings(env.DB, user.id) });
 });
 

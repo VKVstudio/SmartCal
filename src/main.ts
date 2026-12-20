@@ -1268,12 +1268,44 @@ function bindShell() {
       render();
     }
   });
-  app.querySelectorAll<HTMLButtonElement>("[data-workout]").forEach((btn) => {
+  app.querySelectorAll<HTMLButtonElement>("[data-workout-check]").forEach((btn) => {
     btn.onclick = async () => {
-      await client.completeWorkout(Number(btn.dataset.workout), btn.dataset.done === "1");
-      state.plan = (await client.planGet()).plan;
-      if (state.me?.settings?.module_missions !== false) state.habits = await client.habits(state.selectedDate);
-      render();
+      const itemId = btn.dataset.workoutCheck || "";
+      const weekStart = btn.dataset.weekStart || state.plan?.week_start || "";
+      const dayIndex = Number(btn.dataset.dayIndex ?? 0);
+      const dayDate = btn.dataset.dayDate || state.selectedDate;
+      const workoutId = Number(btn.dataset.workoutId || 0);
+      const nextDone = btn.dataset.done === "1";
+
+      const prevChecks = state.plan?.checks ? [...state.plan.checks] : [];
+      const prevLogs = state.plan?.logs ? state.plan.logs.map((l: any) => ({ ...l })) : [];
+
+      if (state.plan) {
+        const nextChecks = prevChecks.filter((c: any) => !(c.day_index === dayIndex && c.item_id === itemId));
+        nextChecks.push({ week_start: weekStart, day_index: dayIndex, item_id: itemId, done: nextDone, updated_at: new Date().toISOString() });
+        state.plan.checks = nextChecks;
+        if (workoutId) {
+          state.plan.logs = prevLogs.map((l: any) => (l.id === workoutId ? { ...l, completed: nextDone } : l));
+        }
+        render();
+      }
+
+      try {
+        const res = await client.checkWorkout({ week_start: weekStart, day_index: dayIndex, item_id: itemId, done: nextDone, date: dayDate });
+        if (state.plan) state.plan.checks = res.checks;
+        if (workoutId) {
+          await client.completeWorkout(workoutId, nextDone);
+        }
+        if (state.me?.settings?.module_missions !== false) state.habits = await client.habits(state.selectedDate);
+        render();
+      } catch (err) {
+        if (state.plan) {
+          state.plan.checks = prevChecks;
+          state.plan.logs = prevLogs;
+        }
+        toast(err instanceof Error ? err.message : ru.errorGeneric);
+        render();
+      }
     };
   });
 

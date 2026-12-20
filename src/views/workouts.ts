@@ -46,9 +46,18 @@ export function workoutsView(state: { plan: any; me: any; summary: any }) {
       ${
         plan
           ? plan.days
-              .map((day: any) => {
+              .map((day: any, dayIndex: number) => {
                 const isToday = day.date === today;
                 const logs = (plan.logs || []).filter((l: any) => l.date === day.date);
+                const logByKey = new Map<string, any>(logs.map((l: any) => [l.session_key, l]));
+                const checks = (plan.checks || []).filter((c: any) => c.day_index === dayIndex && c.done);
+                const checkSet = new Set<string>(checks.map((c: any) => c.item_id));
+                const sessions = (day.sessions || []).map((session: any, sIdx: number) => {
+                  const itemId = session.id || `d${dayIndex}-${session.key || `s${sIdx}`}`;
+                  const log = logByKey.get(session.key);
+                  const done = checkSet.has(itemId) || Boolean(log?.completed);
+                  return { session, itemId, log, done };
+                });
                 return `
                   <section class="card span-6 day-plan-card ${isToday ? "is-today" : ""}" ${isToday ? `id="today-workout-card"` : ""}>
                     <div class="spread">
@@ -59,18 +68,18 @@ export function workoutsView(state: { plan: any; me: any; summary: any }) {
                       <span class="muted">${isToday ? "Сегодня · " : ""}${ruDate(day.date)}</span>
                     </div>
                     <div class="session-list">
-                      ${logs
+                      ${sessions
                         .map(
-                          (log: any) => `
-                          <div class="session ${log.completed ? "done" : ""}">
+                          ({ session, itemId, log, done }: any) => `
+                          <div class="session ${done ? "done" : ""}">
                             <div class="session-body">
                               <div class="row wrap-gap">
-                                <strong>${log.completed ? "✓ " : ""}${escapeHtml(log.title)}</strong>
-                                <span class="kind-chip">${escapeHtml(KIND_LABELS[log.kind] || "Движение")}</span>
+                                <strong>${done ? "✓ " : ""}${escapeHtml(log?.title || session.title)}</strong>
+                                <span class="kind-chip">${escapeHtml(KIND_LABELS[session.kind] || "Движение")}</span>
                               </div>
-                              <div class="muted">${log.duration_min || 25} мин · ${escapeHtml(log.notes || "")}</div>
+                              <div class="muted">${session.duration_min || log?.duration_min || 25} мин · ${escapeHtml(session.notes || log?.notes || "")}</div>
                             </div>
-                            <button class="btn sm ${log.completed ? "secondary" : ""}" data-workout="${log.id}" data-done="${log.completed ? "0" : "1"}">${log.completed ? "Вернуть" : "Сделано"}</button>
+                            <button class="btn sm ${done ? "secondary" : ""}" data-workout-check="${escapeHtml(itemId)}" data-week-start="${escapeHtml(plan.week_start)}" data-day-index="${dayIndex}" data-day-date="${escapeHtml(day.date)}" data-workout-id="${log?.id ?? ""}" data-done="${done ? "0" : "1"}">${done ? "✓ Сделано" : "Отметить"}</button>
                           </div>`,
                         )
                         .join("")}

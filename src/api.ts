@@ -81,6 +81,8 @@ export const client = {
   planMake: () => api<any>("/api/coach/plan", { method: "POST" }),
   completeWorkout: (id: number, completed: boolean) =>
     api("/api/workouts/complete", { method: "POST", body: JSON.stringify({ id, completed }) }),
+  checkWorkout: (payload: { week_start: string; day_index: number; item_id: string; done: boolean; date?: string }) =>
+    api<{ ok: boolean; checks: any[] }>("/api/workouts/check", { method: "POST", body: JSON.stringify(payload) }),
   medicalMarkers: () => api<{ markers: any[] }>("/api/medical/markers"),
   saveMedicalMarkers: (markers: unknown[]) =>
     api<{ markers: any[] }>("/api/medical/markers", { method: "POST", body: JSON.stringify({ markers, confirmed: true }) }),

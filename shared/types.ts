@@ -1,6 +1,10 @@
-export type MealType = "breakfast" | "lunch" | "dinner" | "snack";
+export type MealType = "breakfast" | "second_breakfast" | "lunch" | "dinner" | "snack";
 export type MealSource = "photo" | "text" | "voice" | "repeat" | "manual";
 export type NutritionSource = "label" | "estimated" | "catalog";
+export type SatietyProfile = "balanced" | "fast_carbs_solo" | "high_energy_density" | "protein_rich" | "gentle_gi";
+export type HealthState = "calm" | "flare";
+export type TrainingVenue = "outdoor" | "home" | "gym" | "mixed";
+export type DevicePreset = "ticwatch_mobvoi";
 export type ImageType =
   | "plate"
   | "nutrition_label"
@@ -11,7 +15,7 @@ export type ImageType =
 export type PhotoModeHint = "auto" | "plate" | "label";
 export type Sex = "male" | "female" | "other";
 export type ActivityLevel = "sedentary" | "light" | "moderate" | "active";
-export type GoalMode = "lose" | "maintain" | "gain";
+export type GoalMode = "lose" | "maintain" | "gain" | "health";
 export type ThemeMode = "light" | "dark" | "auto";
 export type FitnessLevel = "beginner" | "intermediate" | "advanced";
 export type Equipment = "walking_only" | "home_bodyweight" | "home_gear" | "gym" | "home";
@@ -107,6 +111,13 @@ export interface UserSettings {
   activity_level: ActivityLevel;
   goal_mode: GoalMode;
   theme: ThemeMode;
+  health_state: HealthState;
+  health_state_since: string | null;
+  training_venue: TrainingVenue;
+  wake_time: string | null;
+  device_preset: DevicePreset | null;
+  week_rules_seen: boolean;
+  cycle_hide_tips: boolean;
 }
 
 export interface MealItemRecord {
@@ -248,11 +259,30 @@ export interface CycleLogRecord {
 }
 
 export interface WorkoutSession {
+  id?: string;
   key: string;
   title: string;
   kind: WorkoutKind;
   duration_min: number;
   notes: string;
+  exercise_id?: string | null;
+  steps_hint?: string | null;
+  venue?: TrainingVenue | null;
+  breathing_plan?: {
+    inhale_sec: number;
+    hold_sec: number;
+    exhale_sec: number;
+    cycles: number;
+    total_sec: number;
+  } | null;
+}
+
+export interface WorkoutCheckRecord {
+  week_start: string;
+  day_index: number;
+  item_id: string;
+  done: boolean;
+  updated_at: string;
 }
 
 export interface WorkoutDayPlan {
@@ -287,6 +317,7 @@ export interface WorkoutPlanRecord extends WorkoutPlanPayload {
   model: string | null;
   created_at: string;
   logs: WorkoutLogRecord[];
+  checks?: WorkoutCheckRecord[];
   today_adaptation?: string | null;
 }
 
@@ -332,7 +363,7 @@ export interface CoachAdviceResponse {
   updated_at?: string;
 }
 
-export const MEAL_TYPES: MealType[] = ["breakfast", "lunch", "dinner", "snack"];
+export const MEAL_TYPES: MealType[] = ["breakfast", "second_breakfast", "lunch", "dinner", "snack"];
 
 export const IMAGE_TYPES: ImageType[] = [
   "plate",

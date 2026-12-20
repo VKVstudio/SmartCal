@@ -1,7 +1,7 @@
 import { applyPortionMath } from "../../../shared/nutrition";
 import { json, withUser } from "../../lib/handler";
 import { HttpError, readJson } from "../../lib/http";
-import { deleteMealItem, updateMealItem } from "../../lib/store";
+import { deleteMealItem, refreshHabits, updateMealItem } from "../../lib/store";
 import { asPositiveId, sanitizeText } from "../../lib/validate";
 import type { NutritionSource, Per100g } from "../../../shared/types";
 
@@ -65,6 +65,17 @@ export const onRequestPatch = withUser(async ({ request, env, user, params }) =>
 });
 
 export const onRequestDelete = withUser(async ({ env, user, params }) => {
-  await deleteMealItem(env.DB, user.id, asPositiveId(params.id));
+  const id = asPositiveId(params.id);
+  const row = await env.DB.prepare(
+    `SELECT meals.date as date FROM meal_items
+     JOIN meals ON meals.id = meal_items.meal_id
+     WHERE meal_items.id = ? AND meal_items.user_id = ?`,
+  )
+    .bind(id, user.id)
+    .first<{ date: string }>();
+  await deleteMealItem(env.DB, user.id, id);
+  if (row?.date) {
+    await refreshHabits(env.DB, user.id, row.date);
+  }
   return json({ ok: true });
 });

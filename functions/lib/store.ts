@@ -15,6 +15,7 @@ import type {
   ActivityLevel,
   CycleLogRecord,
   CyclePhase,
+  DevicePreset,
   FavoriteMeal,
   GoalMode,
   HealthCheckin,
@@ -31,7 +32,9 @@ import type {
   RecognitionItem,
   SummaryResponse,
   ThemeMode,
+  TrainingVenue,
   UserSettings,
+  WorkoutCheckRecord,
   WorkoutLogRecord,
   WorkoutPlanPayload,
   WorkoutPlanRecord,
@@ -68,6 +71,15 @@ export async function getSettings(db: D1Database, userId: number): Promise<UserS
     activity_level: (row.activity_level as ActivityLevel) || "sedentary",
     goal_mode: (row.goal_mode as GoalMode) || "lose",
     theme: (row.theme as ThemeMode) || "light",
+    health_state: row.health_state === "flare" ? "flare" : "calm",
+    health_state_since: (row.health_state_since as string) ?? null,
+    training_venue: (["outdoor", "home", "gym", "mixed"].includes(String(row.training_venue))
+      ? String(row.training_venue)
+      : "mixed") as TrainingVenue,
+    wake_time: (row.wake_time as string) ?? null,
+    device_preset: row.device_preset === "ticwatch_mobvoi" ? ("ticwatch_mobvoi" as DevicePreset) : null,
+    week_rules_seen: asBool(row.week_rules_seen, false),
+    cycle_hide_tips: asBool(row.cycle_hide_tips, false),
   };
 }
 
@@ -626,6 +638,14 @@ export async function saveWorkoutPlan(
   model: string | null,
 ): Promise<WorkoutPlanRecord> {
   const now = new Date().toISOString();
+  const normalizedDays = plan.days.map((day, dayIndex) => ({
+    ...day,
+    sessions: day.sessions.map((session, sIndex) => ({
+      ...session,
+      id: session.id || `d${dayIndex}-${session.key || `s${sIndex}`}`,
+    })),
+  }));
+  const normalizedPlan: WorkoutPlanPayload = { ...plan, days: normalizedDays };
   await db
     .prepare(
       `INSERT INTO workout_plans (user_id, week_start, title, summary, plan_json, model, created_at)
@@ -637,15 +657,15 @@ export async function saveWorkoutPlan(
          model = excluded.model,
          created_at = excluded.created_at`,
     )
-    .bind(userId, plan.week_start, plan.title, plan.summary, JSON.stringify(plan), model, now)
+    .bind(userId, normalizedPlan.week_start, normalizedPlan.title, normalizedPlan.summary, JSON.stringify(normalizedPlan), model, now)
     .run();
   const saved = await db
     .prepare("SELECT * FROM workout_plans WHERE user_id = ? AND week_start = ?")
-    .bind(userId, plan.week_start)
+    .bind(userId, normalizedPlan.week_start)
     .first<Record<string, unknown>>();
   const planId = Number(saved!.id);
   await db.prepare("DELETE FROM workout_logs WHERE user_id = ? AND plan_id = ? AND completed = 0").bind(userId, planId).run();
-  for (const day of plan.days) {
+  for (const day of normalizedPlan.days) {
     for (const session of day.sessions) {
       await db
         .prepare(
@@ -656,13 +676,57 @@ export async function saveWorkoutPlan(
              title = excluded.title,
              kind = excluded.kind,
              duration_min = excluded.duration_min,
-             notes = excluded.notes`,
+             notes = excluded.notes
+           WHERE workout_logs.completed = 0`,
         )
         .bind(userId, planId, day.date, session.key, session.title, session.kind, session.duration_min, session.notes)
         .run();
     }
   }
-  return (await getWorkoutPlan(db, userId, plan.week_start))!;
+  return (await getWorkoutPlan(db, userId, normalizedPlan.week_start))!;
+}
+
+export async function listWorkoutChecks(
+  db: D1Database,
+  userId: number,
+  weekStart: string,
+): Promise<WorkoutCheckRecord[]> {
+  const rows = await db
+    .prepare(
+      "SELECT week_start, day_index, item_id, done, updated_at FROM workout_checks WHERE user_id = ? AND week_start = ? ORDER BY day_index ASC, item_id ASC",
+    )
+    .bind(userId, weekStart)
+    .all<Record<string, unknown>>()
+    .catch(() => ({ results: [] as Record<string, unknown>[] }));
+  return (rows.results ?? []).map((r) => ({
+    week_start: String(r.week_start),
+    day_index: Number(r.day_index),
+    item_id: String(r.item_id),
+    done: Boolean(r.done),
+    updated_at: String(r.updated_at),
+  }));
+}
+
+export async function setWorkoutCheck(
+  db: D1Database,
+  userId: number,
+  weekStart: string,
+  dayIndex: number,
+  itemId: string,
+  done: boolean,
+): Promise<WorkoutCheckRecord[]> {
+  const now = new Date().toISOString();
+  await db
+    .prepare(
+      `INSERT INTO workout_checks (user_id, week_start, day_index, item_id, done, updated_at)
+       VALUES (?, ?, ?, ?, ?, ?)
+       ON CONFLICT(user_id, week_start, day_index, item_id) DO UPDATE SET
+         done = excluded.done,
+         updated_at = excluded.updated_at`,
+    )
+    .bind(userId, weekStart, dayIndex, itemId, done ? 1 : 0, now)
+    .run();
+  return listWorkoutChecks(db, userId, weekStart);
 }
 
 export async function getWorkoutPlan(
@@ -681,6 +745,7 @@ export async function getWorkoutPlan(
     .prepare("SELECT * FROM workout_logs WHERE user_id = ? AND plan_id = ? ORDER BY date ASC, id ASC")
     .bind(userId, Number(row.id))
     .all<Record<string, unknown>>();
+  const checks = await listWorkoutChecks(db, userId, weekStart);
   const settings = await getSettings(db, userId);
   const actualToday = today || todayInTimeZone(settings.timezone || "Asia/Yerevan");
   const todayCheckin = await getCheckin(db, userId, actualToday);
@@ -691,6 +756,7 @@ export async function getWorkoutPlan(
     created_at: String(row.created_at),
     ...payload,
     logs: (logs.results ?? []).map(mapLog),
+    checks,
     today_adaptation,
   };
 }
@@ -973,13 +1039,26 @@ export async function saveFavorite(
 ): Promise<FavoriteMeal[]> {
   const now = new Date().toISOString();
   const cleanTitle = sanitizeDishName(title).slice(0, 80) || "Любимое блюдо";
-  await db
-    .prepare(
-      `INSERT INTO favorite_meals (user_id, title, meal_type, items_json, uses_count, updated_at)
-       VALUES (?, ?, ?, ?, 1, ?)`,
-    )
-    .bind(userId, cleanTitle, mealType, JSON.stringify(items), now)
-    .run();
+  const existing = await db
+    .prepare("SELECT id, uses_count FROM favorite_meals WHERE user_id = ? AND LOWER(title) = LOWER(?) LIMIT 1")
+    .bind(userId, cleanTitle)
+    .first<{ id: number; uses_count: number }>();
+  if (existing) {
+    await db
+      .prepare(
+        "UPDATE favorite_meals SET title = ?, meal_type = ?, items_json = ?, uses_count = ?, updated_at = ? WHERE id = ? AND user_id = ?",
+      )
+      .bind(cleanTitle, mealType, JSON.stringify(items), Number(existing.uses_count || 1) + 1, now, existing.id, userId)
+      .run();
+  } else {
+    await db
+      .prepare(
+        `INSERT INTO favorite_meals (user_id, title, meal_type, items_json, uses_count, updated_at)
+         VALUES (?, ?, ?, ?, 1, ?)`,
+      )
+      .bind(userId, cleanTitle, mealType, JSON.stringify(items), now)
+      .run();
+  }
   return listFavorites(db, userId);
 }
 

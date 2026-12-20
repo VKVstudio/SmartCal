@@ -58,11 +58,23 @@ export const onRequestPost = withUser(async ({ request, env, user }) => {
   const checkin = await getCheckin(env.DB, user.id, date);
   const profile = await getHealthProfile(env.DB, user.id);
   const plan = settings.module_workouts ? await getWorkoutPlan(env.DB, user.id, mondayOf(date), today) : null;
-  const todayPlan = plan?.days.find((d) => d.date === date);
+  const todayDayIndex = plan?.days.findIndex((d) => d.date === date) ?? -1;
+  const todayPlan = todayDayIndex >= 0 && plan ? plan.days[todayDayIndex] : undefined;
+  const todayLogs = (plan?.logs || []).filter((l) => l.date === date);
+  const doneKeys = new Set(todayLogs.filter((l) => l.completed).map((l) => l.session_key));
+  const doneItemIds = new Set(
+    (plan?.checks || []).filter((c) => c.day_index === todayDayIndex && c.done).map((c) => c.item_id),
+  );
   const workoutToday = !settings.module_workouts
     ? "модуль тренировок выключен"
     : todayPlan
-      ? `${todayPlan.focus}: ${todayPlan.sessions.map((s) => s.title).join(", ")}`
+      ? `${todayPlan.focus}: ${todayPlan.sessions
+          .map((s) => {
+            const itemId = s.id || `d${todayDayIndex}-${s.key}`;
+            const isDone = doneKeys.has(s.key) || doneItemIds.has(itemId);
+            return `${s.title} (${isDone ? "сделано" : "в плане"})`;
+          })
+          .join(", ")}`
       : "план ещё не собран";
   const medicalFlagsRaw = settings.module_medical ? await medicalFlagsSummary(env.DB, user.id) : "";
   const medicalGuidance = settings.module_medical
@@ -100,6 +112,9 @@ export const onRequestPost = withUser(async ({ request, env, user }) => {
       profile.disliked_foods,
       profile.favorite_foods,
       profile.preferred_cuisines,
+      profile.dietary_notes,
+      settings.health_state,
+      settings.goal_mode,
       workoutToday,
       medicalFlags,
       medicalGuidance?.profiles.map((p) => `${p.id}:${p.flare ? 1 : 0}`).join(",") || "",
