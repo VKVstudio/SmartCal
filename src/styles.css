@@ -723,9 +723,11 @@ textarea.auto-resize {
   padding: 16px 8px;
 }
 .empty-visual {
-  width: min(220px, 60vw);
+  width: min(240px, 68vw);
+  aspect-ratio: 4 / 3;
   height: auto;
-  border-radius: 18px;
+  object-fit: cover;
+  border-radius: 16px;
   border: 1px solid var(--line);
 }
 
@@ -1324,6 +1326,10 @@ textarea.auto-resize {
   .sheet { align-items: center; padding: 24px; }
   .sheet-card { border-radius: 26px; max-height: 88dvh; }
   .toast { bottom: 24px; }
+
+  .workouts-hero-top { grid-template-columns: minmax(0, 1fr) 256px; align-items: center; gap: 18px; }
+  .workouts-hero-top .bento-media-banner { order: 2; margin: 0; width: 100%; max-height: none; aspect-ratio: 4 / 3; border-radius: 16px; border: 1px solid var(--line); }
+  .workouts-hero-top .workouts-hero-body { order: 1; }
 }
 
 /* Phase 3: workouts weather, rules accordion, exercise cards */
@@ -1365,12 +1371,52 @@ textarea.auto-resize {
   font-size: 0.85rem;
   color: var(--ink);
 }
+.hero-media-card { overflow: hidden; }
+.workouts-hero-top {
+  display: grid;
+  gap: 14px;
+}
+.bento-media-banner {
+  margin: -16px -16px 0;
+  width: calc(100% + 32px);
+  aspect-ratio: 16 / 9;
+  max-height: 196px;
+  overflow: hidden;
+  border-bottom: 1px solid var(--line);
+  background: #dce6ee;
+}
+.bento-media-banner img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  object-position: center 58%;
+  display: block;
+}
+.workouts-hero-body { gap: 10px; }
+.workouts-hero-body .btn { align-self: flex-start; }
+.day-totals {
+  padding: 6px 10px;
+  border-radius: 10px;
+  background: var(--card-tint);
+  border: 1px solid var(--line);
+}
+.exercise-media {
+  width: 100%;
+  aspect-ratio: 4 / 3;
+  max-height: 230px;
+  border-radius: 16px;
+  overflow: hidden;
+  border: 1px solid var(--line);
+  background: #eaf0f5;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
 .exercise-img {
   width: 100%;
-  height: auto;
-  border-radius: 16px;
-  border: 1px solid var(--line);
-  object-fit: cover;
+  height: 100%;
+  object-fit: contain;
+  display: block;
 }
 .exercise-params {
   display: grid;
@@ -1394,27 +1440,47 @@ textarea.auto-resize {
   font-size: 0.84rem;
   color: var(--muted);
 }
-.venue-thumb {
-  width: 88px;
-  height: 66px;
-  border-radius: 14px;
-  object-fit: cover;
+.goal-cover-card {
+  border-radius: 16px;
+  overflow: hidden;
   border: 1px solid var(--line);
-  flex: 0 0 auto;
-}
-.goal-cover-strip {
-  display: flex;
-  align-items: center;
-  gap: 12px;
-  padding: 8px 10px;
-  border-radius: 14px;
   background: var(--card-tint);
-  border: 1px solid var(--line);
+  display: grid;
 }
-.goal-cover-thumb {
-  width: 84px;
-  height: 63px;
-  border-radius: 10px;
+.goal-cover-media {
+  width: 100%;
+  aspect-ratio: 16 / 9;
+  max-height: 176px;
+  overflow: hidden;
+  background: #dce6ee;
+  border-bottom: 1px solid var(--line);
+}
+.goal-cover-media img {
+  width: 100%;
+  height: 100%;
   object-fit: cover;
-  flex: 0 0 auto;
+  object-position: center 60%;
+  display: block;
+}
+.goal-cover-caption {
+  padding: 10px 12px;
+  line-height: 1.45;
+  display: grid;
+  gap: 6px;
+}
+.goal-pace-warn {
+  color: var(--warn);
+  font-weight: 600;
+}
+:root[data-theme="dark"] .bento-media-banner,
+:root[data-theme="dark"] .goal-cover-media,
+:root[data-theme="dark"] .exercise-media {
+  background: #17243d;
+}
+:root[data-theme="dark"] .bento-media-banner img,
+:root[data-theme="dark"] .goal-cover-media img,
+:root[data-theme="dark"] .exercise-img,
+:root[data-theme="dark"] .empty-visual,
+:root[data-theme="dark"] .login-hero-img {
+  filter: brightness(0.84) contrast(1.06) saturate(0.95);
 }

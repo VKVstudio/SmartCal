@@ -52,7 +52,7 @@ export function computeHabits(
     protein_g: 0,
     protein_target: 0,
     steps: null,
-    steps_goal_min: 10000,
+    steps_goal_min: 7000,
     workout_done: false,
     checkin_done: false,
   };

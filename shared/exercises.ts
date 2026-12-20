@@ -72,6 +72,36 @@ export function walkStepsRange(minutes: number, pace: "calm" | "steady" = "calm"
   return { min, max, label: `${formatRuRange(min, max)} шагов` };
 }
 
+/**
+ * Splits daily targeted walk duration into comfortable blocks (15–35 min),
+ * separating everyday baseline steps (~2 200) from intentional walks.
+ */
+export function splitWalkBlocks(
+  dailyStepsMin: number,
+  opts: { gentle?: boolean; flare?: boolean; hasOtherWorkout?: boolean } = {},
+): number[] {
+  const gentle = Boolean(opts.gentle);
+  const flare = Boolean(opts.flare);
+  const hasOther = Boolean(opts.hasOtherWorkout);
+  if (flare) {
+    return dailyStepsMin >= 6000 ? [15, 15] : [15];
+  }
+  const everydayBaseline = 2200;
+  const neededWalkSteps = Math.max(1500, Math.min(7500, Math.max(0, dailyStepsMin - everydayBaseline)));
+  const rawMin = Math.round(neededWalkSteps / 82.5 / 5) * 5;
+  const totalMin = Math.max(15, Math.min(hasOther ? 55 : 85, rawMin));
+  const maxSingle = gentle ? 25 : 35;
+  if (totalMin <= maxSingle) return [totalMin];
+  if (totalMin <= maxSingle * 2) {
+    const first = Math.ceil(totalMin / 2 / 5) * 5;
+    const second = Math.max(15, totalMin - first);
+    return [first, second];
+  }
+  const base = Math.floor(totalMin / 3 / 5) * 5;
+  const rem = totalMin - base * 3;
+  return [base + (rem >= 5 ? 5 : 0), base + (rem >= 10 ? 5 : 0), base].map((m) => Math.max(15, m));
+}
+
 /** Exact breathing block duration calculated deterministically in code. */
 export function buildBreathingPlan(
   inhale_sec: number,

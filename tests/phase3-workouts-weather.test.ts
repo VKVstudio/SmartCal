@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { demoWorkoutPlan, enforcePlanConstraints, type CoachContext } from "../shared/coach";
-import { buildBreathingPlan, EXERCISES, filterSafeExercises, formatRuRange, walkStepsRange } from "../shared/exercises";
+import { buildBreathingPlan, EXERCISES, filterSafeExercises, formatRuRange, splitWalkBlocks, walkStepsRange } from "../shared/exercises";
 import { analyzeMedicalProfile } from "../shared/medical-rules";
 import { isColdOrIcy, isHeatWarningTemp, summarizeWeather, weatherCacheKey } from "../shared/weather";
 
@@ -120,5 +120,28 @@ describe("phase 3 deterministic safe workouts and weather", () => {
     );
     expect(hot.heatWarning).toBe(true);
     expect(hot.tip).toMatch(/перегрев/i);
+  });
+
+  it("splits daily walking into realistic blocks and keeps steps_hint synced with duration_min", () => {
+    const gentle6000 = splitWalkBlocks(6000, { gentle: true });
+    expect(gentle6000).toEqual([25, 20]);
+
+    const gentle7000 = splitWalkBlocks(7000, { gentle: true });
+    expect(gentle7000).toEqual([20, 20, 20]);
+    expect(gentle7000.every((m) => m <= 25 && m >= 15)).toBe(true);
+
+    const flareBlocks = splitWalkBlocks(7000, { flare: true });
+    expect(flareBlocks).toEqual([15, 15]);
+
+    const ctx = { ...makeCtx("рассеянный склероз", "calm"), stepsGoalMin: 6000, stepsGoalMax: 9000 };
+    const plan = demoWorkoutPlan(ctx);
+    const walkSessions = plan.days.flatMap((d) => d.sessions).filter((s) => s.kind === "walk");
+    expect(walkSessions.length).toBeGreaterThanOrEqual(7);
+    for (const s of walkSessions) {
+      expect(s.steps_hint).toBe(walkStepsRange(s.duration_min).label);
+    }
+    const splitWalkDay = plan.days[2].sessions.filter((s) => s.kind === "walk");
+    expect(splitWalkDay.length).toBe(2);
+    expect(new Set(splitWalkDay.map((s) => s.id)).size).toBe(2);
   });
 });

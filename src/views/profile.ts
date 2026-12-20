@@ -3,6 +3,7 @@ import { icons } from "../icons";
 import { markerStatusLabel, ru } from "../i18n/ru";
 import { PASSWORD_MAX_LENGTH } from "../../shared/password";
 import { analyzeMedicalProfile } from "../../shared/medical-rules";
+import { calculateMifflinTargets, formatGoalTargetSummary } from "../../shared/nutrition";
 
 function opt(value: string, label: string, current: string) {
   return `<option value="${value}" ${current === value ? "selected" : ""}>${label}</option>`;
@@ -33,7 +34,35 @@ export function profileView(state: {
   const s = state.me.settings;
   const p = state.healthProfile || {};
   const today = state.me.today || new Date().toISOString().slice(0, 10);
-  const medGuidance = s.module_medical ? analyzeMedicalProfile(p.medical_conditions || "", p.medical_notes || "") : null;
+  const markersText = (state.medicalMarkers || [])
+    .map((m) => `${m.name}: ${m.value} ${m.unit || ""} (${m.status || ""})`)
+    .join("\n");
+  const medGuidance = s.module_medical
+    ? analyzeMedicalProfile(p.medical_conditions || "", p.medical_notes || "", markersText, s.health_state || "calm")
+    : null;
+  const ageNow = u.birth_year ? Math.max(16, new Date().getFullYear() - Number(u.birth_year)) : 35;
+  const goalPreview =
+    u.height_cm && u.weight_kg
+      ? calculateMifflinTargets({
+          sex: u.sex || "male",
+          age: ageNow,
+          height_cm: Number(u.height_cm),
+          weight_kg: Number(u.weight_kg),
+          activity_level: s.activity_level || "sedentary",
+          goal_mode: s.goal_mode || "lose",
+          target_weight_kg: s.target_weight_kg ?? null,
+          target_months: s.target_months ?? null,
+          medical_flags: medGuidance?.flags ?? null,
+          health_state: s.health_state || "calm",
+        })
+      : null;
+  const goalSummaryText = formatGoalTargetSummary({
+    goalMode: s.goal_mode || "lose",
+    currentWeightKg: u.weight_kg,
+    targetWeightKg: s.target_weight_kg,
+    targetMonths: s.target_months,
+    goalNote: s.goal_note,
+  });
 
   return `
     <div class="bento anim-in">
@@ -72,17 +101,42 @@ export function profileView(state: {
             </select>
           </label>
         </div>
-        <div class="goal-cover-strip">
-          <img src="/visuals/goal-${["lose", "maintain", "gain", "health"].includes(s.goal_mode) ? s.goal_mode : "lose"}.webp" alt="" width="120" height="90" loading="lazy" class="goal-cover-thumb" />
-          <p class="muted tiny">${
-            s.goal_mode === "gain"
-              ? "Фокус на комфортный профицит и энергоплотность без перегрузки ЖКТ."
-              : s.goal_mode === "maintain"
-                ? "Фокус на 7-дневное среднее и стабильный белок."
-                : s.goal_mode === "health"
-                  ? "Без давления по дефициту: регулярность, мягкость и ровная энергия."
-                  : "Фокус на сытость: белок, умеренная энергоплотность и контроль жиров."
-          }</p>
+        <div class="row-grid-2">
+          <label class="field-label"><span>Желаемый вес, кг</span><input class="field tnum" name="target_weight_kg" inputmode="decimal" placeholder="например, 95" value="${s.target_weight_kg ?? ""}" /></label>
+          <label class="field-label"><span>Срок, мес.</span><input class="field tnum" name="target_months" inputmode="decimal" placeholder="например, 4.5" value="${s.target_months ?? ""}" /></label>
+        </div>
+        <label class="field-label"><span>Желаемый результат (по желанию)</span><input class="field" name="goal_note" placeholder="например: −10 кг за 4–5 мес и больше энергии" value="${escapeHtml(s.goal_note || "")}" /></label>
+        <div class="goal-cover-card">
+          <div class="goal-cover-media">
+            <img src="/visuals/goal-${["lose", "maintain", "gain", "health"].includes(s.goal_mode) ? s.goal_mode : "lose"}.webp" alt="" width="768" height="576" loading="lazy" />
+          </div>
+          <div class="goal-cover-caption">
+            <p class="muted tiny">${
+              s.goal_mode === "gain"
+                ? "Фокус на комфортный профицит и энергоплотность без перегрузки ЖКТ."
+                : s.goal_mode === "maintain"
+                  ? "Фокус на 7-дневное среднее и стабильный белок."
+                  : s.goal_mode === "health"
+                    ? "Без давления по дефициту: регулярность, мягкость и ровная энергия."
+                    : "Фокус на сытость: белок, умеренная энергоплотность и контроль жиров."
+            }</p>
+            ${
+              s.target_weight_kg != null || s.goal_note
+                ? `<p class="tiny"><strong>Цель:</strong> ${escapeHtml(goalSummaryText)}</p>`
+                : ""
+            }
+            ${
+              goalPreview
+                ? `<p class="tiny muted tnum">Расчётный ориентир: <strong>${goalPreview.kcal_target} ккал</strong> · Б ${goalPreview.protein_g} г · Ж ${goalPreview.fat_g} г · вода ${goalPreview.water_goal_ml} мл · шаги ${goalPreview.recommended_steps_min}–${goalPreview.recommended_steps_max}</p>`
+                : ""
+            }
+            ${goalPreview?.pace_warning ? `<p class="tiny goal-pace-warn">${escapeHtml(goalPreview.pace_warning)}</p>` : ""}
+            ${
+              goalPreview?.health_adjustments?.length
+                ? `<ul class="tiny muted" style="margin:0;padding-left:16px;display:grid;gap:2px">${goalPreview.health_adjustments.map((a) => `<li>${escapeHtml(a)}</li>`).join("")}</ul>`
+                : ""
+            }
+          </div>
         </div>
         <div class="row wrap-gap">
           <button class="btn" type="submit">${ru.save}</button>
@@ -312,7 +366,7 @@ export function profileView(state: {
               }
               <p class="medical-disclaimer">${ru.medicalDisclaimer}</p>
             `
-            : `<p class="muted">Включи тумблер «Медпоказатели и анализы» в блоке модулей выше, если хочешь учитывать ферритин, витамин D, глюкозу и другие показатели.</p>`
+            : `<p class="muted">Включи тумблер «Медпоказатели и анализы» в блоке модулей выше, чтобы SmartCal учитывал историю здоровья и анализы (например, низкий ферритин, ЖКТ, суставы, усталость) при расчёте калорий, БЖУ, воды, шагов и тренировок.</p>`
         }
       </section>
 

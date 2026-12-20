@@ -1,4 +1,5 @@
-import type { ActivityLevel, GoalMode, MealType, NutritionSource, Per100g, RecognitionItem, RecognitionTotals, Sex } from "./types";
+import type { ActivityLevel, GoalMode, HealthState, MealType, NutritionSource, Per100g, RecognitionItem, RecognitionTotals, Sex } from "./types";
+import type { MedicalFlags } from "./medical-rules";
 import { sanitizeDishName } from "./sanitize";
 
 export function round1(n: number): number {
@@ -396,8 +397,86 @@ const ACTIVITY_FACTORS: Record<ActivityLevel, number> = {
   active: 1.725,
 };
 
+export interface MifflinTargetsResult {
+  bmr: number;
+  maintenance_kcal: number;
+  kcal_target: number;
+  protein_g: number;
+  fat_g: number;
+  carbs_g: number;
+  water_goal_ml: number;
+  recommended_steps_min: number;
+  recommended_steps_max: number;
+  daily_delta_kcal: number;
+  weekly_rate_kg: number;
+  realistic_months: number | null;
+  pace_warning: string | null;
+  summary_text: string;
+  health_adjustments: string[];
+}
+
+export function recommendStepsRange(
+  activity: ActivityLevel,
+  goalMode: GoalMode,
+  hasGentleMedical = false,
+): { min: number; max: number } {
+  const base: Record<ActivityLevel, [number, number]> = {
+    sedentary: [5500, 8000],
+    light: [6500, 9500],
+    moderate: [7500, 10500],
+    active: [8500, 12000],
+  };
+  let [min, max] = base[activity] ?? base.sedentary;
+  if (goalMode === "lose" && activity === "sedentary") {
+    [min, max] = hasGentleMedical ? [5500, 8000] : [6000, 9000];
+  } else if (goalMode === "gain" || goalMode === "health") {
+    if (activity === "sedentary" || activity === "light") {
+      [min, max] = [5500, 8000];
+    } else {
+      max = Math.min(max, 9000);
+      min = Math.min(min, max - 1500);
+    }
+  }
+  return { min, max };
+}
+
+export function formatGoalTargetSummary(input: {
+  goalMode: GoalMode;
+  currentWeightKg?: number | null;
+  targetWeightKg?: number | null;
+  targetMonths?: number | null;
+  goalNote?: string | null;
+}): string {
+  const parts: string[] = [];
+  const cur = input.currentWeightKg != null && Number.isFinite(Number(input.currentWeightKg)) ? Number(input.currentWeightKg) : null;
+  const target = input.targetWeightKg != null && Number.isFinite(Number(input.targetWeightKg)) ? Number(input.targetWeightKg) : null;
+  const months = input.targetMonths != null && Number.isFinite(Number(input.targetMonths)) && Number(input.targetMonths) > 0 ? Number(input.targetMonths) : null;
+  if (target != null && cur != null) {
+    const diff = round1(target - cur);
+    const diffLabel = Math.abs(diff) < 0.2 ? "удержание веса" : `${diff > 0 ? "+" : "−"}${Math.abs(diff).toFixed(Math.abs(diff) % 1 === 0 ? 0 : 1)} кг`;
+    parts.push(`${cur.toFixed(cur % 1 === 0 ? 0 : 1)} → ${target.toFixed(target % 1 === 0 ? 0 : 1)} кг (${diffLabel}${months ? ` за ${months} мес.` : ""})`);
+  } else if (target != null) {
+    parts.push(`целевой вес ${target.toFixed(target % 1 === 0 ? 0 : 1)} кг${months ? ` за ${months} мес.` : ""}`);
+  } else if (months != null) {
+    parts.push(`срок ${months} мес.`);
+  }
+  if (input.goalNote && input.goalNote.trim()) {
+    parts.push(input.goalNote.trim());
+  }
+  if (!parts.length) {
+    const fallback: Record<GoalMode, string> = {
+      lose: "похудение в комфортном темпе",
+      maintain: "поддержание веса и рекомпозиция",
+      gain: "плавный набор массы",
+      health: "здоровье и ровная энергия",
+    };
+    return fallback[input.goalMode] || fallback.maintain;
+  }
+  return parts.join("; ");
+}
+
 /**
- * Mifflin-St Jeor daily calorie & macro target calculator.
+ * Mifflin-St Jeor daily calorie, macro & realistic step target calculator.
  */
 export function calculateMifflinTargets(input: {
   sex: Sex | null;
@@ -406,15 +485,12 @@ export function calculateMifflinTargets(input: {
   weight_kg: number;
   activity_level: ActivityLevel;
   goal_mode: GoalMode;
-}): {
-  bmr: number;
-  maintenance_kcal: number;
-  kcal_target: number;
-  protein_g: number;
-  fat_g: number;
-  carbs_g: number;
-  water_goal_ml: number;
-} {
+  target_weight_kg?: number | null;
+  target_months?: number | null;
+  has_gentle_medical?: boolean;
+  medical_flags?: Partial<MedicalFlags> | null;
+  health_state?: HealthState | null;
+}): MifflinTargetsResult {
   const weight = clamp(Number(input.weight_kg) || 70, 35, 250);
   const height = clamp(Number(input.height_cm) || 170, 130, 225);
   const age = clamp(Number(input.age) || 35, 14, 95);
@@ -423,18 +499,155 @@ export function calculateMifflinTargets(input: {
   const factor = ACTIVITY_FACTORS[input.activity_level] ?? 1.2;
   const maintenance = Math.round((bmr * factor) / 10) * 10;
 
-  let target = maintenance;
-  if (input.goal_mode === "lose") target = Math.max(input.sex === "female" ? 1250 : 1500, Math.round((maintenance * 0.82) / 10) * 10);
-  else if (input.goal_mode === "gain") target = Math.round((maintenance * 1.1) / 10) * 10;
+  const isFlare = input.health_state === "flare" || Boolean(input.medical_flags?.flareMode);
+  const hasIron = Boolean(input.medical_flags?.ironDeficiency);
+  const hasGentle = Boolean(
+    input.has_gentle_medical ||
+      input.medical_flags?.fatigable ||
+      input.medical_flags?.heatSensitive ||
+      input.medical_flags?.noValsalva ||
+      input.medical_flags?.gentleGi,
+  );
+  const health_adjustments: string[] = [];
 
-  // Protein: ~1.55 g/kg for loss, ~1.65 for gain, ~1.3 for health, ~1.35 otherwise
-  const proteinPerKg =
-    input.goal_mode === "lose" ? 1.55 : input.goal_mode === "gain" ? 1.65 : input.goal_mode === "health" ? 1.3 : 1.35;
-  const protein_g = Math.round(clamp(weight * proteinPerKg, 65, 210));
+  const baseMinSafe = input.sex === "female" ? 1250 : input.sex === "male" ? 1500 : 1400;
+  const minSafeKcal =
+    hasIron || isFlare
+      ? Math.min(maintenance, input.sex === "female" ? 1400 : input.sex === "male" ? 1650 : 1500)
+      : baseMinSafe;
+  const maxDeficit = isFlare ? 250 : hasIron ? 380 : hasGentle ? 600 : 800;
+  const maxSurplus = 450;
+
+  const targetWeightRaw =
+    input.target_weight_kg != null && Number.isFinite(Number(input.target_weight_kg))
+      ? clamp(Number(input.target_weight_kg), 30, 250)
+      : null;
+  const targetMonthsRaw =
+    input.target_months != null && Number.isFinite(Number(input.target_months)) && Number(input.target_months) > 0
+      ? clamp(Number(input.target_months), 0.5, 36)
+      : null;
+
+  let target = maintenance;
+  let pace_warning: string | null = null;
+  let realistic_months: number | null = targetMonthsRaw;
+
+  if (targetWeightRaw != null && targetMonthsRaw != null) {
+    const deltaKg = round1(targetWeightRaw - weight);
+    const days = Math.max(14, Math.round(targetMonthsRaw * 30));
+    const rawDailyDelta = Math.round((deltaKg * 7700) / days / 10) * 10;
+
+    if (deltaKg < -0.2) {
+      const desiredDeficit = Math.abs(rawDailyDelta);
+      const clampedDeficit = clamp(desiredDeficit, 200, maxDeficit);
+      target = Math.max(minSafeKcal, Math.round((maintenance - clampedDeficit) / 10) * 10);
+      const appliedDeficit = Math.max(0, maintenance - target);
+      if (desiredDeficit > appliedDeficit + 80) {
+        realistic_months =
+          appliedDeficit >= 150
+            ? round1((Math.abs(deltaKg) * 7700) / appliedDeficit / 30)
+            : null;
+        pace_warning = realistic_months
+          ? `Выбранный срок слишком резкий: для безопасного темпа ограничили дефицит до ${appliedDeficit} ккал/день, комфортный срок около ${realistic_months} мес.`
+          : `Сейчас безопасный дефицит ограничен ради восстановления: не торопись со снижением веса.`;
+      }
+    } else if (deltaKg > 0.2) {
+      const desiredSurplus = rawDailyDelta;
+      const clampedSurplus = clamp(desiredSurplus, 150, maxSurplus);
+      target = Math.round((maintenance + clampedSurplus) / 10) * 10;
+      if (desiredSurplus > clampedSurplus + 80) {
+        realistic_months = round1((deltaKg * 7700) / clampedSurplus / 30);
+        pace_warning = `Темп набора слишком быстрый: ограничили профицит до +${clampedSurplus} ккал/день, комфортный срок около ${realistic_months} мес.`;
+      }
+    } else {
+      target = maintenance;
+    }
+  } else {
+    if (input.goal_mode === "lose") {
+      if (isFlare) {
+        target = maintenance;
+      } else if (hasIron) {
+        const safeIronDeficit = Math.min(350, Math.round((maintenance * 0.14) / 10) * 10);
+        target = Math.max(minSafeKcal, maintenance - safeIronDeficit);
+      } else {
+        target = Math.max(minSafeKcal, Math.round((maintenance * 0.82) / 10) * 10);
+      }
+    } else if (input.goal_mode === "gain") {
+      target = Math.round((maintenance * 1.1) / 10) * 10;
+    }
+  }
+
+  if (isFlare && (input.goal_mode === "lose" || (targetWeightRaw != null && targetWeightRaw < weight - 0.2))) {
+    health_adjustments.push("Фаза обострения: дефицит смягчён или поставлен на паузу ради восстановления.");
+  }
+  if (hasIron) {
+    health_adjustments.push("Низкий ферритин: дефицит ограничен до ~350–380 ккал/день, белок сохранён для восстановления запасов железа.");
+  }
+
+  const daily_delta_kcal = Math.round(target - maintenance);
+  const weekly_rate_kg = round2((daily_delta_kcal * 7) / 7700);
+
+  // Protein scaling: adjusted reference weight for weight loss toward lower target
+  const isLosingToTarget = targetWeightRaw != null && targetWeightRaw < weight - 0.5;
+  const proteinRefWeight = isLosingToTarget
+    ? Math.min(weight, targetWeightRaw + (weight - targetWeightRaw) * 0.4)
+    : weight;
+  let proteinPerKg =
+    input.goal_mode === "lose" || isLosingToTarget
+      ? 1.55
+      : input.goal_mode === "gain"
+        ? 1.65
+        : input.goal_mode === "health"
+          ? 1.3
+          : 1.35;
+  if (input.medical_flags?.gentleGi && isFlare) {
+    proteinPerKg = Math.min(proteinPerKg, 1.3);
+  }
+  if (hasIron) {
+    proteinPerKg = Math.max(proteinPerKg, 1.45);
+  }
+  let protein_g = Math.round(clamp(proteinRefWeight * proteinPerKg, hasIron ? 80 : 65, hasIron ? 190 : 210));
+  if (hasIron) {
+    protein_g = Math.max(protein_g, Math.round(clamp(proteinRefWeight * 1.45, 80, 190)));
+  }
+
   const fatShare = input.goal_mode === "health" ? 0.29 : 0.28;
-  const fat_g = Math.round(clamp((target * fatShare) / 9, 45, 110));
+  let fat_g = Math.round(clamp((target * fatShare) / 9, 45, 110));
+  if (input.medical_flags?.fatNotZero) {
+    fat_g = Math.max(fat_g, 48);
+  }
+  if (input.medical_flags?.gentleGi && isFlare) {
+    fat_g = Math.min(fat_g, 60);
+    health_adjustments.push("ЖКТ / желчный: умеренные жиры распределяй ровно по 4–5 небольшим приёмам пищи.");
+  }
+
   const carbs_g = Math.round(Math.max(60, (target - protein_g * 4 - fat_g * 9) / 4));
-  const water_goal_ml = Math.round(clamp(weight * 30, 1500, 3500) / 50) * 50;
+
+  // Height-adjusted & health-adjusted water goal
+  const idealRef = Math.max(50, (height - 100) * 0.95);
+  const bmi = weight / Math.max(1, (height / 100) ** 2);
+  const waterWeight = bmi > 28 && weight > idealRef ? idealRef + (weight - idealRef) * 0.55 : weight;
+  const activityWaterBonus = input.activity_level === "active" ? 350 : input.activity_level === "moderate" ? 200 : 0;
+  const heatOrBowelBonus = input.medical_flags?.heatSensitive || input.medical_flags?.noValsalva ? 200 : 0;
+  const water_goal_ml = Math.round(clamp(waterWeight * 30 + activityWaterBonus + heatOrBowelBonus, 1500, 3200) / 50) * 50;
+  if (heatOrBowelBonus > 0) {
+    health_adjustments.push("Вода скорректирована с запасом (+200 мл) для комфортного самочувствия и охлаждения.");
+  }
+  if (input.medical_flags?.gentleGi || input.medical_flags?.postMealPause) {
+    health_adjustments.push("Воду лучше пить тёплой небольшими глотками между приёмами пищи.");
+  }
+
+  let steps = recommendStepsRange(input.activity_level, input.goal_mode, hasGentle || hasIron || isFlare);
+  if (isFlare) {
+    steps = { min: Math.min(steps.min, 3500), max: Math.min(steps.max, 6000) };
+  } else if (hasIron) {
+    steps = { min: Math.min(steps.min, 6000), max: Math.min(steps.max, 8500) };
+  }
+
+  const rateText =
+    Math.abs(weekly_rate_kg) < 0.05
+      ? "удержание веса"
+      : `${weekly_rate_kg > 0 ? "+" : "−"}${Math.abs(weekly_rate_kg).toFixed(2)} кг/нед (${daily_delta_kcal > 0 ? "+" : "−"}${Math.abs(daily_delta_kcal)} ккал/день)`;
+  const summary_text = `${target} ккал/день (${rateText}), белок ${protein_g} г, вода ${water_goal_ml} мл, шаги ${steps.min}–${steps.max}`;
 
   return {
     bmr: Math.round(bmr),
@@ -444,6 +657,14 @@ export function calculateMifflinTargets(input: {
     fat_g,
     carbs_g,
     water_goal_ml,
+    recommended_steps_min: steps.min,
+    recommended_steps_max: steps.max,
+    daily_delta_kcal,
+    weekly_rate_kg,
+    realistic_months,
+    pace_warning,
+    summary_text,
+    health_adjustments,
   };
 }
 

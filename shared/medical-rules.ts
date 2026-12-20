@@ -6,7 +6,8 @@ export type MedicalProfileId =
   | "sibo_ibs"
   | "ctd_joints"
   | "ms_neuro"
-  | "hemorrhoids";
+  | "hemorrhoids"
+  | "iron_deficiency";
 
 export interface ActiveMedicalRule {
   id: MedicalProfileId;
@@ -37,6 +38,7 @@ export interface MedicalFlags {
   fatNotZero: boolean;
   gentleFiber: boolean;
   avoidHighFodmapDairy: boolean;
+  ironDeficiency: boolean;
   flareMode: boolean;
 }
 
@@ -98,6 +100,7 @@ export function analyzeMedicalProfile(
     fatNotZero: false,
     gentleFiber: false,
     avoidHighFodmapDairy: false,
+    ironDeficiency: false,
     flareMode: explicitFlare || FLARE_RE.test(combined),
   };
 
@@ -319,6 +322,34 @@ export function analyzeMedicalProfile(
       "натуживание (приём Вальсальвы) и задержка дыхания под нагрузкой",
       "тяжёлые приседания с весом/штангой, становая тяга и резкий рост внутрибрюшного давления",
       "тяжёлые упражнения на пресс/скручивания и велотренажёр или гребля с жёстким седлом",
+    ]);
+  }
+
+  // 7. Low ferritin / iron deficiency / anemia
+  const ferritinMatch = combined.match(/(?:ферритин|ferritin)[^0-9\n;.]{0,16}(\d+(?:[.,]\d+)?)/i);
+  const parsedFerritin = ferritinMatch ? Number(ferritinMatch[1].replace(",", ".")) : null;
+  const hasExplicitIronIssue =
+    /(?:низк\p{L}*|снижен\p{L}*|дефицит|нехватк\p{L}*|ниже\s+норм|low)[^\n;.]{0,20}(?:ферритин|ferritin|желез|гемоглобин)|(?:ферритин|ferritin)[^\n;.]{0,25}(?:низк\p{L}*|снижен|ниже|дефицит|low)|анеми|железодефицит|дефицит\s+желез/iu.test(
+      combined,
+    );
+  const hasLowFerritinNumber = parsedFerritin != null && Number.isFinite(parsedFerritin) && parsedFerritin > 0 && parsedFerritin < 40;
+  const saysNormalIron = /(?:ферритин|ferritin)[^\n;.]{0,20}(?:в\s+норме|нормальн)/iu.test(combined) && !hasLowFerritinNumber;
+  if ((hasExplicitIronIssue || hasLowFerritinNumber) && !saysNormalIron) {
+    const severe = explicitFlare || (parsedFerritin != null && parsedFerritin < 15);
+    flags.ironDeficiency = true;
+    flags.fatigable = true;
+    profiles.push({
+      id: "iron_deficiency",
+      label: parsedFerritin != null ? `Низкий ферритин (${parsedFerritin})` : "Низкий ферритин / железо",
+      flare: severe,
+      summary: "Мягкий дефицит, достаточный белок и умеренные нагрузки без истощения.",
+    });
+    pushUnique(nutritionRules, [
+      "При низком ферритине не уходи в жёсткий дефицит калорий: телу нужны энергия и белок для восстановления запасов железа.",
+      "Включай источники белка и железа, а чай и кофе лучше выносить на 40–60 минут после еды (витамин C из овощей и ягод помогает усвоению).",
+    ]);
+    pushUnique(workoutRules, [
+      "При низком ферритине избегай изматывающего кардио и работы до отказа: спокойная ходьба и умеренные силовые с паузами отдыха.",
     ]);
   }
 

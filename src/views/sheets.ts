@@ -371,7 +371,7 @@ function exerciseSheet(
           </div>
           <button type="button" class="icon-btn" data-close-sheet aria-label="Закрыть">${icons.close(18)}</button>
         </div>
-        ${ex.image ? `<img src="${escapeHtml(ex.image)}" alt="${escapeHtml(ex.title)}" width="480" height="270" loading="lazy" class="exercise-img" />` : ""}
+        ${ex.image ? `<div class="exercise-media"><img src="${escapeHtml(ex.image)}" alt="${escapeHtml(ex.title)}" width="768" height="576" loading="lazy" class="exercise-img" /></div>` : ""}
         <div class="exercise-params">
           <div><span>Подходы</span><strong>${escapeHtml(ex.params.sets)}</strong></div>
           <div><span>Повторы</span><strong>${escapeHtml(ex.params.reps)}</strong></div>

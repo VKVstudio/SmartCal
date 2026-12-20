@@ -6,6 +6,7 @@ import {
   formatRuRange,
   isExerciseSafe,
   pickSafeReplacement,
+  splitWalkBlocks,
   walkStepsRange,
   type ExerciseItem,
 } from "./exercises";
@@ -86,23 +87,55 @@ export function mondayOf(date: string): string {
   return addDaysIso(date, diff);
 }
 
-function sessionFromExercise(ex: ExerciseItem, key: string, dayIndex: number, extraNote = ""): WorkoutSession {
-  const stepsInfo = ex.kind === "walk" ? walkStepsRange(ex.defaultDurationMin) : null;
+function sessionFromExercise(
+  ex: ExerciseItem,
+  key: string,
+  dayIndex: number,
+  extraNote = "",
+  durationOverrideMin?: number,
+  titleOverride?: string,
+): WorkoutSession {
+  const duration = Math.max(5, Math.round(durationOverrideMin ?? ex.defaultDurationMin));
+  const stepsInfo = ex.kind === "walk" ? walkStepsRange(duration) : null;
   const breathNote = ex.breathingPlan
     ? ` Циклы: ${ex.breathingPlan.cycles} (${Math.round(ex.breathingPlan.total_sec / 60)} мин).`
     : "";
+  const baseParams = ex.kind === "walk" ? "" : `${ex.params.sets}, ${ex.params.reps}.`;
   return {
     id: `d${dayIndex}-${key}`,
     key,
     exercise_id: ex.id,
-    title: sanitizeRussianText(ex.title),
+    title: sanitizeRussianText(titleOverride || ex.title),
     kind: ex.kind,
-    duration_min: ex.defaultDurationMin,
-    notes: sanitizeRussianText(`${ex.params.sets}, ${ex.params.reps}.${breathNote}${extraNote ? ` ${extraNote}` : ""}`).slice(0, 240),
+    duration_min: duration,
+    notes: sanitizeRussianText(`${baseParams}${breathNote}${extraNote ? ` ${extraNote}` : ""}`.trim()).slice(0, 240),
     steps_hint: stepsInfo ? stepsInfo.label : null,
     venue: ex.venues[0] ?? null,
     breathing_plan: ex.breathingPlan ?? null,
   };
+}
+
+function buildDayWalkSessions(
+  walkEx: ExerciseItem,
+  dayIndex: number,
+  blocks: number[],
+  note: string,
+): WorkoutSession[] {
+  const baseNote = note.trim() || "Спокойный темп, ровное дыхание.";
+  if (blocks.length <= 1) {
+    return [sessionFromExercise(walkEx, `walk-${dayIndex}`, dayIndex, baseNote, blocks[0])];
+  }
+  const slots = blocks.length === 2 ? ["днём", "вечером"] : ["утром", "днём", "вечером"];
+  return blocks.map((minutes, idx) =>
+    sessionFromExercise(
+      walkEx,
+      `walk-${dayIndex}-${idx + 1}`,
+      dayIndex,
+      baseNote,
+      minutes,
+      `Прогулка, часть ${idx + 1} (${slots[idx] || "по настроению"})`,
+    ),
+  );
 }
 
 function effectiveVenue(ctx: CoachContext): TrainingVenue {
@@ -151,7 +184,7 @@ export function buildTodayAdaptation(checkin: HealthCheckin | null, stepsGoalMin
     reasons.push(`усталость мышц ${checkin.soreness}/5`);
   }
   if (reasons.length) {
-    const gentleSteps = Math.max(4000, Math.round((stepsGoalMin * 0.65) / 500) * 500);
+    const gentleSteps = Math.min(5500, Math.max(3000, Math.round((stepsGoalMin * 0.6) / 500) * 500));
     return `Адаптация на сегодня (${reasons.join(", ")}): лучше снизить темп на 25-30%, сделать спокойную прогулку от ${formatRuNumber(gentleSteps)} шагов и лёгкую растяжку.`;
   }
   if (checkin.energy >= 4 && (checkin.sleep_hours == null || checkin.sleep_hours >= 7)) {
@@ -194,27 +227,27 @@ export function demoWorkoutPlan(ctx: CoachContext): WorkoutPlanPayload {
 
     if (walkingOnly) {
       const walkEx = i === 6 ? pick("recovery", venue) : pick("walk", venue);
-      const s = sessionFromExercise(
-        walkEx,
-        i === 6 ? "recover-walk" : `walk-${i}`,
-        i,
-        `${coolNote} ${pauseNote} Дневная цель: ${stepsLabel}.`.trim(),
-      );
-      if (gentleMedical && s.kind === "walk") s.duration_min = Math.min(30, s.duration_min);
-      days.push({ date, weekday, focus, sessions: [s] });
+      if (walkEx.kind === "walk") {
+        const blocks = splitWalkBlocks(ctx.stepsGoalMin, { gentle: gentleMedical, flare: recoveryMode, hasOtherWorkout: false });
+        const sessions = buildDayWalkSessions(walkEx, i, blocks, `${coolNote} ${pauseNote}`.trim());
+        days.push({ date, weekday, focus, sessions });
+      } else {
+        days.push({ date, weekday, focus, sessions: [sessionFromExercise(walkEx, "recover-walk", i, `${coolNote} ${pauseNote}`.trim())] });
+      }
       continue;
     }
 
     if (recoveryMode && (i === 0 || i === 3 || i === 6)) {
       const recEx = pick("recovery", "home");
       const walkEx = pick("walk", venue);
+      const blocks = splitWalkBlocks(ctx.stepsGoalMin, { gentle: true, flare: true, hasOtherWorkout: true });
       days.push({
         date,
         weekday,
         focus: i === 6 ? "Спокойное восстановление" : "Бережный день",
         sessions: [
           sessionFromExercise(recEx, `rec-${i}`, i, `${pauseNote} ${coolNote}`.trim()),
-          sessionFromExercise(walkEx, `walk-${i}`, i, `Дневная цель: ${stepsLabel}.`),
+          ...buildDayWalkSessions(walkEx, i, blocks, `${coolNote} ${pauseNote}`.trim()),
         ],
       });
       continue;
@@ -223,8 +256,8 @@ export function demoWorkoutPlan(ctx: CoachContext): WorkoutPlanPayload {
     if (i === 1 || i === 4) {
       const walkEx = pick("walk", venue);
       const strengthEx = pick("strength", venue);
-      const walkSession = sessionFromExercise(walkEx, `walk-${i}`, i, `${pauseNote} ${coolNote} Дневная цель: ${stepsLabel}.`.trim());
-      if (gentleMedical) walkSession.duration_min = Math.min(30, walkSession.duration_min);
+      const blocks = splitWalkBlocks(ctx.stepsGoalMin, { gentle: gentleMedical, flare: recoveryMode, hasOtherWorkout: true });
+      const walkSessions = buildDayWalkSessions(walkEx, i, blocks, `${pauseNote} ${coolNote}`.trim());
       const strengthSession = sessionFromExercise(
         strengthEx,
         `strength-${i}`,
@@ -235,7 +268,7 @@ export function demoWorkoutPlan(ctx: CoachContext): WorkoutPlanPayload {
         date,
         weekday,
         focus: med.flags.protectJoints || med.flags.noValsalva ? "Мягкая стабилизация" : i === 1 ? "Спокойная сила" : "Опора и спина",
-        sessions: [walkSession, strengthSession],
+        sessions: [...walkSessions, strengthSession],
       });
       continue;
     }
@@ -243,27 +276,36 @@ export function demoWorkoutPlan(ctx: CoachContext): WorkoutPlanPayload {
     if (i === 3) {
       const mobEx = pick("mobility", venue);
       const walkEx = pick("walk", venue);
+      const blocks = splitWalkBlocks(ctx.stepsGoalMin, { gentle: gentleMedical, flare: recoveryMode, hasOtherWorkout: true });
       days.push({
         date,
         weekday,
         focus: "Подвижность и баланс",
         sessions: [
           sessionFromExercise(mobEx, `mob-${i}`, i, pauseNote),
-          sessionFromExercise(walkEx, `walk-${i}`, i, `Дневная цель: ${stepsLabel}.`),
+          ...buildDayWalkSessions(walkEx, i, blocks, `${coolNote}`.trim()),
         ],
       });
       continue;
     }
 
     const walkEx = i === 6 ? pick("recovery", venue) : pick("walk", venue);
-    const s = sessionFromExercise(walkEx, `walk-${i}`, i, `${coolNote} Дневная цель: ${stepsLabel}.`.trim());
-    if (gentleMedical && s.kind === "walk") s.duration_min = Math.min(30, s.duration_min);
-    days.push({
-      date,
-      weekday,
-      focus,
-      sessions: [s],
-    });
+    if (walkEx.kind === "walk") {
+      const blocks = splitWalkBlocks(ctx.stepsGoalMin, { gentle: gentleMedical, flare: recoveryMode, hasOtherWorkout: false });
+      days.push({
+        date,
+        weekday,
+        focus,
+        sessions: buildDayWalkSessions(walkEx, i, blocks, `${coolNote}`.trim()),
+      });
+    } else {
+      days.push({
+        date,
+        weekday,
+        focus,
+        sessions: [sessionFromExercise(walkEx, `rec-${i}`, i, `${coolNote}`.trim())],
+      });
+    }
   }
 
   const title = walkingOnly
@@ -273,8 +315,8 @@ export function demoWorkoutPlan(ctx: CoachContext): WorkoutPlanPayload {
       : "Сбалансированная неделя движения";
 
   const summary = walkingOnly
-    ? `План только на ходьбу, без силовых кругов и зала. Ориентир дня: ${stepsLabel}.`
-    : `Формат: ${equipmentRuLabel(ctx.profile.equipment)}. Дневная цель шагов: ${stepsLabel}. Шаги прогулки считаются отдельно от дневной цели.`;
+    ? `План только на ходьбу блоками по 15-30 мин, без силовых и зала. Ориентир дня с бытовыми шагами: ${stepsLabel}.`
+    : `Формат: ${equipmentRuLabel(ctx.profile.equipment)}. Дневная цель с бытовыми шагами: ${stepsLabel}. Прогулки разбиты на комфортные блоки.`;
 
   return { week_start: ctx.weekStart, title, summary, days };
 }

@@ -9,7 +9,7 @@ import { buildWorkoutPlannerPrompt } from "../../../shared/context";
 import { computeCycleStatus } from "../../../shared/cycle";
 import { filterSafeExercises } from "../../../shared/exercises";
 import { analyzeMedicalProfile } from "../../../shared/medical-rules";
-import { addDaysIso } from "../../../shared/nutrition";
+import { addDaysIso, formatGoalTargetSummary } from "../../../shared/nutrition";
 import { WORKOUT_PLANNER_SYSTEM_PROMPT } from "../../../shared/prompts";
 import { isDemoAi } from "../../lib/env";
 import { json, withUser } from "../../lib/handler";
@@ -68,9 +68,17 @@ export const onRequestPost = withUser(async ({ env, user }) => {
   if (!isDemoAi(env)) {
     await enforceAiRateLimit(env.DB, user.id, env);
     try {
+      const goalDetail = formatGoalTargetSummary({
+        goalMode: settings.goal_mode,
+        currentWeightKg: user.weight_kg,
+        targetWeightKg: settings.target_weight_kg,
+        targetMonths: settings.target_months,
+        goalNote: settings.goal_note,
+      });
       const userPrompt = buildWorkoutPlannerPrompt({
         weekStart,
         goalMode: settings.goal_mode,
+        goalDetail,
         healthState: settings.health_state,
         venue: ctx.venue || settings.training_venue,
         stepsGoalMin: ctx.stepsGoalMin,

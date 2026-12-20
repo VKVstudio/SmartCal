@@ -1,7 +1,7 @@
 import { escapeHtml, n0, ruDate } from "../format";
 import { icons } from "../icons";
 import { ru } from "../i18n/ru";
-import { formatRuRange } from "../../shared/exercises";
+import { formatRuRange, walkStepsRange } from "../../shared/exercises";
 
 const KIND_LABELS: Record<string, string> = {
   walk: "Ходьба",
@@ -40,23 +40,31 @@ export function workoutsView(state: {
   const venueLabel = venueLabelMap[s?.training_venue || "mixed"] || "Смешанно";
   const venueKey = ["home", "gym", "outdoor"].includes(s?.training_venue) ? s.training_venue : "outdoor";
   const venueImg = dayOverride ? "/visuals/workout-home.webp" : `/visuals/workout-${venueKey}.webp`;
+  const isFlare = s?.health_state === "flare";
+  const flareMin = Math.min(4500, Math.max(2500, Math.round(((s?.steps_goal_min ?? 7000) * 0.5) / 500) * 500));
+  const flareMax = Math.min(6500, Math.max(flareMin + 1500, Math.round(((s?.steps_goal_max ?? 10000) * 0.55) / 500) * 500));
+  const flareStepsRange = formatRuRange(flareMin, flareMax);
 
   return `
     <div class="bento anim-in">
-      <section class="card span-12 stack hero-soft">
-        <div class="spread wrap-gap">
-          <div class="row wrap-gap" style="align-items:center;flex:1;min-width:220px">
-            <img src="${venueImg}" alt="" width="88" height="66" loading="lazy" class="venue-thumb" />
-            <div class="plan-head-copy" style="flex:1;min-width:160px">
-              <h2>${plan ? escapeHtml(plan.title) : ru.workouts}</h2>
-              <p class="muted">${plan ? escapeHtml(plan.summary) : `Плана на эту неделю ещё нет. Дневная цель шагов: ${stepsRange}.`}</p>
-              <div class="row wrap-gap tiny muted" style="margin-top:4px;column-gap:12px">
-                <span>Площадка: <strong>${venueLabel}</strong></span>
-                <span>Дневная цель: <strong>${stepsRange}</strong> шагов</span>
-              </div>
-            </div>
+      <section class="card span-12 stack hero-soft hero-media-card">
+        <div class="workouts-hero-top">
+          <div class="bento-media-banner">
+            <img src="${venueImg}" alt="" width="768" height="576" loading="eager" />
           </div>
-          <button class="btn wrap-btn" id="make-plan">${icons.refresh(16)}<span>${plan ? ru.rebuildPlan : ru.generatePlan}</span></button>
+          <div class="workouts-hero-body stack">
+            <h2>${plan ? escapeHtml(plan.title) : ru.workouts}</h2>
+            <p class="muted">${plan ? escapeHtml(plan.summary) : `Плана на эту неделю ещё нет. Дневная цель шагов: ${stepsRange}.`}</p>
+            <div class="row wrap-gap tiny muted" style="column-gap:12px">
+              <span>Площадка: <strong>${venueLabel}</strong></span>
+              ${
+                isFlare
+                  ? `<span>Щадящий ориентир сегодня: <strong>${flareStepsRange}</strong> шагов</span>`
+                  : `<span>Дневная цель: <strong>${stepsRange}</strong> шагов (вместе с бытовыми)</span>`
+              }
+            </div>
+            <button class="btn wrap-btn" id="make-plan">${icons.refresh(16)}<span>${plan ? ru.rebuildPlan : ru.generatePlan}</span></button>
+          </div>
         </div>
         ${
           plan?.today_adaptation
@@ -87,7 +95,7 @@ export function workoutsView(state: {
         <details class="rules-accordion" id="week-rules-accordion" ${rulesSeen ? "" : "open"}>
           <summary>Правила недели</summary>
           <ul class="tiny muted" style="margin:6px 0 0;padding-left:18px;display:grid;gap:4px">
-            <li>Шаги прогулки (75-90 шагов/мин) считаются отдельно от общей дневной цели (${stepsRange}).</li>
+            <li>Прогулки разбиты на комфортные блоки по 15–30 мин (75–90 шагов/мин): они складываются с обычными бытовыми шагами за день в общую цель (${stepsRange}).</li>
             <li>При усталости, недосыпе или обострении снижай темп и делай короткие паузы.</li>
             <li>Нажми на любое упражнение, чтобы открыть технику, дыхание, ошибки и более простой вариант.</li>
           </ul>
@@ -108,6 +116,13 @@ export function workoutsView(state: {
                   const done = checkSet.has(itemId) || Boolean(log?.completed);
                   return { session, itemId, log, done };
                 });
+                const totalMin = sessions.reduce(
+                  (acc: number, x: any) => acc + Number(x.session.duration_min || x.log?.duration_min || 0),
+                  0,
+                );
+                const walkMin = sessions
+                  .filter((x: any) => x.session.kind === "walk")
+                  .reduce((acc: number, x: any) => acc + Number(x.session.duration_min || x.log?.duration_min || 0), 0);
                 return `
                   <section class="card span-6 day-plan-card ${isToday ? "is-today" : ""}" ${isToday ? `id="today-workout-card"` : ""}>
                     <div class="spread">
@@ -117,6 +132,7 @@ export function workoutsView(state: {
                       </div>
                       <span class="muted">${isToday ? "Сегодня · " : ""}${ruDate(day.date)}</span>
                     </div>
+                    <div class="day-totals tiny muted tnum">Всего ${n0(totalMin)} мин${walkMin > 0 ? ` · прогулки ~${escapeHtml(walkStepsRange(walkMin).label)} (+ бытовые за день)` : ""}</div>
                     <div class="session-list">
                       ${sessions
                         .map(
@@ -143,9 +159,9 @@ export function workoutsView(state: {
                   </section>`;
               })
               .join("")
-          : `<section class="card span-12 stack empty-card" style="align-items:center;text-align:center">
-               <img src="/visuals/empty-workouts.webp" alt="" width="240" height="180" loading="lazy" class="empty-visual" />
-               <p class="muted">Нажми «${ru.generatePlan}» - подберём безопасные упражнения, ходьбу и восстановление по профилю и площадке.</p>
+          : `<section class="card span-12 stack empty-card">
+               <img src="/visuals/empty-workouts.webp" alt="" width="768" height="576" loading="lazy" class="empty-visual" />
+               <p class="muted">Нажми «${ru.generatePlan}»: подберём безопасные упражнения, ходьбу и восстановление по профилю и площадке.</p>
              </section>`
       }
     </div>

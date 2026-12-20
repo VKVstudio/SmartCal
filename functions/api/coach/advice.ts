@@ -3,7 +3,7 @@ import { buildDayCoachPrompt } from "../../../shared/context";
 import { computeCycleStatus } from "../../../shared/cycle";
 import { suggestTopUps } from "../../../shared/foods";
 import { analyzeMedicalProfile, formatMedicalGuidanceForPrompt } from "../../../shared/medical-rules";
-import { addDaysIso, rollingAvg7 } from "../../../shared/nutrition";
+import { addDaysIso, formatGoalTargetSummary, rollingAvg7 } from "../../../shared/nutrition";
 import { ADVICE_SYSTEM_PROMPT } from "../../../shared/prompts";
 import { sanitizeRussianText } from "../../../shared/sanitize";
 import { isDemoAi } from "../../lib/env";
@@ -147,6 +147,9 @@ export const onRequestPost = withUser(async ({ request, env, user }) => {
       profile.dietary_notes,
       settings.health_state,
       settings.goal_mode,
+      settings.target_weight_kg ?? null,
+      settings.target_months ?? null,
+      settings.goal_note ?? null,
       workoutToday,
       medicalFlags,
       medicalGuidance?.profiles.map((p) => `${p.id}:${p.flare ? 1 : 0}`).join(",") || "",
@@ -249,6 +252,13 @@ export const onRequestPost = withUser(async ({ request, env, user }) => {
     );
     const topUpHints = topUps.items.slice(0, 3).map((t) => `${t.name} (${t.portion}, Б ${Math.round(t.protein_g)} г, Ж ${t.fat_label})`);
 
+    const goalDetail = formatGoalTargetSummary({
+      goalMode: settings.goal_mode,
+      currentWeightKg: user.weight_kg,
+      targetWeightKg: settings.target_weight_kg,
+      targetMonths: settings.target_months,
+      goalNote: settings.goal_note,
+    });
     const completion = await completeText(
       env,
       [
@@ -258,6 +268,7 @@ export const onRequestPost = withUser(async ({ request, env, user }) => {
           content: buildDayCoachPrompt({
             timeNow: timeStr,
             goalMode: settings.goal_mode,
+            goalDetail,
             healthState: settings.health_state,
             kcalTarget: summary.targets.kcal,
             proteinTarget: summary.targets.protein_g,

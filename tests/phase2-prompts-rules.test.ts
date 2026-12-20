@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { suggestTopUps } from "../shared/foods";
 import { analyzeMedicalProfile } from "../shared/medical-rules";
-import { calculateMifflinTargets, energyDensity, proteinDensity, rollingAvg7 } from "../shared/nutrition";
+import { calculateMifflinTargets, energyDensity, formatGoalTargetSummary, proteinDensity, rollingAvg7 } from "../shared/nutrition";
 import { sanitizeRussianText } from "../shared/sanitize";
 import { buildDayCoachPrompt } from "../shared/context";
 
@@ -127,5 +127,61 @@ describe("phase 2 prompts, health states, goals, nutrition metrics", () => {
     expect(prompt).toContain("обострение");
     expect(prompt).toContain("Энергоплотность рациона сегодня: 120 ккал/100 г");
     expect(prompt).toContain("Среднее за 7 дней: 1850 ккал и 96 г белка");
+  });
+
+  it("calculates concrete weight-loss pace, clamps unsafe deadlines, and reacts to low ferritin", () => {
+    const valeriiPlan = calculateMifflinTargets({
+      sex: "male",
+      age: 41,
+      height_cm: 178,
+      weight_kg: 105,
+      activity_level: "sedentary",
+      goal_mode: "lose",
+      target_weight_kg: 95,
+      target_months: 4.5,
+      medical_flags: { heatSensitive: true, noValsalva: true },
+      health_state: "calm",
+    });
+    expect(valeriiPlan.daily_delta_kcal).toBeLessThanOrEqual(-500);
+    expect(valeriiPlan.daily_delta_kcal).toBeGreaterThanOrEqual(-600);
+    expect(valeriiPlan.pace_warning).toBeNull();
+    expect(valeriiPlan.recommended_steps_min).toBe(5500);
+    expect(valeriiPlan.recommended_steps_max).toBe(8000);
+    expect(valeriiPlan.health_adjustments.some((a) => a.includes("+200 мл"))).toBe(true);
+    expect(formatGoalTargetSummary({ goalMode: "lose", currentWeightKg: 105, targetWeightKg: 95, targetMonths: 4.5 })).toContain("105 → 95 кг");
+
+    const tooFast = calculateMifflinTargets({
+      sex: "male",
+      age: 41,
+      height_cm: 178,
+      weight_kg: 105,
+      activity_level: "sedentary",
+      goal_mode: "lose",
+      target_weight_kg: 95,
+      target_months: 1,
+    });
+    expect(tooFast.pace_warning).toBeTruthy();
+    expect(tooFast.realistic_months).toBeGreaterThan(2);
+
+    const ironMed = analyzeMedicalProfile("", "", "Ферритин: 28 мкг/л (low)", "calm");
+    expect(ironMed.flags.ironDeficiency).toBe(true);
+    expect(ironMed.profiles.some((p) => p.id === "iron_deficiency")).toBe(true);
+
+    const ironCalc = calculateMifflinTargets({
+      sex: "female",
+      age: 34,
+      height_cm: 165,
+      weight_kg: 68,
+      activity_level: "light",
+      goal_mode: "lose",
+      target_weight_kg: 60,
+      target_months: 2.5,
+      medical_flags: ironMed.flags,
+      health_state: "calm",
+    });
+    expect(ironCalc.maintenance_kcal - ironCalc.kcal_target).toBeLessThanOrEqual(380);
+    expect(ironCalc.protein_g).toBeGreaterThanOrEqual(90);
+    expect(ironCalc.recommended_steps_max).toBeLessThanOrEqual(8500);
+    expect(ironCalc.health_adjustments.some((a) => /ферритин/i.test(a))).toBe(true);
   });
 });

@@ -127,6 +127,9 @@ export interface UserSettings {
   quiet_to?: string;
   day_cutoff_hour?: number;
   day_cutoff_min?: number;
+  target_weight_kg?: number | null;
+  target_months?: number | null;
+  goal_note?: string | null;
 }
 
 export interface MealItemRecord {

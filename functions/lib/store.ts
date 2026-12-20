@@ -88,6 +88,9 @@ export async function getSettings(db: D1Database, userId: number): Promise<UserS
     quiet_to: String(row.quiet_to || "09:00"),
     day_cutoff_hour: Math.min(8, Math.max(0, Math.round(Number(row.day_cutoff_hour ?? 0) || 0))),
     day_cutoff_min: Math.min(59, Math.max(0, Math.round(Number(row.day_cutoff_min ?? 0) || 0))),
+    target_weight_kg: row.target_weight_kg != null ? Number(row.target_weight_kg) : null,
+    target_months: row.target_months != null ? Number(row.target_months) : null,
+    goal_note: row.goal_note ? String(row.goal_note) : null,
   };
 }
 

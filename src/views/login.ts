@@ -117,6 +117,12 @@ export function onboardingView(user: any) {
             <option value="health">Здоровье и энергия</option>
           </select>
         </label>
+        <div class="row-grid-2">
+          <label class="field-label"><span>Желаемый вес, кг</span><input class="field" name="target_weight_kg" inputmode="decimal" placeholder="например, 95" /></label>
+          <label class="field-label"><span>Срок, мес.</span><input class="field" name="target_months" inputmode="decimal" placeholder="например, 4.5" /></label>
+        </div>
+        <label class="field-label"><span>Желаемый результат (по желанию)</span><input class="field" name="goal_note" placeholder="например: −10 кг за 4–5 мес и больше энергии" /></label>
+        <label class="field-label"><span>Особенности здоровья или анализов (по желанию)</span><textarea class="field" name="health_story" rows="2" placeholder="Например: низкий ферритин, чувствительный ЖКТ, усталость, колени..."></textarea></label>
         <label class="field-label"><span>Активность</span>
           <select class="field" name="activity_level">
             <option value="sedentary">Сидячая работа</option>

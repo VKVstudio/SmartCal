@@ -19,6 +19,7 @@ import { canListen, listenRu, speakRu } from "./speech";
 import { applyVariantProfile, createOilItem, suggestTopUps } from "../shared/foods";
 import { startFromCycleDay } from "../shared/cycle";
 import { addDaysIso, applyPortionMath, calculateMifflinTargets, capitalizeDishName, roundTotals, suggestMealType, sumItems } from "../shared/nutrition";
+import { analyzeMedicalProfile } from "../shared/medical-rules";
 import { PASSWORD_MAX_LENGTH } from "../shared/password";
 import { canSavePhotoDraft } from "../shared/photo";
 import { ruDate } from "./format";
@@ -635,7 +636,25 @@ function bindOnboarding() {
     }
 
     const age = Math.max(16, new Date().getFullYear() - birth);
-    const calc = calculateMifflinTargets({ sex, age, height_cm: height, weight_kg: weight, activity_level: activity, goal_mode: goal });
+    const targetWeightRaw = String(fd.get("target_weight_kg") || "").trim();
+    const targetMonthsRaw = String(fd.get("target_months") || "").trim();
+    const targetWeight = targetWeightRaw ? parseLocaleNum(targetWeightRaw) : null;
+    const targetMonths = targetMonthsRaw ? parseLocaleNum(targetMonthsRaw) : null;
+    const goalNote = String(fd.get("goal_note") || "").trim() || null;
+    const healthStory = String(fd.get("health_story") || "").trim();
+    const onboardMed = healthStory ? analyzeMedicalProfile(healthStory, "", "", "calm") : null;
+    const calc = calculateMifflinTargets({
+      sex,
+      age,
+      height_cm: height,
+      weight_kg: weight,
+      activity_level: activity,
+      goal_mode: goal,
+      target_weight_kg: targetWeight != null && Number.isFinite(targetWeight) ? targetWeight : null,
+      target_months: targetMonths != null && Number.isFinite(targetMonths) ? targetMonths : null,
+      medical_flags: onboardMed?.flags ?? null,
+      health_state: "calm",
+    });
     try {
       await client.profileSave({
         display_name: fd.get("display_name"),
@@ -652,10 +671,19 @@ function bindOnboarding() {
         fat_g: calc.fat_g,
         carbs_g: calc.carbs_g,
         water_goal_ml: calc.water_goal_ml,
+        steps_goal_min: calc.recommended_steps_min,
+        steps_goal_max: calc.recommended_steps_max,
         activity_level: activity,
         goal_mode: goal,
+        target_weight_kg: targetWeight != null && Number.isFinite(targetWeight) ? targetWeight : null,
+        target_months: targetMonths != null && Number.isFinite(targetMonths) ? targetMonths : null,
+        goal_note: goalNote,
+        ...(healthStory ? { module_medical: true } : {}),
         module_cycle: sex === "female",
       });
+      if (healthStory) {
+        await client.saveHealthProfile({ medical_conditions: healthStory });
+      }
       state.me = await client.me();
       state.healthProfile = state.me.health_profile || null;
       await refreshDay();
@@ -1670,6 +1698,13 @@ function bindShell() {
       await client.settingsSave({
         activity_level: fd.get("activity_level"),
         goal_mode: fd.get("goal_mode"),
+        target_weight_kg: String(fd.get("target_weight_kg") || "").trim()
+          ? Number(String(fd.get("target_weight_kg")).replace(",", "."))
+          : null,
+        target_months: String(fd.get("target_months") || "").trim()
+          ? Number(String(fd.get("target_months")).replace(",", "."))
+          : null,
+        goal_note: String(fd.get("goal_note") || "").trim() || null,
       });
       state.me = await client.me();
       toast("Профиль сохранён");
@@ -1686,6 +1721,15 @@ function bindShell() {
     const weight_kg = Number(String(fd.get("weight_kg") || "").replace(",", "."));
     const birth = Number(fd.get("birth_year") || 1990);
     if (!height_cm || !weight_kg) return toast("Укажи рост и вес для расчёта.");
+    const targetWeightRaw = String(fd.get("target_weight_kg") || "").trim();
+    const targetMonthsRaw = String(fd.get("target_months") || "").trim();
+    const s = state.me?.settings || {};
+    const markersText = (state.medicalMarkers || [])
+      .map((m: any) => `${m.name}: ${m.value} ${m.unit || ""} (${m.status || ""})`)
+      .join("\n");
+    const med = s.module_medical
+      ? analyzeMedicalProfile(state.healthProfile?.medical_conditions || "", state.healthProfile?.medical_notes || "", markersText, s.health_state || "calm")
+      : null;
     const calc = calculateMifflinTargets({
       sex: (fd.get("sex") as "male" | "female") || "male",
       age: Math.max(16, new Date().getFullYear() - birth),
@@ -1693,6 +1737,10 @@ function bindShell() {
       weight_kg,
       activity_level: (fd.get("activity_level") as any) || "sedentary",
       goal_mode: (fd.get("goal_mode") as any) || "lose",
+      target_weight_kg: targetWeightRaw ? Number(targetWeightRaw.replace(",", ".")) : null,
+      target_months: targetMonthsRaw ? Number(targetMonthsRaw.replace(",", ".")) : null,
+      medical_flags: med?.flags ?? null,
+      health_state: s.health_state || "calm",
     });
     const settingsForm = app.querySelector<HTMLFormElement>("#settings-form");
     if (settingsForm) {
@@ -1703,11 +1751,18 @@ function bindShell() {
       (settingsForm.querySelector("[name=carbs_g]") as HTMLInputElement).value = String(calc.carbs_g);
       const waterEl = settingsForm.querySelector<HTMLInputElement>("[name=water_goal_ml]");
       if (waterEl) waterEl.value = String(calc.water_goal_ml);
+      const stepsMinEl = settingsForm.querySelector<HTMLInputElement>("[name=steps_goal_min]");
+      if (stepsMinEl) stepsMinEl.value = String(calc.recommended_steps_min);
+      const stepsMaxEl = settingsForm.querySelector<HTMLInputElement>("[name=steps_goal_max]");
+      if (stepsMaxEl) stepsMaxEl.value = String(calc.recommended_steps_max);
       settingsForm.scrollIntoView({ behavior: "smooth", block: "center" });
       settingsForm.classList.remove("card-highlight");
       void settingsForm.offsetWidth;
       settingsForm.classList.add("card-highlight");
-      toast(`Рассчитано: ${calc.kcal_target} ккал · Б ${calc.protein_g} г. Проверь и нажми «Сохранить».`);
+      const extra = calc.pace_warning || calc.health_adjustments[0] || "";
+      toast(
+        `Рассчитано: ${calc.kcal_target} ккал · Б ${calc.protein_g} г · вода ${calc.water_goal_ml} мл · шаги ${calc.recommended_steps_min}–${calc.recommended_steps_max}.${extra ? ` ${extra}` : ""} Проверь и нажми «Сохранить».`,
+      );
     }
   });
 

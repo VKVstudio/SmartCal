@@ -68,6 +68,14 @@ export const onRequestPut = withUser(async ({ request, env, user }) => {
     cycle_length: num(body.cycle_length, current.cycle_length ?? 28, 21, 40),
     day_cutoff_hour: Math.round(num(body.day_cutoff_hour, current.day_cutoff_hour ?? 0, 0, 8)),
     day_cutoff_min: Math.round(num(body.day_cutoff_min, current.day_cutoff_min ?? 0, 0, 59)),
+    target_weight_kg: optNum(body.target_weight_kg, current.target_weight_kg ?? null, 30, 250, 1),
+    target_months: optNum(body.target_months, current.target_months ?? null, 0.5, 36, 1),
+    goal_note:
+      body.goal_note === undefined
+        ? current.goal_note ?? null
+        : body.goal_note === null || String(body.goal_note).trim() === ""
+          ? null
+          : sanitizeText(body.goal_note, 200),
   };
   if (next.steps_goal_max < next.steps_goal_min) {
     throw new HttpError("Верхняя цель шагов меньше нижней", 400);
@@ -82,7 +90,8 @@ export const onRequestPut = withUser(async ({ request, env, user }) => {
       water_goal_ml=?, activity_level=?, goal_mode=?, theme=?,
       health_state=?, health_state_since=?, training_venue=?, wake_time=?,
       week_rules_seen=?, cycle_hide_tips=?, cycle_last_start=?, cycle_length=?,
-      day_cutoff_hour=?, day_cutoff_min=?
+      day_cutoff_hour=?, day_cutoff_min=?,
+      target_weight_kg=?, target_months=?, goal_note=?
      WHERE user_id=?`,
   )
     .bind(
@@ -117,10 +126,18 @@ export const onRequestPut = withUser(async ({ request, env, user }) => {
       next.cycle_length,
       next.day_cutoff_hour,
       next.day_cutoff_min,
+      next.target_weight_kg,
+      next.target_months,
+      next.goal_note,
       user.id,
     )
     .run();
-  if (next.health_state !== current.health_state) {
+  if (
+    next.health_state !== current.health_state ||
+    next.goal_mode !== current.goal_mode ||
+    next.target_weight_kg !== (current.target_weight_kg ?? null) ||
+    next.target_months !== (current.target_months ?? null)
+  ) {
     await env.DB.prepare("DELETE FROM coach_cache WHERE user_id = ?").bind(user.id).run().catch(() => {});
   }
   return json({ settings: await getSettings(env.DB, user.id) });
@@ -131,4 +148,14 @@ function num(value: unknown, fallback: number, min: number, max: number): number
   const n = Number(value);
   if (!Number.isFinite(n)) return fallback;
   return Math.min(max, Math.max(min, n));
+}
+
+function optNum(value: unknown, fallback: number | null, min: number, max: number, decimals: number): number | null {
+  if (value === undefined) return fallback;
+  if (value === null || String(value).trim() === "") return null;
+  const n = Number(String(value).replace(",", "."));
+  if (!Number.isFinite(n)) return fallback;
+  const clamped = Math.min(max, Math.max(min, n));
+  const f = 10 ** decimals;
+  return Math.round(clamped * f) / f;
 }

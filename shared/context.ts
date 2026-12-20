@@ -17,6 +17,7 @@ import { energyDensity, proteinDensity } from "./nutrition";
 export interface DayCoachContextInput {
   timeNow: string;
   goalMode: GoalMode;
+  goalDetail?: string;
   healthState: HealthState;
   kcalTarget: number;
   proteinTarget: number;
@@ -70,6 +71,7 @@ export function buildDayCoachPrompt(input: DayCoachContextInput): string {
   const lines = [
     `Время: ${input.timeNow}`,
     `Цель: ${GOAL_LABEL[input.goalMode] || GOAL_LABEL.maintain}.`,
+    ...(input.goalDetail ? [`Конкретная цель пользователя: ${input.goalDetail}.`] : []),
     `Состояние здоровья сейчас: ${input.healthState === "flare" ? "обострение (максимально бережно)" : "спокойно"}.`,
     `Норма дня: ${Math.round(input.kcalTarget)} ккал, белок ${Math.round(input.proteinTarget)} г, жиры ${Math.round(input.fatTarget)} г, углеводы ${Math.round(input.carbsTarget)} г.`,
     `Уже съедено сегодня: ${Math.round(input.eatenKcal)} ккал, Б ${Math.round(input.eatenProtein)} г, Ж ${Math.round(input.eatenFat)} г, У ${Math.round(input.eatenCarbs)} г.`,
@@ -131,6 +133,7 @@ ${list}`;
 export interface WorkoutPlannerContextInput {
   weekStart: string;
   goalMode: GoalMode;
+  goalDetail?: string;
   healthState: HealthState;
   venue: TrainingVenue;
   stepsGoalMin: number;
@@ -152,6 +155,7 @@ export function buildWorkoutPlannerPrompt(input: WorkoutPlannerContextInput): st
   const lines = [
     `Неделя с ${input.weekStart}.`,
     `Цель: ${GOAL_LABEL[input.goalMode] || GOAL_LABEL.maintain}.`,
+    input.goalDetail ? `Конкретная цель пользователя: ${input.goalDetail}.` : "",
     `Состояние здоровья: ${input.healthState === "flare" ? "обострение (только щадящий режим)" : "спокойно"}.`,
     `Предпочитаемая площадка: ${input.venue}.`,
     `Дневная цель шагов: ${input.stepsGoalMin}-${input.stepsGoalMax}.`,

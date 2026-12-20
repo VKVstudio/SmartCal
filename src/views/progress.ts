@@ -23,6 +23,11 @@ export function progressView(state: { history: any; historyDays: 7 | 30; me: any
                 ? `<p class="tiny tnum"><strong>${ru.avg7Label}:</strong> ${avgKcal7 != null ? `${n0(avgKcal7)} ккал` : "-"}${avgProtein7 != null ? ` · ${n1(avgProtein7)} г белка` : ""}</p>`
                 : ""
             }
+            ${
+              s.target_weight_kg != null && profileWeight != null
+                ? `<p class="tiny tnum"><strong>Ориентир веса:</strong> ${n1(profileWeight)} → ${n1(s.target_weight_kg)} кг (осталось ${n1(Math.abs(profileWeight - s.target_weight_kg))} кг${s.target_months ? ` · план ${s.target_months} мес.` : ""})</p>`
+                : ""
+            }
           </div>
           <div class="segmented">
             <button type="button" class="${state.historyDays === 7 ? "on" : ""}" data-days="7">${ru.days7}</button>
@@ -33,8 +38,8 @@ export function progressView(state: { history: any; historyDays: 7 | 30; me: any
 
       ${
         loggedDays.length === 0
-          ? `<section class="card span-12 stack empty-card" style="align-items:center;text-align:center">
-               <img src="/visuals/empty-progress.webp" alt="" width="240" height="180" loading="lazy" class="empty-visual" />
+          ? `<section class="card span-12 stack empty-card">
+               <img src="/visuals/empty-progress.webp" alt="" width="768" height="576" loading="lazy" class="empty-visual" />
                <p class="muted">Добавь первые записи питания, чтобы увидеть тренды и 7-дневное среднее.</p>
              </section>`
           : ""
