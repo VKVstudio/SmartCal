@@ -90,7 +90,7 @@ export function onboardingView(user: any) {
             ${icons.logo(36)}
             <div>
               <h2>${ru.onboardingTitle}</h2>
-              <p class="muted">Подберём стартовые нормы — потом всё меняется в Профиле.</p>
+              <p class="muted">Подберём стартовые нормы - потом всё можно изменить в Профиле.</p>
             </div>
           </div>
           <button type="button" class="btn ghost sm" data-logout>Выйти</button>

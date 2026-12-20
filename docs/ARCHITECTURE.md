@@ -1,98 +1,59 @@
 # ARCHITECTURE — архитектура SmartCal
 
-Статус: соответствует реализации 2026-12-19.
+Статус: соответствует реализации 2026-12-21 (миграции `0001`–`0009`).
 
 ## 1. Компоненты
 
-- **PWA** (`src/`, `public/`) — Bento UI, 4 вкладки: Сегодня, Тренировки, Прогресс, Профиль.
-- **Cloudflare Pages** — статика на `smartcal.vkvstudio.com`.
-- **Pages Functions** (`functions/api/`) — API на том же origin.
+- **PWA** (`src/`, `public/`) - Bento UI (светлая/тёмная тема), 4 вкладки: Сегодня, Тренировки, Прогресс, Профиль.
+- **Cloudflare Pages** - статика и Pages Functions на `smartcal.vkvstudio.com`.
 - **D1** binding `DB`, база `smartcal-db`.
-- **OpenRouter** вызывается только с бэкенда.
+- **OpenRouter** вызывается только с бэкенда (`functions/lib/openrouter.ts`).
+- **Опциональный Web Push Worker** (`workers/push/`) - Cron + VAPID, по умолчанию выключен, **не задеплоен**.
 
-Фото уменьшается на клиенте и после распознавания не сохраняется.
+Фото еды и скриншоты сжимаются на клиенте (~1024 px) и не сохраняются на сервере после разбора.
 
 ## 2. Модели
 
-- Основная: `qwen/qwen4-35b-a3b` (`OPENROUTER_MODEL`)
-- Запасные: `OPENROUTER_FALLBACK_MODEL` (`qwen/qwen3.8-flash`), `OPENROUTER_FALLBACK_MODEL_2` (Gemini Flash)
-- Без `OPENROUTER_API_KEY` включается локальный демо-разбор и демо-план.
+- Основная: `qwen/qwen4-35b-a3b` (`OPENROUTER_MODEL`).
+- Запасные: `OPENROUTER_FALLBACK_MODEL` (`qwen/qwen3.8-flash`), `OPENROUTER_FALLBACK_MODEL_2` (`google/gemini-2.5-flash`).
+- Без `OPENROUTER_API_KEY` работает автономный демо-режим.
 
-Голос: Web Speech API в браузере, без отдельного STT-ключа.
+## 3. Авторизация и изоляция
 
-## 3. Авторизация на двоих
+- Cookie `smartcal_session` (HMAC-SHA256, HttpOnly, SameSite=Lax) + PBKDF2-SHA256 `pin_hash`.
+- Каждый пользовательский endpoint (`withUser`) фильтрует запросы строго по `user_id` из сессии.
+- `POST /api/sync/activity` использует отдельную авторизацию `Authorization: Bearer <token>` (SHA-256 хеш в `sync_tokens`), `user_id` берётся только из найденного токена, Origin-проверка в `_middleware.ts` отключена только для этого пути, действует лимит 60 запросов/час.
 
-- `users.pin_hash` — PBKDF2-SHA256 через Web Crypto.
-- Cookie `smartcal_session`: HMAC-SHA256, HttpOnly, SameSite=Lax, Secure на HTTPS.
-- Все выборки meals / items / weights / metrics / health / workouts фильтруются по `user_id` сессии.
-
-Локальный сид: `valerii` и `user2`.
-
-## 4. Модель данных
+## 4. Модель данных (миграции `0001`–`0009`)
 
 | Таблица | Назначение |
 |---|---|
-| `users` | два аккаунта, профиль тела, флаг онбординга |
-| `settings` | цели, праздничный режим, голос советов, timezone |
-| `meals` / `meal_items` | дневник, исходная оценка модели и правки |
+| `users` | аккаунты, профиль тела, онбординг |
+| `settings` | нормы КБЖУ, модули, `goal_mode` (`lose`/`maintain`/`gain`/`health`), `health_state` (`calm`/`flare`), `training_venue`, `wake_time`, `device_preset`, `week_rules_seen`, `cycle_last_start`, `cycle_length`, `cycle_hide_tips`, `weather_lat/lon/city`, `push_enabled`, `quiet_from`, `quiet_to` |
+| `meals` / `meal_items` | дневник, `meal_type_manual`, `fiber_g`, `per100_*`, `nutrition_source`, `satiety_profile` |
 | `weight_logs` | вес |
-| `daily_metrics` | шаги |
-| `user_health_profile` | уровень, травмы, инвентарь, темп, заметки |
+| `daily_metrics` | шаги, `active_minutes`, `resting_hr`, `stress_score`, `sleep_minutes`, `sleep_quality`, `source` |
+| `user_health_profile` | ограничения, аллергии, предпочтения, медицинские заметки |
+| `medical_markers` | подтверждённые лабораторные показатели |
 | `health_checkins` | энергия, настроение, сон, крепатура |
-| `workout_plans` / `workout_logs` | недельный план и отметки выполнения |
-| `achievements` | значки |
+| `workout_plans` / `workout_logs` | недельный план и завершённые сессии (`completed = 1` защищены от перезаписи) |
+| `workout_checks` | постоянные чекбоксы упражнений `(user_id, week_start, day_index, item_id)` |
+| `workout_day_overrides` | однодневное переключение на домашний блок (погода/гололёд) |
+| `weather_cache` | серверный кэш Open-Meteo (4 ч, округлённые координаты без PII) |
+| `sync_tokens` | SHA-256 хеши персональных токенов синхронизации |
+| `coach_cache` | кэш советов дня с `state_hash` |
+| `favorite_meals` | избранное (upsert по названию) |
+| `water_logs`, `cycle_logs`, `achievements`, `rate_limits` | вода, цикл, значки, лимиты |
+| `push_subscriptions`, `push_log` | подписки и журнал тихих Web Push |
 
-## 5. JSON распознавания
+## 5. Ключевые API
 
-Схема: `image_type`, `items[]` с `name`, `grams`, `per_100g`, `fiber_g`, `source` (`label` | `estimated`), плюс `total`, `meal_guess`, `needs_clarification`. `POST /api/analyze/photo` принимает файл `image` и JSON `{ image?, images? }`.
+- Публичные: `GET /api/health`, `GET /api/auth/accounts`, `POST /api/auth/login`, `POST /api/auth/logout`.
+- Питание и анализ: `POST /api/analyze/photo|text|recalc`, `GET/POST /api/meals`, `PATCH/DELETE /api/meals/:id`, `PATCH/DELETE /api/meal-items/:id`, `GET /api/summary`, `GET /api/history`, `GET/POST/DELETE /api/favorites`.
+- Коуч и тренировки: `GET/POST /api/coach/plan`, `POST /api/coach/advice`, `POST /api/workouts/complete`, `POST /api/workouts/check`, `POST /api/workouts/override`, `POST /api/workouts/swap`, `GET /api/weather`.
+- Активность и интеграции: `GET/POST /api/sync/token`, `POST /api/sync/activity` (Bearer), `POST /api/sync/manual`, `POST /api/analyze/activity`.
+- Профиль и здоровье: `GET/PUT /api/settings`, `GET/PUT /api/profile`, `GET/PUT /api/health/profile`, `GET/POST /api/health/checkins`, `GET/POST/DELETE /api/medical/markers`, `POST /api/medical/parse`, `GET/POST /api/cycle`, `GET/POST /api/water`, `POST /api/push/subscribe`, `POST /api/push/unsubscribe`.
 
-План коуча:
+## 6. Service Worker
 
-```json
-{
-  "title": "Неделя спокойного движения",
-  "summary": "…",
-  "days": [
-    {
-      "date": "2026-12-14",
-      "weekday": "пн",
-      "focus": "Шаги",
-      "sessions": [{ "key": "walk", "title": "Прогулка 30 мин", "kind": "walk", "duration_min": 30, "notes": "…" }]
-    }
-  ]
-}
-```
-
-## 6. API
-
-Публичные: `GET /api/health`, `GET /api/auth/accounts`, `POST /api/auth/login`, `POST /api/auth/logout`.
-
-После входа:
-
-| Метод | Путь | Назначение |
-|---|---|---|
-| GET | `/api/auth/me` | текущий пользователь |
-| POST | `/api/auth/pin` | смена пароля |
-| POST | `/api/analyze/photo` | фото → черновик |
-| POST | `/api/analyze/text` | текст/голос → черновик |
-| GET/POST | `/api/meals` | дневник |
-| DELETE | `/api/meals/:id` | удалить приём |
-| PATCH/DELETE | `/api/meal-items/:id` | правка граммов / удаление |
-| GET | `/api/summary` | сводка дня |
-| GET | `/api/history?days=7\|30` | история |
-| GET/POST | `/api/weights` | вес |
-| GET/POST | `/api/steps` | шаги |
-| GET/PUT | `/api/settings` | цели |
-| GET/PUT | `/api/profile` | имя, рост, вес |
-| GET/PUT | `/api/health/profile` | профиль здоровья |
-| GET/POST | `/api/health/checkins` | чек-ин дня |
-| GET | `/api/habits` | серии, миссии, значки |
-| GET/POST | `/api/coach/plan` | прочитать / собрать недельный план |
-| POST | `/api/coach/advice` | совет дня |
-| POST | `/api/advice` | алиас совета |
-| POST | `/api/workouts/complete` | отметить сессию |
-| GET | `/api/export?format=json\|csv` | выгрузка своих данных |
-
-## 7. Промпты
-
-Лежат в `shared/prompts.ts` и `shared/coach.ts`. Черновики — в [PROMPTS.md](PROMPTS.md).
+`public/sw.js` (`smartcal-shell-v4`): network-first для оболочки (без `/api/`), отдельный cache-first кэш `smartcal-visuals-v1` для `/visuals/`, обработчики `push` и `notificationclick`.

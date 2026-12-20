@@ -269,7 +269,7 @@ function favoritesSheet(favorites: any[]) {
           <h3>Частые и избранное</h3>
           <button type="button" class="icon-btn" data-close-sheet aria-label="Закрыть">${icons.close(18)}</button>
         </div>
-        <p class="muted">Добавление в дневник мгновенно и без ожидания.</p>
+        <p class="muted">Добавляется в дневник сразу, без ожидания.</p>
         ${
           favorites.length
             ? `<div class="stack">${favorites

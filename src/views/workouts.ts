@@ -24,7 +24,7 @@ export function workoutsView(state: {
       <div class="bento">
         <section class="card span-12 stack">
           <h2>${ru.workouts}</h2>
-          <p class="muted">Модуль тренировок выключен в профиле - генерация планов не расходует запросы.</p>
+          <p class="muted">Модуль тренировок выключен в профиле, планы пока не создаются.</p>
           <button class="btn secondary" data-tab="profile">Открыть профиль</button>
         </section>
       </div>`;
@@ -84,7 +84,7 @@ export function workoutsView(state: {
           <ul class="tiny muted" style="margin:6px 0 0;padding-left:18px;display:grid;gap:4px">
             <li>Шаги прогулки (75-90 шагов/мин) считаются отдельно от общей дневной цели (${stepsRange}).</li>
             <li>При усталости, недосыпе или обострении снижай темп и делай короткие паузы.</li>
-            <li>Нажми на любое упражнение, чтобы открыть технику, дыхание, ошибки и замену проще.</li>
+            <li>Нажми на любое упражнение, чтобы открыть технику, дыхание, ошибки и более простой вариант.</li>
           </ul>
         </details>
       </section>

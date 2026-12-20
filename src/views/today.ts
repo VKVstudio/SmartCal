@@ -284,7 +284,7 @@ export function todayView(state: {
                  state.adviceLoading
                    ? `<div class="stack"><div class="skel skel-md"></div><div class="skel skel-sm"></div></div>`
                    : `<p class="coach-text">${escapeHtml(
-                       state.advice || "Нажми «Обновить совет» — подберу подсказку по съеденному за день, остатку БЖУ и самочувствию.",
+                       state.advice || "Нажми «Обновить совет» - подберу подсказку по съеденному за день, остатку БЖУ и самочувствию.",
                      )}</p>`
                }
                <div class="row wrap-gap">
@@ -332,7 +332,7 @@ export function todayView(state: {
                  ${habitDot("Еда", habits.ring?.meals)}
                  ${habitDot("Белок", habits.ring?.protein)}
                  ${habitDot("Шаги", habits.ring?.activity)}
-                 ${habitDot("Чек-ин", habits.ring?.checkin)}
+                 ${habitDot("Самочувствие", habits.ring?.checkin)}
                </div>
                <div class="missions-list">
                  ${(habits.missions || [])

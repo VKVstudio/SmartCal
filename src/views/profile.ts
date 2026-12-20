@@ -111,18 +111,18 @@ export function profileView(state: {
         <div class="spread wrap-gap">
           <div>
             <h3>Модули приложения</h3>
-            <p class="muted">Сохраняется сразу при переключении — оставь только то, что нужно.</p>
+            <p class="muted">Сохраняется сразу при переключении - оставь только то, что нужно.</p>
           </div>
         </div>
         <div class="modules-grid">
-          ${toggleRow("module_workouts", "Тренировки и план движения", "Если выключить — вкладка скроется, планы не строятся", Boolean(s.module_workouts))}
+          ${toggleRow("module_workouts", "Тренировки и план движения", "Если выключить, вкладка скроется и планы не будут строиться", Boolean(s.module_workouts))}
           ${toggleRow("module_coach", "Коуч", "Короткие подсказки по остаткам БЖУ и самочувствию", Boolean(s.module_coach))}
           ${toggleRow("coach_manual_only", "Обновлять коуча только по кнопке", "Совет сохраняется на день и не меняется сам", Boolean(s.coach_manual_only))}
           ${toggleRow("module_missions", "Миссии и серии", "Серия еды, белка, шагов и значки", Boolean(s.module_missions))}
           ${toggleRow("module_water", "Трекер воды", "Быстрые кнопки +200 / +350 / +500 мл", Boolean(s.module_water))}
           ${toggleRow("module_cycle", "Календарь цикла", "Учитывает аппетит, воду и энергию в разные дни", Boolean(s.module_cycle))}
           ${toggleRow("module_medical", "Медпоказатели и анализы", "По умолчанию выключен для простоты", Boolean(s.module_medical))}
-          ${toggleRow("advice_voice", ru.voiceTips, "Если выключено — озвучка не запускается", Boolean(s.advice_voice))}
+          ${toggleRow("advice_voice", ru.voiceTips, "Если выключено, озвучка не запускается", Boolean(s.advice_voice))}
         </div>
       </form>
 
@@ -212,7 +212,7 @@ export function profileView(state: {
                            )
                            .join("")}
                        </div>
-                       <p class="muted tiny">Эти правила автоматически учитываются в советах коуча, бустерах белка и фильтре тренировок — независимо от модели ИИ.</p>
+                       <p class="muted tiny">Эти правила автоматически учитываются в советах коуча, подборках добора белка и фильтре тренировок, независимо от модели ИИ.</p>
                      </div>`
                   : ""
               }
@@ -318,11 +318,11 @@ export function profileView(state: {
               ${state.syncTokenRaw ? `<code class="tiny" style="word-break:break-all;padding:6px 8px;background:var(--bg-soft);border-radius:8px">${escapeHtml(state.syncTokenRaw)}</code>` : ""}
             </div>
             <pre class="tiny" style="background:var(--bg-soft);padding:10px;border-radius:10px;overflow:auto;margin:0">{"steps": 8200, "active_minutes": 38, "resting_hr": 61, "stress_score": 35, "sleep_minutes": 420, "sleep_quality": 4}</pre>
-            <p class="muted tiny"><strong>iOS «Быстрые команды»:</strong> получи шаги/сон за день из Health, добавь действие «Получить содержимое URL» (POST JSON с заголовком Authorization).</p>
+            <p class="muted tiny"><strong>iOS «Быстрые команды»:</strong> получи шаги/сон за день из приложения «Здоровье», добавь действие «Получить содержимое URL» (POST JSON с заголовком Authorization).</p>
             <p class="muted tiny"><strong>Android MacroDroid / Tasker:</strong> читай данные из Health Connect и отправляй HTTP POST с тем же заголовком и телом JSON.</p>
             ${
               s.device_preset === "ticwatch_mobvoi"
-                ? `<div class="adaptation-pill tiny">Пресет часов: TicWatch Pro 3 Ultra → Mobvoi Health → Health Connect → Sleep as Android. Загружай скриншоты разделов Activity, Heart rate, Mental fatigue и Sleep напрямую через кнопку выше.</div>`
+                ? `<div class="adaptation-pill tiny">Профиль часов: TicWatch Pro 3 Ultra → Mobvoi Health → Health Connect → Sleep as Android. Загружай скриншоты разделов Activity, Heart rate, Mental fatigue и Sleep напрямую через кнопку выше.</div>`
                 : ""
             }
           </div>

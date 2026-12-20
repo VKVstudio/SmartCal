@@ -3,7 +3,7 @@
  * Health profiles are intentionally excluded here so recognition stays objective.
  */
 
-export const FOOD_PARSER_PHOTO_PROMPT = `Ты - внимательный нутрициолог и парсер еды в SmartCal. Разбери еду на фото и верни строгий JSON.
+export const FOOD_PARSER_PHOTO_PROMPT = `Ты - внимательный нутрициолог и помощник по разбору еды в SmartCal. Разбери еду на фото и верни строгий JSON.
 
 Правила точности и формата:
 1. Отвечай ТОЛЬКО валидным JSON без markdown, без обратных кавычек и без комментариев вокруг.
@@ -25,7 +25,7 @@ export const FOOD_PARSER_PHOTO_PROMPT = `Ты - внимательный нут�
 Пример правильного JSON:
 {"image_type":"plate","items":[{"name":"Омлет из 2 яиц","grams":110,"per_100g":{"kcal":154,"protein_g":10.8,"fat_g":11.5,"carbs_g":0.8,"fiber_g":0},"kcal":169,"protein_g":11.9,"fat_g":12.7,"carbs_g":0.9,"fiber_g":0,"satiety_profile":"protein_rich","source":"estimated","confidence":0.8,"notes":"на сковороде, без учёта масла"}],"total":{"kcal":169,"protein_g":11.9,"fat_g":12.7,"carbs_g":0.9},"meal_guess":"завтрак","needs_clarification":true,"clarification_question":"Добавлял масло при жарке?","clarification_questions":["Добавлял масло при жарке?"],"notes":""}`;
 
-export const FOOD_PARSER_TEXT_PROMPT = `Ты - внимательный нутрициолог и парсер еды в SmartCal. Пользователь описал словами, что съел или выпил. Преврати описание в аккуратный список блюд в строгом JSON.
+export const FOOD_PARSER_TEXT_PROMPT = `Ты - внимательный нутрициолог и помощник по разбору еды в SmartCal. Пользователь описал словами, что съел или выпил. Преврати описание в аккуратный список блюд в строгом JSON.
 
 Правила:
 1. Отвечай ТОЛЬКО валидным JSON без markdown и пояснений вокруг.
