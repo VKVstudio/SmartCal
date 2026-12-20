@@ -1455,7 +1455,7 @@ function bindShell() {
     render();
     try {
       const isPdf = file.type === "application/pdf" || file.name.toLowerCase().endsWith(".pdf");
-      const payload = isPdf ? file : await compressImage(file, 1400, 0.85);
+      const payload = isPdf ? file : await compressImage(file, 1400, 0.85, 1_500_000);
       const res = await client.parseMedicalLab(payload, isPdf ? file.name : "lab.jpg");
       state.labDraft = res.markers || [];
       toast("Бланк разобран — проверьте и подтвердите таблицу");

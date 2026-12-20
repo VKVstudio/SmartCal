@@ -9,7 +9,7 @@ import { completeJson } from "../../lib/openrouter";
 import { enforceAiRateLimit } from "../../lib/ratelimit";
 import { recentFoodNames } from "../../lib/store";
 
-const MAX_IMAGE_BYTES = 2_500_000;
+const MAX_IMAGE_BYTES = 2_000_000;
 const MAX_DATA_URL_LEN = Math.ceil((MAX_IMAGE_BYTES * 4) / 3) + 128;
 
 function bytesToDataUrl(bytes: Uint8Array, mime: string): string {
@@ -22,7 +22,7 @@ function bytesToDataUrl(bytes: Uint8Array, mime: string): string {
 }
 
 async function fileToDataUrl(file: File): Promise<string> {
-  if (file.size > MAX_IMAGE_BYTES) throw new HttpError("Фото слишком большое, сожмите его ещё раз", 400);
+  if (file.size > MAX_IMAGE_BYTES) throw new HttpError("Фото слишком большое (максимум 2 МБ). Сожмите его ещё раз.", 413);
   const mime = file.type || "image/jpeg";
   return bytesToDataUrl(new Uint8Array(await file.arrayBuffer()), mime);
 }
@@ -40,7 +40,7 @@ async function readPhotoRequest(request: Request): Promise<{ images: string[]; c
     if (!images.length) throw new HttpError("Прикрепите фото", 400);
     for (const image of images) {
       if (image.length > MAX_DATA_URL_LEN) {
-        throw new HttpError("Фото слишком большое, сожми его ещё раз", 400);
+        throw new HttpError("Фото слишком большое (максимум 2 МБ). Сожмите его ещё раз.", 413);
       }
       if (!isDataUrlImage(image)) {
         throw new HttpError("Нужно фото в формате JPEG, PNG или WebP", 400);

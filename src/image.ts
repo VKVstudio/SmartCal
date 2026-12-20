@@ -59,8 +59,13 @@ async function decodeViaCanvas(file: File): Promise<{ width: number; height: num
   }
 }
 
-/** Resize photos to ~1152px max side to save mobile traffic and OpenRouter vision tokens. */
-export async function compressImage(file: File, maxSide = 1152, quality = 0.8): Promise<Blob> {
+/** Resize food photos to <=1024px max side and JPEG ~0.78 (targeting <=400 KB) for unstable mobile networks. */
+export async function compressImage(
+  file: File,
+  maxSide = 1024,
+  quality = 0.78,
+  targetMaxBytes = 400_000,
+): Promise<Blob> {
   const invalid = validateImageFile(file);
   if (invalid) throw new Error(invalid);
 
@@ -94,7 +99,28 @@ export async function compressImage(file: File, maxSide = 1152, quality = 0.8): 
   if (!ctx) throw new Error("canvas");
   draw(ctx, outW, outH);
 
-  const blob = await new Promise<Blob | null>((resolve) => canvas.toBlob(resolve, "image/jpeg", quality));
+  let blob = await new Promise<Blob | null>((resolve) => canvas.toBlob(resolve, "image/jpeg", quality));
   if (!blob) throw new Error("Не получилось сжать фото");
+
+  if (blob.size > targetMaxBytes) {
+    const retryBlob = await new Promise<Blob | null>((resolve) =>
+      canvas.toBlob(resolve, "image/jpeg", Math.max(0.58, quality - 0.14)),
+    );
+    if (retryBlob && retryBlob.size < blob.size) blob = retryBlob;
+  }
+
+  if (blob.size > targetMaxBytes * 1.25 && Math.max(outW, outH) > 800) {
+    const shrink = Math.min(896, Math.round(maxSide * 0.85)) / Math.max(outW, outH);
+    const smallCanvas = document.createElement("canvas");
+    smallCanvas.width = Math.max(1, Math.round(outW * shrink));
+    smallCanvas.height = Math.max(1, Math.round(outH * shrink));
+    const smallCtx = smallCanvas.getContext("2d");
+    if (smallCtx) {
+      smallCtx.drawImage(canvas, 0, 0, smallCanvas.width, smallCanvas.height);
+      const smallerBlob = await new Promise<Blob | null>((resolve) => smallCanvas.toBlob(resolve, "image/jpeg", 0.62));
+      if (smallerBlob && smallerBlob.size < blob.size) blob = smallerBlob;
+    }
+  }
+
   return blob;
 }

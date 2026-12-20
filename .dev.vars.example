@@ -2,11 +2,24 @@
 # Файл .dev.vars читает Wrangler при локальном `wrangler pages dev`.
 # Секреты никогда не коммитьте и не кладите в переменные VITE_*.
 
-# Ключ OpenRouter. Если пусто — API работает в демо-режиме (локальный разбор без модели).
+# Ключ LLM-провайдера (предпочтительно LLM_API_KEY; для совместимости поддерживается OPENROUTER_API_KEY).
+# Если оба пусты — API работает в демо-режиме (локальный разбор без модели).
+LLM_API_KEY=
 OPENROUTER_API_KEY=
 
-# Базовый URL OpenRouter (можно заменить на резервный прокси при сбое маршрута из РФ)
+# Полный URL chat/completions (или базовый /api/v1) — позволяет быстро переключиться на резервный шлюз/VPS-прокси
+LLM_BASE_URL=https://openrouter.ai/api/v1/chat/completions
 OPENROUTER_BASE_URL=https://openrouter.ai/api/v1
+
+# Необязательное аварийное переопределение модели для всех задач (если пусто — работают раздельные модели ниже)
+LLM_MODEL=
+
+# Статичные заголовки приложения для исходящих запросов к LLM (вместо клиентских Origin/Referer)
+APP_PUBLIC_URL=https://smartcal.vkvstudio.com
+APP_TITLE=SmartCal
+
+# Необязательный дополнительный код доступа к ИИ-эндпоинтам (заголовок X-App-Access-Code; если пусто — выключено)
+APP_ACCESS_CODE=
 
 # Секрет для подписи cookie сессии (HMAC-SHA256). Сгенерируйте длинную случайную строку.
 SESSION_SECRET=dev-only-change-me-smartcal-session-secret

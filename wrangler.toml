@@ -3,8 +3,15 @@ pages_build_output_dir = "./dist"
 compatibility_date = "2026-12-16"
 compatibility_flags = ["nodejs_compat"]
 
+[placement]
+mode = "smart"
+
 [vars]
-# OpenRouter proxy endpoint (can be switched to a reserve relay via Cloudflare Dashboard env vars)
+# Provider-agnostic LLM endpoint (switchable to any OpenAI-compatible gateway/VPS proxy)
+LLM_BASE_URL = "https://openrouter.ai/api/v1/chat/completions"
+APP_PUBLIC_URL = "https://smartcal.vkvstudio.com"
+APP_TITLE = "SmartCal"
+# Backward-compatible OpenRouter endpoint & task-specific models
 OPENROUTER_BASE_URL = "https://openrouter.ai/api/v1"
 # Task-specific models (backward-compatible with OPENROUTER_MODEL)
 VISION_MODEL = "qwen/qwen4-35b-a3b"

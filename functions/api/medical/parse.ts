@@ -34,17 +34,17 @@ export const onRequestPost = withUser(async ({ request, env, user }) => {
   let isPdf = false;
 
   if (contentType.includes("application/json")) {
-    const body = await readJson<{ image?: string }>(request);
+    const body = await readJson<{ image?: string }>(request, MAX_LAB_BYTES);
     dataUrl = String(body.image || "").trim();
     if (dataUrl.length > MAX_LAB_DATA_URL_LEN) {
-      throw new HttpError("Файл слишком большой (до 4 МБ).", 400);
+      throw new HttpError("Файл слишком большой (максимум 4 МБ).", 413);
     }
     isPdf = /^data:application\/pdf;base64,/i.test(dataUrl);
   } else {
     const form = await request.formData().catch(() => null);
     const file = form?.get("image");
     if (file && typeof file !== "string") {
-      if (file.size > MAX_LAB_BYTES) throw new HttpError("Файл слишком большой (до 4 МБ).", 400);
+      if (file.size > MAX_LAB_BYTES) throw new HttpError("Файл слишком большой (максимум 4 МБ).", 413);
       const mime = file.type || (file.name.toLowerCase().endsWith(".pdf") ? "application/pdf" : "image/jpeg");
       isPdf = mime === "application/pdf";
       const bytes = new Uint8Array(await file.arrayBuffer());

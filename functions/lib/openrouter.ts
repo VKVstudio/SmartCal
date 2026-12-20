@@ -1,5 +1,5 @@
 import { extractJsonObject } from "../../shared/recognition";
-import { isDemoAi, modelChainFor, openRouterBaseUrl, type AiTask, type Env } from "./env";
+import { appPublicUrl, appTitle, isDemoAi, llmApiKey, llmChatCompletionsUrl, modelChainFor, type AiTask, type Env } from "./env";
 
 interface ChatMessage {
   role: "system" | "user";
@@ -12,6 +12,19 @@ interface CompletionOptions {
   maxTokens?: number;
   timeoutMs?: number;
   totalBudgetMs?: number;
+}
+
+/**
+ * Builds a strictly whitelisted, sterile outbound header set from server env only.
+ * Never copies or forwards any client request headers (IP, geo, User-Agent, Origin, Referer, Accept-Language).
+ */
+export function buildSterileLlmHeaders(env: Env): Record<string, string> {
+  return {
+    Authorization: `Bearer ${llmApiKey(env)}`,
+    "Content-Type": "application/json",
+    "HTTP-Referer": appPublicUrl(env),
+    "X-Title": appTitle(env),
+  };
 }
 
 async function fetchWithTimeout(url: string, init: RequestInit, timeoutMs: number): Promise<Response> {
@@ -32,9 +45,10 @@ export async function completeJson(
   if (isDemoAi(env)) {
     throw new Error("demo_mode");
   }
-  const base = openRouterBaseUrl(env);
+  const endpointUrl = llmChatCompletionsUrl(env);
+  const headers = buildSterileLlmHeaders(env);
   const task = options.task ?? "vision";
-  const perAttemptCap = options.timeoutMs ?? (task === "recalc" ? 16_000 : 22_000);
+  const perAttemptCap = options.timeoutMs ?? (task === "recalc" ? 20_000 : 28_000);
   const deadline = Date.now() + (options.totalBudgetMs ?? 55_000);
   let lastError = "model_failed";
 
@@ -43,15 +57,10 @@ export async function completeJson(
     if (remaining < 3_000) break;
     try {
       const response = await fetchWithTimeout(
-        `${base}/chat/completions`,
+        endpointUrl,
         {
           method: "POST",
-          headers: {
-            authorization: `Bearer ${env.OPENROUTER_API_KEY}`,
-            "content-type": "application/json",
-            "HTTP-Referer": env.APP_BASE_URL || "https://smartcal.vkvstudio.com",
-            "X-Title": "SmartCal",
-          },
+          headers,
           body: JSON.stringify({
             model,
             temperature: options.temperature ?? 0.15,
@@ -63,7 +72,7 @@ export async function completeJson(
         Math.min(perAttemptCap, remaining),
       );
       if (!response.ok) {
-        lastError = `openrouter_${response.status}`;
+        lastError = "upstream_http_error";
         continue;
       }
       const payload = (await response.json()) as {
@@ -75,8 +84,8 @@ export async function completeJson(
         continue;
       }
       return { json: extractJsonObject(content), model, demo: false };
-    } catch (err) {
-      lastError = err instanceof Error ? err.message : "model_failed";
+    } catch {
+      lastError = "model_failed";
     }
   }
   throw new Error(lastError);
@@ -90,9 +99,10 @@ export async function completeText(
   if (isDemoAi(env)) {
     throw new Error("demo_mode");
   }
-  const base = openRouterBaseUrl(env);
+  const endpointUrl = llmChatCompletionsUrl(env);
+  const headers = buildSterileLlmHeaders(env);
   const task = options.task ?? "text";
-  const perAttemptCap = options.timeoutMs ?? 20_000;
+  const perAttemptCap = options.timeoutMs ?? 26_000;
   const deadline = Date.now() + (options.totalBudgetMs ?? 45_000);
   let lastError = "model_failed";
 
@@ -101,15 +111,10 @@ export async function completeText(
     if (remaining < 3_000) break;
     try {
       const response = await fetchWithTimeout(
-        `${base}/chat/completions`,
+        endpointUrl,
         {
           method: "POST",
-          headers: {
-            authorization: `Bearer ${env.OPENROUTER_API_KEY}`,
-            "content-type": "application/json",
-            "HTTP-Referer": env.APP_BASE_URL || "https://smartcal.vkvstudio.com",
-            "X-Title": "SmartCal",
-          },
+          headers,
           body: JSON.stringify({
             model,
             temperature: options.temperature ?? 0.45,
@@ -120,7 +125,7 @@ export async function completeText(
         Math.min(perAttemptCap, remaining),
       );
       if (!response.ok) {
-        lastError = `openrouter_${response.status}`;
+        lastError = "upstream_http_error";
         continue;
       }
       const payload = (await response.json()) as {
@@ -132,8 +137,8 @@ export async function completeText(
         continue;
       }
       return { text: content.replace(/^["«]|["»]$/g, ""), model, demo: false };
-    } catch (err) {
-      lastError = err instanceof Error ? err.message : "model_failed";
+    } catch {
+      lastError = "model_failed";
     }
   }
   throw new Error(lastError);
