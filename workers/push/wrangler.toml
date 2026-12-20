@@ -1,0 +1,19 @@
+# Optional quiet Web Push cron worker for SmartCal.
+# NOT deployed automatically. See docs/DEPLOY.md for manual setup and VAPID secrets.
+
+name = "smartcal-push-cron"
+main = "index.ts"
+compatibility_date = "2025-12-01"
+
+[triggers]
+crons = ["*/30 * * * *"]
+
+[[d1_databases]]
+binding = "DB"
+database_name = "smartcal-db"
+database_id = "REPLACE_WITH_PRODUCTION_D1_ID"
+
+# Configure secrets with:
+# wrangler secret put VAPID_PUBLIC_KEY
+# wrangler secret put VAPID_PRIVATE_KEY
+# wrangler secret put VAPID_SUBJECT

@@ -106,3 +106,20 @@ DNS-запись уже создана в Cloudflare:
 - [ ] `/api/health` отвечает
 - [ ] вход обоими PIN работает, чужие записи не видны
 - [ ] PWA ставится на Android
+
+## 8. Пресет устройств (`ticwatch_mobvoi`) и опциональный Web Push Worker
+
+### Включение пресета TicWatch / Mobvoi Health для отдельного аккаунта
+Флаг хранится в таблице `settings` строго по `user_id` (скрыт у остальных пользователей):
+
+```bash
+npx wrangler d1 execute smartcal-db --local --command "UPDATE settings SET device_preset = 'ticwatch_mobvoi' WHERE user_id = 1;"
+```
+
+### Опциональный Web Push Worker (`workers/push/`)
+Код Worker лежит в `workers/push/` и **не деплоится автоматически**. Для включения по отдельному решению владельца:
+
+1. Сгенерировать VAPID-ключи: `npx web-push generate-vapid-keys`.
+2. Подставить `database_id` в `workers/push/wrangler.toml`.
+3. Добавить секреты: `npx wrangler secret put VAPID_PUBLIC_KEY`, `VAPID_PRIVATE_KEY`, `VAPID_SUBJECT` в каталоге `workers/push`.
+4. Деплой: `npx wrangler deploy` (только после явного разрешения владельца).

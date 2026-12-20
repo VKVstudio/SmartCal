@@ -122,6 +122,9 @@ export interface UserSettings {
   cycle_last_start?: string | null;
   cycle_length?: number;
   weather_city?: string | null;
+  push_enabled?: boolean;
+  quiet_from?: string;
+  quiet_to?: string;
 }
 
 export interface MealItemRecord {

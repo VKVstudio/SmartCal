@@ -83,6 +83,9 @@ export async function getSettings(db: D1Database, userId: number): Promise<UserS
     cycle_last_start: (row.cycle_last_start as string) ?? null,
     cycle_length: Number(row.cycle_length ?? 28) || 28,
     weather_city: (row.weather_city as string) ?? null,
+    push_enabled: asBool(row.push_enabled, false),
+    quiet_from: String(row.quiet_from || "22:00"),
+    quiet_to: String(row.quiet_to || "09:00"),
   };
 }
 

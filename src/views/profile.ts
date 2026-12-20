@@ -327,6 +327,20 @@ export function profileView(state: {
             }
           </div>
         </details>
+        <details class="rules-accordion">
+          <summary>Тихие уведомления (Web Push, по желанию)</summary>
+          <div class="stack" style="margin-top:10px;gap:8px">
+            <p class="muted tiny">По умолчанию выключены. Максимум 3 напоминания в сутки с интервалом не меньше 2,5 часов и обязательными тихими часами.</p>
+            <div class="row-grid-2">
+              <label class="field-label"><span>Тихо с</span><input class="field sm-f tnum" type="time" name="quiet_from" id="push-quiet-from" value="${escapeHtml(s.quiet_from || "22:00")}" /></label>
+              <label class="field-label"><span>Тихо до</span><input class="field sm-f tnum" type="time" name="quiet_to" id="push-quiet-to" value="${escapeHtml(s.quiet_to || "09:00")}" /></label>
+            </div>
+            <div class="row wrap-gap">
+              <span class="status-pill ${s.push_enabled ? "ok" : ""}">${s.push_enabled ? "Включены" : "Выключены"}</span>
+              <span class="muted tiny">На iPhone/iPad уведомления работают только после установки: Поделиться → На экран «Домой».</span>
+            </div>
+          </div>
+        </details>
       </section>
 
       <!-- Account, Cleanup & Export -->
