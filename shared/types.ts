@@ -125,6 +125,7 @@ export interface UserSettings {
   push_enabled?: boolean;
   quiet_from?: string;
   quiet_to?: string;
+  day_cutoff_hour?: number;
 }
 
 export interface MealItemRecord {

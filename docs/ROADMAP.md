@@ -2,7 +2,8 @@
 
 ## Сделано (обновление 2026-12-21)
 
-- [x] PWA + Pages Functions + D1 (`0001`–`0009`), строгая изоляция `user_id`
+- [x] PWA + Pages Functions + D1 (`0001`–`0010`), строгая изоляция `user_id`
+- [x] Настройка «Начало нового дня (от сна ко сну)» (`day_cutoff_hour` 0–8) для смещённых графиков сна
 - [x] Аудит и фиксация границы между детерминированным кодом и Qwen 4 (`docs/AUDIT-2026-12.md`)
 - [x] Раздельные экспертные промпты в `shared/prompts/` + контекст-билдеры `shared/context.ts`
 - [x] Переключатель состояния здоровья (`calm` / `flare`) и расширенные защитные правила в `shared/medical-rules.ts`
@@ -17,7 +18,8 @@
 
 ## Осталось / требует решения владельца
 
-- [ ] Утвердить пробный контакт-лист Nano Banana (`visual-samples.md`) и догенерировать ~17 оставшихся WebP-ассетов (`<= 60 КБ`)
+- [x] Визуалы Nano Banana: 15 WebP-ассетов `<= 60 КБ` (4 цели, 4 формата тренировок, 2 пустых состояния, 5 схем упражнений) подключены и закэшированы в SW `smartcal-shell-v5`
+- [ ] Догенерировать оставшиеся 7 схем упражнений после сброса 5-часовой квоты Nano Banana (`towel_row_standing`, `balance_single_leg_support`, `thoracic_open_wall`, `heel_raise_support`, `side_lying_clamshell`, `band_side_step`, `wall_angel_gentle`)
 - [ ] Прогнать живую мобильную проверку залогиненных вкладок на 360 и 430 px (при наличии локальных PIN)
 - [ ] Вынести на продакшен (только с явного разрешения): `d1 migrations apply --remote`, `pages deploy`, опционально `workers/push` + VAPID
 - [ ] Внести реальные диагнозы профилей в UI и при необходимости включить `device_preset = 'ticwatch_mobvoi'` через SQL (см. `docs/DEPLOY.md`)

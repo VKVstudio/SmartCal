@@ -277,6 +277,19 @@ export function hourInTimeZone(timeZone: string, now = new Date()): number {
   }
 }
 
+/**
+ * Logical waking day ("sleep-to-sleep") in user's timezone.
+ * When dayCutoffHour > 0 (e.g. 6 = 06:00), post-midnight times before that hour
+ * belong to the previous calendar day.
+ */
+export function logicalTodayInTimeZone(timeZone: string, dayCutoffHour = 0, now = new Date()): string {
+  const cal = todayInTimeZone(timeZone, now);
+  const cutoff = Math.min(8, Math.max(0, Math.round(Number(dayCutoffHour) || 0)));
+  if (cutoff <= 0) return cal;
+  const h = hourInTimeZone(timeZone, now);
+  return h < cutoff ? addDaysIso(cal, -1) : cal;
+}
+
 /** Smart meal type detection based on local time and existing meals logged today. */
 export function suggestMealType(hour: number, existingTypes: MealType[] = []): MealType {
   const hasBreakfast = existingTypes.includes("breakfast");

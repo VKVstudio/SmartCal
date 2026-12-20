@@ -107,13 +107,27 @@ export function profileView(state: {
           <label class="field-label"><span>Шаги до</span><input class="field tnum" name="steps_goal_max" inputmode="numeric" value="${s.steps_goal_max}" /></label>
           ${s.module_water !== false ? `<label class="field-label"><span>Вода, мл</span><input class="field tnum" name="water_goal_ml" inputmode="numeric" value="${s.water_goal_ml ?? 2000}" /></label>` : `<input type="hidden" name="water_goal_ml" value="${s.water_goal_ml ?? 2000}" />`}
         </div>
-        <label class="field-label"><span>Оформление</span>
-          <select class="field" name="theme">
-            ${opt("light", "Светлая тема", s.theme || "light")}
-            ${opt("dark", "Тёмная тема", s.theme || "light")}
-            ${opt("auto", "Как в системе", s.theme || "light")}
-          </select>
-        </label>
+        <div class="row-grid-2">
+          <label class="field-label"><span>Оформление</span>
+            <select class="field" name="theme">
+              ${opt("light", "Светлая тема", s.theme || "light")}
+              ${opt("dark", "Тёмная тема", s.theme || "light")}
+              ${opt("auto", "Как в системе", s.theme || "light")}
+            </select>
+          </label>
+          <label class="field-label"><span>Начало нового дня (от сна ко сну)</span>
+            <select class="field" name="day_cutoff_hour">
+              ${opt("0", "00:00 (обычный день)", String(s.day_cutoff_hour ?? 0))}
+              ${opt("3", "03:00", String(s.day_cutoff_hour ?? 0))}
+              ${opt("4", "04:00", String(s.day_cutoff_hour ?? 0))}
+              ${opt("5", "05:00", String(s.day_cutoff_hour ?? 0))}
+              ${opt("6", "06:00", String(s.day_cutoff_hour ?? 0))}
+              ${opt("7", "07:00", String(s.day_cutoff_hour ?? 0))}
+              ${opt("8", "08:00", String(s.day_cutoff_hour ?? 0))}
+            </select>
+          </label>
+        </div>
+        <p class="muted tiny" style="margin-top:-6px">Еда после полуночи до этого часа засчитывается в текущий день бодрствования.</p>
         ${toggleRow("holiday_mode", ru.holiday, "Считает день по норме поддержки без давления", Boolean(s.holiday_mode))}
         <button class="btn" type="submit">${ru.save}</button>
       </form>

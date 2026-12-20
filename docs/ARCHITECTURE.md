@@ -1,6 +1,6 @@
 # ARCHITECTURE — архитектура SmartCal
 
-Статус: соответствует реализации 2026-12-21 (миграции `0001`–`0009`).
+Статус: соответствует реализации 2026-12-21 (миграции `0001`–`0010`).
 
 ## 1. Компоненты
 
@@ -29,7 +29,7 @@
 | Таблица | Назначение |
 |---|---|
 | `users` | аккаунты, профиль тела, онбординг |
-| `settings` | нормы КБЖУ, модули, `goal_mode` (`lose`/`maintain`/`gain`/`health`), `health_state` (`calm`/`flare`), `training_venue`, `wake_time`, `device_preset`, `week_rules_seen`, `cycle_last_start`, `cycle_length`, `cycle_hide_tips`, `weather_lat/lon/city`, `push_enabled`, `quiet_from`, `quiet_to` |
+| `settings` | нормы КБЖУ, модули, `goal_mode` (`lose`/`maintain`/`gain`/`health`), `health_state` (`calm`/`flare`), `day_cutoff_hour` (день от сна ко сну, 0–8), `training_venue`, `wake_time`, `device_preset`, `week_rules_seen`, `cycle_last_start`, `cycle_length`, `cycle_hide_tips`, `weather_lat/lon/city`, `push_enabled`, `quiet_from`, `quiet_to` |
 | `meals` / `meal_items` | дневник, `meal_type_manual`, `fiber_g`, `per100_*`, `nutrition_source`, `satiety_profile` |
 | `weight_logs` | вес |
 | `daily_metrics` | шаги, `active_minutes`, `resting_hr`, `stress_score`, `sleep_minutes`, `sleep_quality`, `source` |
@@ -56,4 +56,4 @@
 
 ## 6. Service Worker
 
-`public/sw.js` (`smartcal-shell-v4`): network-first для оболочки (без `/api/`), отдельный cache-first кэш `smartcal-visuals-v1` для `/visuals/`, обработчики `push` и `notificationclick`.
+`public/sw.js` (`smartcal-shell-v5`): network-first для оболочки (без `/api/`), отдельный cache-first кэш `smartcal-visuals-v1` для `/visuals/`, обработчики `push` и `notificationclick`.
