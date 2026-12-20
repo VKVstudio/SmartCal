@@ -6,12 +6,18 @@ import { isDemoAi } from "../../lib/env";
 import { json, withUser } from "../../lib/handler";
 import { HttpError, readJson } from "../../lib/http";
 import { completeJson } from "../../lib/openrouter";
+import { enforceAiRateLimit } from "../../lib/ratelimit";
+import { recentFoodNames } from "../../lib/store";
 
 const MAX_IMAGE_BYTES = 2_500_000;
+const MAX_DATA_URL_LEN = Math.ceil((MAX_IMAGE_BYTES * 4) / 3) + 128;
 
 function bytesToDataUrl(bytes: Uint8Array, mime: string): string {
   let binary = "";
-  for (const b of bytes) binary += String.fromCharCode(b);
+  const chunk = 0x8000;
+  for (let i = 0; i < bytes.length; i += chunk) {
+    binary += String.fromCharCode(...bytes.subarray(i, i + chunk));
+  }
   return `data:${mime};base64,${btoa(binary)}`;
 }
 
@@ -33,11 +39,14 @@ async function readPhotoRequest(request: Request): Promise<{ images: string[]; c
     const images = collectImagePayloads(body.image, body.images);
     if (!images.length) throw new HttpError("Прикрепите фото", 400);
     for (const image of images) {
-      if (!isDataUrlImage(image) && !/^https?:\/\//i.test(image)) {
+      if (image.length > MAX_DATA_URL_LEN) {
+        throw new HttpError("Фото слишком большое, сожми его ещё раз", 400);
+      }
+      if (!isDataUrlImage(image)) {
         throw new HttpError("Нужно фото в формате JPEG, PNG или WebP", 400);
       }
     }
-    return { images, comment: String(body.comment || ""), mode: parsePhotoMode(body.mode) };
+    return { images, comment: String(body.comment || "").slice(0, 500), mode: parsePhotoMode(body.mode) };
   }
 
   let form: FormData;
@@ -46,7 +55,7 @@ async function readPhotoRequest(request: Request): Promise<{ images: string[]; c
   } catch {
     throw new HttpError("Прикрепите фото", 400);
   }
-  const comment = String(form.get("comment") || "");
+  const comment = String(form.get("comment") || "").slice(0, 500);
   const mode = parsePhotoMode(form.get("mode"));
   const files: File[] = [];
   const single = form.get("image");
@@ -60,26 +69,33 @@ async function readPhotoRequest(request: Request): Promise<{ images: string[]; c
   return { images: images.slice(0, 4), comment, mode };
 }
 
-export const onRequestPost = withUser(async ({ request, env }) => {
+export const onRequestPost = withUser(async ({ request, env, user }) => {
   const { images, comment, mode } = await readPhotoRequest(request);
 
   if (isDemoAi(env)) {
-    const result = applyPhotoOutcome(demoRecognizePhoto(comment), mode);
+    const result = applyPhotoOutcome(demoRecognizePhoto(comment), mode, comment);
     return json({ ...result, demo: true, model: "demo-local", source: "photo", raw_input: comment });
   }
 
+  await enforceAiRateLimit(env.DB, user.id, env);
+  const memory = (await recentFoodNames(env.DB, user.id)).join(", ");
+
   try {
-    const completion = await completeJson(env, [
-      { role: "system", content: PHOTO_SYSTEM_PROMPT },
-      {
-        role: "user",
-        content: [
-          { type: "text", text: photoUserPrompt("", comment, photoModePrompt(mode)) },
-          ...images.map((url) => ({ type: "image_url", image_url: { url } })),
-        ],
-      },
-    ]);
-    const parsed = applyPhotoOutcome(completion.json, mode);
+    const completion = await completeJson(
+      env,
+      [
+        { role: "system", content: PHOTO_SYSTEM_PROMPT },
+        {
+          role: "user",
+          content: [
+            { type: "text", text: photoUserPrompt(memory, comment, photoModePrompt(mode)) },
+            ...images.map((url) => ({ type: "image_url", image_url: { url } })),
+          ],
+        },
+      ],
+      { task: "vision", temperature: 0.15 },
+    );
+    const parsed = applyPhotoOutcome(completion.json, mode, comment);
     if (!recognitionLooksValid(parsed)) throw new Error("invalid_recognition");
     return json({ ...parsed, demo: false, model: completion.model, source: "photo", raw_input: comment });
   } catch (err) {

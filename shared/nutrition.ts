@@ -1,4 +1,5 @@
-import type { NutritionSource, Per100g, RecognitionItem, RecognitionTotals } from "./types";
+import type { ActivityLevel, GoalMode, MealType, NutritionSource, Per100g, RecognitionItem, RecognitionTotals, Sex } from "./types";
+import { sanitizeDishName } from "./sanitize";
 
 export function round1(n: number): number {
   return Math.round(n * 10) / 10;
@@ -50,13 +51,20 @@ export function remainingTotals(target: RecognitionTotals, eaten: RecognitionTot
   };
 }
 
-/** Fiber-aware Atwater: 4P + 9F + 4·max(0, C−fiber) + 2·fiber. */
+/**
+ * Exact Atwater 4-9-4 formula (with optional fiber adjustment only when fiber > 0 on labels).
+ * For estimated/catalog items, server strictly computes kcal = round(4*P + 9*F + 4*C)
+ * so displayed kcal always matches displayed БЖУ with zero discrepancy.
+ */
 export function atwaterKcal(protein_g: number, fat_g: number, carbs_g: number, fiber_g = 0): number {
   const p = Math.max(0, Number(protein_g) || 0);
   const f = Math.max(0, Number(fat_g) || 0);
   const c = Math.max(0, Number(carbs_g) || 0);
   const fiber = Math.max(0, Number(fiber_g) || 0);
-  return Math.round(4 * p + 9 * f + 4 * Math.max(0, c - fiber) + 2 * fiber);
+  if (fiber > 0) {
+    return Math.round(4 * p + 9 * f + 4 * Math.max(0, c - fiber) + 2 * fiber);
+  }
+  return Math.round(4 * p + 9 * f + 4 * c);
 }
 
 export function kcalDiscrepancy(modelKcal: number, calcKcal: number): { abs: number; ratio: number } {
@@ -77,23 +85,16 @@ export function applyCaloriePolicy(input: {
   const protein_g = Math.max(0, Number(input.protein_g) || 0);
   const fat_g = Math.max(0, Number(input.fat_g) || 0);
   const carbs_g = Math.max(0, Number(input.carbs_g) || 0);
-  const kcal_calc = atwaterKcal(protein_g, fat_g, carbs_g, fiber);
+  const kcal_calc = atwaterKcal(protein_g, fat_g, carbs_g, input.source === "label" ? fiber : 0);
   const model = Math.max(0, round0(Number(input.kcal) || 0));
 
   if (input.source === "label") {
     const { ratio } = kcalDiscrepancy(model, kcal_calc);
-    return { kcal: model, kcal_warning: ratio > 0.2, kcal_calc };
+    return { kcal: model || kcal_calc, kcal_warning: ratio > 0.15, kcal_calc };
   }
 
-  if (carbs_g === 0 && fiber === 0) {
-    return { kcal: kcal_calc, kcal_warning: false, kcal_calc };
-  }
-
-  const { abs, ratio } = kcalDiscrepancy(model, kcal_calc);
-  if (ratio > 0.1 && abs > 10) {
-    return { kcal: kcal_calc, kcal_warning: false, kcal_calc };
-  }
-  return { kcal: model || kcal_calc, kcal_warning: false, kcal_calc };
+  // Strict 4-9-4 unification for estimated and catalog items (no 144 vs 150.5 drift).
+  return { kcal: kcal_calc, kcal_warning: false, kcal_calc };
 }
 
 export function derivePer100g(item: {
@@ -182,20 +183,21 @@ export function applyPortionMath<T extends {
   source: NutritionSource;
   kcal_warning: boolean;
 } {
-  const source: NutritionSource = item.source === "label" ? "label" : "estimated";
+  const source: NutritionSource =
+    item.source === "label" ? "label" : item.source === "catalog" ? "catalog" : "estimated";
   const per = resolvePer100g(item);
   const portion = portionFromPer100g(per, nextGrams);
   const policy = applyCaloriePolicy({
     source,
-    kcal: source === "label" ? portion.kcal : portion.kcal,
+    kcal: portion.kcal,
     protein_g: portion.protein_g,
     fat_g: portion.fat_g,
     carbs_g: portion.carbs_g,
     fiber_g: portion.fiber_g,
   });
   const nextPer = { ...per };
-  if (source === "estimated" && policy.kcal !== portion.kcal && portion.grams > 0) {
-    nextPer.kcal = round2((policy.kcal * 100) / portion.grams);
+  if (source !== "label") {
+    nextPer.kcal = atwaterKcal(nextPer.protein_g, nextPer.fat_g, nextPer.carbs_g, 0);
   }
   return {
     ...item,
@@ -234,9 +236,7 @@ export function scaleItem<T extends {
 }
 
 export function capitalizeDishName(name: string): string {
-  const trimmed = name.trim().replace(/\s+/g, " ");
-  if (!trimmed) return trimmed;
-  return trimmed.charAt(0).toLocaleUpperCase("ru-RU") + trimmed.slice(1);
+  return sanitizeDishName(name);
 }
 
 export function clamp(n: number, min: number, max: number): number {
@@ -244,7 +244,10 @@ export function clamp(n: number, min: number, max: number): number {
 }
 
 export function isIsoDate(value: string): boolean {
-  return /^\d{4}-\d{2}-\d{2}$/.test(value);
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(value)) return false;
+  const [y, m, d] = value.split("-").map(Number);
+  const dt = new Date(Date.UTC(y, m - 1, d));
+  return dt.getUTCFullYear() === y && dt.getUTCMonth() === m - 1 && dt.getUTCDate() === d;
 }
 
 export function todayInTimeZone(timeZone: string, now = new Date()): string {
@@ -258,6 +261,41 @@ export function todayInTimeZone(timeZone: string, now = new Date()): string {
   } catch {
     return now.toISOString().slice(0, 10);
   }
+}
+
+export function hourInTimeZone(timeZone: string, now = new Date()): number {
+  try {
+    const str = new Intl.DateTimeFormat("en-GB", {
+      timeZone,
+      hour: "2-digit",
+      hour12: false,
+    }).format(now);
+    const h = Number(str);
+    return Number.isFinite(h) ? h % 24 : now.getHours();
+  } catch {
+    return now.getHours();
+  }
+}
+
+/** Smart meal type detection based on local time and existing meals logged today. */
+export function suggestMealType(hour: number, existingTypes: MealType[] = []): MealType {
+  const hasBreakfast = existingTypes.includes("breakfast");
+  const hasLunch = existingTypes.includes("lunch");
+  const hasDinner = existingTypes.includes("dinner");
+
+  if (hour >= 5 && hour < 11) {
+    return hasBreakfast ? "snack" : "breakfast";
+  }
+  if (hour >= 11 && hour < 16) {
+    // If lunch is already logged, never suggest breakfast after lunch!
+    if (hasLunch) return "snack";
+    return "lunch";
+  }
+  if (hour >= 16 && hour < 21) {
+    if (hasDinner) return "snack";
+    return "dinner";
+  }
+  return "snack";
 }
 
 export function addDaysIso(date: string, days: number): string {
@@ -275,4 +313,60 @@ export function eachDate(from: string, to: string): string[] {
     if (out.length > 400) break;
   }
   return out;
+}
+
+const ACTIVITY_FACTORS: Record<ActivityLevel, number> = {
+  sedentary: 1.2,
+  light: 1.375,
+  moderate: 1.55,
+  active: 1.725,
+};
+
+/**
+ * Mifflin-St Jeor daily calorie & macro target calculator.
+ */
+export function calculateMifflinTargets(input: {
+  sex: Sex | null;
+  age: number;
+  height_cm: number;
+  weight_kg: number;
+  activity_level: ActivityLevel;
+  goal_mode: GoalMode;
+}): {
+  bmr: number;
+  maintenance_kcal: number;
+  kcal_target: number;
+  protein_g: number;
+  fat_g: number;
+  carbs_g: number;
+  water_goal_ml: number;
+} {
+  const weight = clamp(Number(input.weight_kg) || 70, 35, 250);
+  const height = clamp(Number(input.height_cm) || 170, 130, 225);
+  const age = clamp(Number(input.age) || 35, 14, 95);
+  const sexOffset = input.sex === "female" ? -161 : input.sex === "male" ? 5 : -78;
+  const bmr = 10 * weight + 6.25 * height - 5 * age + sexOffset;
+  const factor = ACTIVITY_FACTORS[input.activity_level] ?? 1.2;
+  const maintenance = Math.round((bmr * factor) / 10) * 10;
+
+  let target = maintenance;
+  if (input.goal_mode === "lose") target = Math.max(input.sex === "female" ? 1250 : 1500, Math.round((maintenance * 0.82) / 10) * 10);
+  else if (input.goal_mode === "gain") target = Math.round((maintenance * 1.1) / 10) * 10;
+
+  // Protein: ~1.5 g/kg for loss/muscle protection, ~1.35 g/kg otherwise, capped safely
+  const proteinPerKg = input.goal_mode === "lose" ? 1.55 : input.goal_mode === "gain" ? 1.65 : 1.35;
+  const protein_g = Math.round(clamp(weight * proteinPerKg, 65, 210));
+  const fat_g = Math.round(clamp((target * 0.28) / 9, 45, 110));
+  const carbs_g = Math.round(Math.max(60, (target - protein_g * 4 - fat_g * 9) / 4));
+  const water_goal_ml = Math.round(clamp(weight * 30, 1500, 3500) / 50) * 50;
+
+  return {
+    bmr: Math.round(bmr),
+    maintenance_kcal: maintenance,
+    kcal_target: target,
+    protein_g,
+    fat_g,
+    carbs_g,
+    water_goal_ml,
+  };
 }

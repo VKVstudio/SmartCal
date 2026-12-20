@@ -1,35 +1,139 @@
 import { demoCoachAdvice, mondayOf, needsRecovery, type CoachContext } from "../../../shared/coach";
 import { ADVICE_SYSTEM_PROMPT, adviceUserPrompt } from "../../../shared/prompts";
+import { sanitizeRussianText } from "../../../shared/sanitize";
 import { isDemoAi } from "../../lib/env";
 import { json, withUser } from "../../lib/handler";
 import { readJson } from "../../lib/http";
 import { completeText } from "../../lib/openrouter";
+import { enforceAiRateLimit } from "../../lib/ratelimit";
 import {
   getCheckin,
+  getCoachCache,
+  getCycleLog,
   getHealthProfile,
   getSettings,
   getSummary,
   getWorkoutPlan,
+  medicalFlagsSummary,
   recentFoodNames,
+  saveCoachCache,
   userToday,
 } from "../../lib/store";
 import { sanitizeText } from "../../lib/validate";
 
+const CYCLE_LABEL: Record<string, string> = {
+  menstrual: "менструальная фаза (важно больше железа, воды и тепла)",
+  follicular: "фолликулярная фаза (обычно больше энергии)",
+  ovulation: "овуляция (высокая энергия)",
+  luteal: "лютеиновая фаза (возможен повышенный аппетит и задержка воды — поддержи мягко)",
+};
+
+function shortHash(input: string): string {
+  let h = 2166136261;
+  for (let i = 0; i < input.length; i++) {
+    h ^= input.charCodeAt(i);
+    h = Math.imul(h, 16777619);
+  }
+  return (h >>> 0).toString(36);
+}
+
 export const onRequestPost = withUser(async ({ request, env, user }) => {
-  const body = await readJson<{ question?: string }>(request).catch(() => ({ question: "" }));
-  const today = await userToday(env.DB, user.id, env.APP_TIMEZONE || "Asia/Yerevan");
-  const summary = await getSummary(env.DB, user.id, today);
+  const body = await readJson<{ question?: string; force?: boolean; date?: string }>(request).catch(
+    (): { question?: string; force?: boolean; date?: string } => ({}),
+  );
   const settings = await getSettings(env.DB, user.id);
-  const checkin = await getCheckin(env.DB, user.id, today);
+
+  // Module disabled -> zero OpenRouter tokens spent
+  if (!settings.module_coach) {
+    return json({ text: "", demo: false, model: "disabled", disabled: true, cached: false });
+  }
+
+  const today = await userToday(env.DB, user.id, env.APP_TIMEZONE || "Asia/Yerevan");
+  const date = body.date && /^\d{4}-\d{2}-\d{2}$/.test(body.date) ? body.date : today;
+  const force = Boolean(body.force);
+  const question = sanitizeText(body.question, 240);
+
+  const summary = await getSummary(env.DB, user.id, date);
+  const checkin = await getCheckin(env.DB, user.id, date);
   const profile = await getHealthProfile(env.DB, user.id);
-  const plan = await getWorkoutPlan(env.DB, user.id, mondayOf(today));
-  const todayPlan = plan?.days.find((d) => d.date === today);
-  const workoutToday = todayPlan
-    ? `${todayPlan.focus}: ${todayPlan.sessions.map((s) => s.title).join(", ")}`
-    : "план ещё не собран";
-  const ctx: CoachContext & { remainingKcal: number; remainingProtein: number } = {
+  const plan = settings.module_workouts ? await getWorkoutPlan(env.DB, user.id, mondayOf(date), today) : null;
+  const todayPlan = plan?.days.find((d) => d.date === date);
+  const workoutToday = !settings.module_workouts
+    ? "модуль тренировок выключен"
+    : todayPlan
+      ? `${todayPlan.focus}: ${todayPlan.sessions.map((s) => s.title).join(", ")}`
+      : "план ещё не собран";
+  const medicalFlags = settings.module_medical ? await medicalFlagsSummary(env.DB, user.id) : "";
+  const cycle = settings.module_cycle ? await getCycleLog(env.DB, user.id, date) : null;
+  const cycleNote = cycle && CYCLE_LABEL[cycle.phase] ? CYCLE_LABEL[cycle.phase] : "";
+
+  const mealTypeRu: Record<string, string> = {
+    breakfast: "завтрак",
+    lunch: "обед",
+    dinner: "ужин",
+    snack: "перекус",
+  };
+  const eatenList = summary.meals
+    .map((m) => `${mealTypeRu[m.meal_type] || "приём"}: ${m.items.map((it) => `${it.name} ${Math.round(it.grams)} г`).join(", ")}`)
+    .join("; ");
+
+  const stateHash = shortHash(
+    JSON.stringify([
+      date,
+      summary.targets,
+      summary.eaten,
+      summary.steps,
+      summary.water_ml,
+      checkin?.energy,
+      checkin?.mood,
+      checkin?.sleep_hours,
+      checkin?.sleep_quality,
+      checkin?.soreness,
+      settings.holiday_mode,
+      profile.allergies,
+      profile.disliked_foods,
+      profile.favorite_foods,
+      profile.preferred_cuisines,
+      workoutToday,
+      medicalFlags,
+      cycleNote,
+      question,
+    ]),
+  );
+
+  // Return cached advice when not forced (never stick indefinitely on demo-fallback!)
+  const cached = await getCoachCache(env.DB, user.id, date);
+  const isFallbackCache = cached?.model === "demo-fallback";
+  if (!force && cached && !isFallbackCache && (cached.state_hash === stateHash || (settings.coach_manual_only && !question))) {
+    return json({
+      text: sanitizeRussianText(cached.advice_text),
+      demo: cached.model.startsWith("demo"),
+      model: cached.model,
+      cached: true,
+      updated_at: cached.created_at,
+    });
+  }
+
+  // If coach_manual_only is on and user did not click refresh, don't spend tokens automatically
+  if (!force && settings.coach_manual_only && !question) {
+    return json({
+      text: "",
+      demo: false,
+      model: "manual-wait",
+      cached: false,
+    });
+  }
+
+  const ctx: CoachContext & {
+    remainingKcal: number;
+    remainingProtein: number;
+    remainingFat: number;
+    remainingCarbs: number;
+    eatenList: string;
+    allergies: string;
+  } = {
     displayName: user.display_name,
-    weekStart: mondayOf(today),
+    weekStart: mondayOf(date),
     kcalTarget: summary.targets.kcal,
     proteinTarget: summary.targets.protein_g,
     avgKcal: summary.eaten.kcal,
@@ -37,6 +141,7 @@ export const onRequestPost = withUser(async ({ request, env, user }) => {
     weightTrendKg: null,
     avgSteps: summary.steps,
     stepsGoalMin: settings.steps_goal_min,
+    stepsGoalMax: settings.steps_goal_max,
     holidayMode: settings.holiday_mode,
     profile,
     checkin,
@@ -44,39 +149,87 @@ export const onRequestPost = withUser(async ({ request, env, user }) => {
     loggedDays: summary.meals.length ? 1 : 0,
     remainingKcal: summary.remaining.kcal,
     remainingProtein: summary.remaining.protein_g,
+    remainingFat: summary.remaining.fat_g,
+    remainingCarbs: summary.remaining.carbs_g,
+    eatenList,
+    allergies: profile.allergies,
   };
 
   if (isDemoAi(env)) {
-    return json({ text: demoCoachAdvice(ctx), demo: true, model: "demo-local" });
+    const text = sanitizeRussianText(demoCoachAdvice(ctx));
+    await saveCoachCache(env.DB, user.id, date, stateHash, text, "demo-local");
+    return json({ text, demo: true, model: "demo-local", cached: false });
   }
 
+  await enforceAiRateLimit(env.DB, user.id, env);
+
+  const bannedRecent = `${profile.allergies || ""} ${profile.disliked_foods || ""}`.toLowerCase();
+  const safeRecentFoods = ctx.recentFoods.filter((name) => {
+    const low = name.toLowerCase();
+    return !bannedRecent
+      .split(/[,;\n]+/)
+      .map((t) => t.trim())
+      .filter((t) => t.length >= 3)
+      .some((t) => low.includes(t));
+  });
+
   try {
-    const completion = await completeText(env, [
-      { role: "system", content: ADVICE_SYSTEM_PROMPT },
-      {
-        role: "user",
-        content: adviceUserPrompt({
-          timeNow: new Date().toISOString(),
-          kcalTarget: summary.targets.kcal,
-          proteinTarget: summary.targets.protein_g,
-          eatenKcal: summary.eaten.kcal,
-          eatenProtein: summary.eaten.protein_g,
-          eatenFat: summary.eaten.fat_g,
-          eatenCarbs: summary.eaten.carbs_g,
-          steps: summary.steps,
-          holidayMode: settings.holiday_mode,
-          maintenanceKcal: settings.maintenance_kcal,
-          usualFoods: ctx.recentFoods.join(", "),
-          checkin: checkin
-            ? `энергия ${checkin.energy}/5, настроение ${checkin.mood}/5, сон ${checkin.sleep_hours ?? "?"} ч${needsRecovery(ctx) ? ", нужен мягкий день" : ""}`
-            : "чек-ина ещё не было",
-          workoutToday,
-          question: sanitizeText(body.question, 240),
-        }),
-      },
-    ]);
-    return json({ text: completion.text, demo: false, model: completion.model });
+    const timeStr = new Intl.DateTimeFormat("ru-RU", {
+      timeZone: settings.timezone || "Asia/Yerevan",
+      hour: "2-digit",
+      minute: "2-digit",
+    }).format(new Date());
+
+    const completion = await completeText(
+      env,
+      [
+        { role: "system", content: ADVICE_SYSTEM_PROMPT },
+        {
+          role: "user",
+          content: adviceUserPrompt({
+            timeNow: timeStr,
+            kcalTarget: summary.targets.kcal,
+            proteinTarget: summary.targets.protein_g,
+            fatTarget: summary.targets.fat_g,
+            carbsTarget: summary.targets.carbs_g,
+            eatenKcal: summary.eaten.kcal,
+            eatenProtein: summary.eaten.protein_g,
+            eatenFat: summary.eaten.fat_g,
+            eatenCarbs: summary.eaten.carbs_g,
+            remainingKcal: summary.remaining.kcal,
+            remainingProtein: summary.remaining.protein_g,
+            remainingFat: summary.remaining.fat_g,
+            remainingCarbs: summary.remaining.carbs_g,
+            eatenList,
+            steps: summary.steps,
+            stepsGoalMin: settings.steps_goal_min,
+            stepsGoalMax: settings.steps_goal_max,
+            waterMl: summary.water_ml,
+            waterGoalMl: settings.water_goal_ml,
+            holidayMode: settings.holiday_mode,
+            maintenanceKcal: settings.maintenance_kcal,
+            allergies: profile.allergies,
+            dislikedFoods: profile.disliked_foods,
+            favoriteFoods: profile.favorite_foods || safeRecentFoods.join(", "),
+            cuisines: profile.preferred_cuisines || profile.dietary_notes,
+            medicalFlags,
+            cycleNote,
+            checkin: checkin
+              ? `энергия ${checkin.energy}/5, настроение ${checkin.mood}/5, сон ${checkin.sleep_hours ?? "не указан"} ч, качество сна ${checkin.sleep_quality ?? "не указано"}/5, усталость мышц ${checkin.soreness ?? "не указана"}/5${needsRecovery(ctx) ? ", сегодня лучше бережнее" : ""}`
+              : "чек-ин сегодня ещё не отмечен",
+            workoutToday,
+            question,
+          }),
+        },
+      ],
+      { task: "text", temperature: 0.45, maxTokens: 320 },
+    );
+    const clean = sanitizeRussianText(completion.text);
+    await saveCoachCache(env.DB, user.id, date, stateHash, clean, completion.model);
+    return json({ text: clean, demo: false, model: completion.model, cached: false });
   } catch {
-    return json({ text: demoCoachAdvice(ctx), demo: true, model: "demo-fallback" });
+    const text = sanitizeRussianText(demoCoachAdvice(ctx));
+    // Do NOT persist transient fallback failures into coach_cache forever
+    return json({ text, demo: true, model: "demo-fallback", cached: false });
   }
 });

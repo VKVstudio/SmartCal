@@ -1,12 +1,22 @@
 import "./styles.css";
 import { client, ApiError } from "./api";
-import { escapeHtml, n0, n1, parseGrams, pct, ruDate, ruTime } from "./format";
+import { escapeHtml, parseGrams } from "./format";
+import { icons } from "./icons";
 import { compressImage, validateImageFile } from "./image";
-import { imageTypeLabel, mealTypeLabel, ru } from "./i18n/ru";
-import { applyPortionMath, capitalizeDishName, roundTotals, sumItems } from "../shared/nutrition";
-import { canSavePhotoDraft } from "../shared/photo";
-import { PASSWORD_MAX_LENGTH } from "../shared/password";
+import { ru } from "./i18n/ru";
+import { enqueueAction, flushQueue, loadQueue } from "./offline";
 import { canListen, listenRu, speakRu } from "./speech";
+import { applyVariantProfile, createOilItem, suggestProteinBoosters } from "../shared/foods";
+import { addDaysIso, applyPortionMath, calculateMifflinTargets, capitalizeDishName, roundTotals, suggestMealType, sumItems } from "../shared/nutrition";
+import { PASSWORD_MAX_LENGTH } from "../shared/password";
+import { canSavePhotoDraft } from "../shared/photo";
+import { ruDate } from "./format";
+import { avatarInitial, loginView, onboardingView } from "./views/login";
+import { profileView } from "./views/profile";
+import { progressView } from "./views/progress";
+import { sheetView, type SheetType } from "./views/sheets";
+import { kbjuLine, sourceBadge, todayView } from "./views/today";
+import { workoutsView } from "./views/workouts";
 
 type Tab = "today" | "workouts" | "progress" | "profile";
 
@@ -20,18 +30,33 @@ const state: {
   history: any;
   historyDays: 7 | 30;
   healthProfile: any;
+  medicalMarkers: any[];
+  labDraft: any[] | null;
+  favorites: any[];
   accounts: Array<{ username: string; display_name: string }>;
   selectedUser: string;
+  showPassword: boolean;
+  selectedDate: string;
   draft: any;
+  baseDraftItems: any[];
+  fractionPct: number;
   mealType: string;
   advice: string;
-  loading: boolean;
-  sheet: "photo" | "text" | "voice" | "review" | null;
-  photoComment: string;
+  adviceLoading: boolean;
+  adviceCached: boolean;
+  sheet: SheetType;
   photoMode: "auto" | "plate" | "label";
+  photoComment: string;
+  photoBlob: Blob | null;
+  photoPreviewUrl: string | null;
+  selectedChips: string[];
   textValue: string;
+  recalcText: string;
   listening: boolean;
+  aiBusyLabel: string | null;
   deleteConfirmMealId: number | null;
+  offline: boolean;
+  syncing: boolean;
 } = {
   tab: "today",
   me: null,
@@ -42,53 +67,175 @@ const state: {
   history: null,
   historyDays: 7,
   healthProfile: null,
+  medicalMarkers: [],
+  labDraft: null,
+  favorites: [],
   accounts: [],
-  selectedUser: "valerii",
+  selectedUser: readLastUser(),
+  showPassword: false,
+  selectedDate: localTodayIso(),
   draft: null,
-  mealType: guessMealType(),
+  baseDraftItems: [],
+  fractionPct: 100,
+  mealType: "lunch",
   advice: "",
-  loading: false,
+  adviceLoading: false,
+  adviceCached: false,
   sheet: null,
-  photoComment: "",
   photoMode: "auto",
+  photoComment: "",
+  photoBlob: null,
+  photoPreviewUrl: null,
+  selectedChips: [],
   textValue: "",
+  recalcText: "",
   listening: false,
+  aiBusyLabel: null,
   deleteConfirmMealId: null,
+  offline: typeof navigator !== "undefined" ? !navigator.onLine : false,
+  syncing: false,
 };
 
-const gramTimers = new Map<string, number>();
+const LAST_USER_KEY = "smartcal_last_user";
+let cleanupConfirmUntil = 0;
 
+function readLastUser(): string {
+  try {
+    return localStorage.getItem(LAST_USER_KEY) || "valerii";
+  } catch {
+    return "valerii";
+  }
+}
+
+function saveLastUser(username: string): void {
+  try {
+    localStorage.setItem(LAST_USER_KEY, username);
+  } catch {}
+}
+
+function parseLocaleNum(value: unknown): number {
+  const s = String(value ?? "").trim().replace(",", ".");
+  if (!s) return NaN;
+  return Number(s);
+}
+
+function resetUserState() {
+  clearPhotoPreview();
+  state.me = null;
+  state.summary = null;
+  state.habits = null;
+  state.checkin = null;
+  state.plan = null;
+  state.history = null;
+  state.healthProfile = null;
+  state.medicalMarkers = [];
+  state.labDraft = null;
+  state.favorites = [];
+  state.draft = null;
+  state.baseDraftItems = [];
+  state.fractionPct = 100;
+  state.advice = "";
+  state.adviceCached = false;
+  state.adviceLoading = false;
+  state.sheet = null;
+  state.photoComment = "";
+  state.textValue = "";
+  state.recalcText = "";
+  state.listening = false;
+  state.aiBusyLabel = null;
+  state.deleteConfirmMealId = null;
+  state.tab = "today";
+}
+
+function localTodayIso(): string {
+  const d = new Date();
+  const y = d.getFullYear();
+  const m = String(d.getMonth() + 1).padStart(2, "0");
+  const day = String(d.getDate()).padStart(2, "0");
+  return `${y}-${m}-${day}`;
+}
+
+const gramTimers = new Map<string, number>();
 const app = document.querySelector<HTMLDivElement>("#app")!;
 
-function guessMealType(): string {
-  const h = new Date().getHours();
-  if (h < 11) return "breakfast";
-  if (h < 16) return "lunch";
-  if (h < 21) return "dinner";
-  return "snack";
+function applyTheme(mode = state.me?.settings?.theme || "light") {
+  const prefersDark = window.matchMedia?.("(prefers-color-scheme: dark)").matches;
+  const effective = mode === "auto" ? (prefersDark ? "dark" : "light") : mode;
+  document.documentElement.dataset.theme = effective === "dark" ? "dark" : "light";
 }
 
 function toast(message: string) {
   document.querySelector(".toast")?.remove();
   const el = document.createElement("div");
   el.className = "toast";
+  el.setAttribute("role", "status");
   el.textContent = message;
   document.body.append(el);
-  setTimeout(() => el.remove(), 2400);
+  window.setTimeout(() => el.remove(), 2800);
+}
+
+function smartDefaultMealType(): string {
+  const existing = (state.summary?.meals || []).map((m: any) => m.meal_type);
+  return suggestMealType(new Date().getHours(), existing);
+}
+
+async function syncOfflineIfNeeded() {
+  const uid = state.me?.user?.id;
+  if (!uid || !navigator.onLine || state.syncing) return;
+  if (!loadQueue(uid).length) return;
+  state.syncing = true;
+  render();
+  try {
+    const res = await flushQueue(uid);
+    if (res.synced > 0) {
+      toast(`Отправлено записей из очереди: ${res.synced}`);
+      await refreshDay();
+    }
+  } finally {
+    state.syncing = false;
+    render();
+  }
 }
 
 async function boot() {
   if ("serviceWorker" in navigator) {
     navigator.serviceWorker.register("/sw.js").catch(() => {});
   }
+  window.addEventListener("online", () => {
+    state.offline = false;
+    syncOfflineIfNeeded().catch(() => {});
+    render();
+  });
+  window.addEventListener("offline", () => {
+    state.offline = true;
+    render();
+  });
+  document.addEventListener("visibilitychange", () => {
+    if (document.visibilityState === "visible") syncOfflineIfNeeded().catch(() => {});
+  });
+  document.addEventListener("paste", handleDesktopPaste);
+  document.addEventListener("keydown", (e) => {
+    if (e.key === "Escape" && state.sheet && !state.aiBusyLabel) {
+      clearPhotoPreview();
+      state.sheet = null;
+      render();
+    }
+  });
+
   try {
     state.me = await client.me();
-    await refreshAll();
+    state.healthProfile = state.me.health_profile || null;
+    state.selectedDate = state.me.today || state.selectedDate;
+    applyTheme(state.me.settings?.theme || "light");
+    await syncOfflineIfNeeded();
+    await refreshDay();
+    if (state.tab === "workouts" && !state.me.settings?.module_workouts) state.tab = "today";
   } catch (err) {
     if (err instanceof ApiError && err.status === 401) {
       const data = await client.accounts().catch(() => ({ accounts: [] }));
       state.accounts = data.accounts;
       state.me = null;
+      applyTheme("light");
     } else {
       toast(ru.errorGeneric);
     }
@@ -96,518 +243,246 @@ async function boot() {
   render();
 }
 
-async function refreshAll() {
+async function refreshDay(date = state.selectedDate) {
+  state.selectedDate = date;
+  const s = state.me?.settings || {};
   const [summary, habits, checkin, plan] = await Promise.all([
-    client.summary(),
-    client.habits(),
-    client.checkinGet(),
-    client.planGet(),
+    client.summary(date),
+    s.module_missions !== false ? client.habits(date).catch(() => null) : Promise.resolve(null),
+    client.checkinGet(date).catch(() => ({ checkin: null })),
+    s.module_workouts !== false ? client.planGet().catch(() => ({ plan: null })) : Promise.resolve({ plan: null }),
   ]);
   state.summary = summary;
   state.habits = habits;
   state.checkin = checkin.checkin;
   state.plan = plan.plan;
-  if (!state.advice) {
-    const advice = await client.advice().catch(() => null);
-    if (advice?.text) {
-      state.advice = advice.text;
-      if (state.me?.settings?.advice_voice) speakRu(advice.text);
+  state.mealType = smartDefaultMealType();
+
+  if (summary.advice) {
+    state.advice = summary.advice;
+    state.adviceCached = true;
+  } else if (s.module_coach !== false && !s.coach_manual_only && !state.advice) {
+    fetchCoachAdvice(false).catch(() => {});
+  } else {
+    state.advice = summary.advice || "";
+    state.adviceCached = Boolean(summary.advice);
+  }
+}
+
+async function fetchCoachAdvice(force: boolean) {
+  if (state.me?.settings?.module_coach === false) return;
+  state.adviceLoading = true;
+  render();
+  try {
+    const res = await client.advice({ force, date: state.selectedDate });
+    if (res?.disabled) {
+      state.advice = "";
+      state.adviceCached = false;
+    } else if (res?.text) {
+      state.advice = res.text;
+      state.adviceCached = Boolean(res.cached);
+      if (force && state.me?.settings?.advice_voice) speakRu(res.text);
     }
+  } catch (err) {
+    toast(err instanceof Error ? err.message : ru.errorGeneric);
+  } finally {
+    state.adviceLoading = false;
+    render();
+  }
+}
+
+function clearPhotoPreview() {
+  if (state.photoPreviewUrl) URL.revokeObjectURL(state.photoPreviewUrl);
+  state.photoPreviewUrl = null;
+  state.photoBlob = null;
+  state.selectedChips = [];
+  state.photoComment = "";
+}
+
+async function handleSelectedPhotoFile(file: File) {
+  const invalid = validateImageFile(file);
+  if (invalid) {
+    toast(invalid);
+    return;
+  }
+  try {
+    const blob = await compressImage(file);
+    clearPhotoPreview();
+    state.photoBlob = blob;
+    state.photoPreviewUrl = URL.createObjectURL(blob);
+    state.sheet = "photo";
+    render();
+  } catch (err) {
+    toast(err instanceof Error ? err.message : ru.errorGeneric);
+  }
+}
+
+function handleDesktopPaste(event: ClipboardEvent) {
+  if (!state.me || state.sheet === "review") return;
+  const items = event.clipboardData?.items;
+  if (!items) return;
+  for (const item of items) {
+    if (item.type.startsWith("image/")) {
+      const file = item.getAsFile();
+      if (file) {
+        event.preventDefault();
+        handleSelectedPhotoFile(file);
+      }
+      return;
+    }
+  }
+}
+
+function buildPhotoComment(): string {
+  const raw = app.querySelector<HTMLTextAreaElement>("#photo-comment")?.value ?? state.photoComment;
+  const parts = [...state.selectedChips, raw.trim()].filter(Boolean);
+  return parts.join(", ");
+}
+
+async function runPhotoAnalyze(skipNotes: boolean) {
+  if (!state.photoBlob) return;
+  const comment = skipNotes ? "" : buildPhotoComment();
+  state.aiBusyLabel = ru.aiWorkingTitle;
+  render();
+  try {
+    const draft = await client.analyzePhoto(state.photoBlob, comment, state.photoMode);
+    if (!canSavePhotoDraft(draft)) {
+      toast(draft.reject_message || draft.notes || "Не получилось разобрать фото. Выбери другой снимок.");
+      return;
+    }
+    state.draft = draft;
+    state.baseDraftItems = JSON.parse(JSON.stringify(draft.items || []));
+    state.fractionPct = 100;
+    state.recalcText = "";
+    state.mealType = smartDefaultMealType();
+    clearPhotoPreview();
+    state.sheet = "review";
+  } catch (err) {
+    toast(err instanceof Error ? err.message : ru.errorGeneric);
+  } finally {
+    state.aiBusyLabel = null;
+    render();
   }
 }
 
 function render() {
   if (!state.me) {
-    app.innerHTML = loginView();
+    app.innerHTML = loginView({
+      accounts: state.accounts,
+      selectedUser: state.selectedUser,
+      showPassword: state.showPassword,
+    });
     bindLogin();
     return;
   }
   if (!state.me.user.onboarding_complete) {
-    app.innerHTML = onboardingView();
+    app.innerHTML = onboardingView(state.me.user);
     bindOnboarding();
     return;
   }
+
+  const s = state.me.settings || {};
+  const tabs: Array<{ id: Tab; label: string; icon: string }> = [
+    { id: "today", label: ru.today, icon: icons.today(19) },
+    ...(s.module_workouts !== false ? [{ id: "workouts" as Tab, label: ru.workouts, icon: icons.workouts(19) }] : []),
+    { id: "progress", label: ru.progress, icon: icons.progress(19) },
+    { id: "profile", label: ru.profile, icon: icons.profile(19) },
+  ];
+  if (!tabs.some((t) => t.id === state.tab)) state.tab = "today";
+
   app.innerHTML = `
     <div class="shell">
       <header class="topbar">
-        <div class="brand"><strong>${ru.app}</strong><span class="account-name">${escapeHtml(state.me.user.display_name)}</span><span class="tagline">${ru.tagline}</span></div>
-        <div class="who">${escapeHtml(state.me.user.display_name)}</div>
+        <div class="brand-group">
+          ${icons.logo(34)}
+          <div>
+            <strong>${ru.app}</strong>
+            <span class="tagline">${ru.tagline}</span>
+          </div>
+        </div>
+        <button type="button" class="avatar-pill" data-tab="profile" aria-label="Открыть профиль">
+          <span class="avatar-dot">${escapeHtml(avatarInitial(state.me.user.display_name))}</span>
+          <span>${escapeHtml(state.me.user.display_name)}</span>
+        </button>
       </header>
+
+      ${state.offline ? `<div class="banner offline">${ru.offlineBanner}</div>` : ""}
+      ${state.syncing ? `<div class="banner offline">${ru.syncingBanner}</div>` : ""}
       ${state.me.demo_ai ? `<div class="banner">${ru.demoBanner}</div>` : ""}
-      <nav class="nav">
-        ${navBtn("today", ru.today)}
-        ${navBtn("workouts", ru.workouts)}
-        ${navBtn("progress", ru.progress)}
-        ${navBtn("profile", ru.profile)}
+
+      <nav class="nav" aria-label="Навигация">
+        ${tabs
+          .map(
+            (t) =>
+              `<button type="button" data-tab="${t.id}" class="${state.tab === t.id ? "on" : ""}">${t.icon}<span>${t.label}</span></button>`,
+          )
+          .join("")}
       </nav>
-      <main>${view()}</main>
+      <main>${renderView()}</main>
     </div>
-    ${sheetView()}
+    ${sheetView({
+      sheet: state.sheet,
+      draft: state.draft,
+      mealType: state.mealType,
+      photoMode: state.photoMode,
+      photoComment: state.photoComment,
+      photoPreviewUrl: state.photoPreviewUrl,
+      selectedChips: state.selectedChips,
+      textValue: state.textValue,
+      recalcText: state.recalcText,
+      listening: state.listening,
+      aiBusyLabel: state.aiBusyLabel,
+      favorites: state.favorites,
+      summary: state.summary,
+      healthProfile: state.healthProfile,
+      fractionPct: state.fractionPct,
+    })}
   `;
+
+  document.body.classList.toggle("sheet-open", Boolean(state.sheet || state.aiBusyLabel));
   bindShell();
 }
 
-function navBtn(tab: Tab, label: string) {
-  return `<button data-tab="${tab}" class="${state.tab === tab ? "on" : ""}">${label}</button>`;
-}
-
-function view() {
-  if (state.tab === "workouts") return workoutsView();
-  if (state.tab === "progress") return progressView();
-  if (state.tab === "profile") return profileView();
-  return todayView();
-}
-
-function loginView() {
-  const accounts = state.accounts.length
-    ? state.accounts
-    : [
-        { username: "valerii", display_name: "Валерий" },
-        { username: "user2", display_name: "Второй пользователь" },
-      ];
-  return `
-    <div class="login">
-      <form class="card login-card stack" id="login-form">
-        <div class="brand"><strong>${ru.app}</strong><span>${ru.loginHint}</span></div>
-        <h2>${ru.loginTitle}</h2>
-        ${accounts
-          .map(
-            (acc) =>
-              `<button type="button" class="account ${state.selectedUser === acc.username ? "on" : ""}" data-user="${acc.username}">${escapeHtml(acc.display_name)}<div class="muted">@${escapeHtml(acc.username)}</div></button>`,
-          )
-          .join("")}
-        <input class="visually-hidden" type="text" name="username" autocomplete="username" value="${escapeHtml(state.selectedUser)}" tabindex="-1" aria-hidden="true" />
-        <label>${ru.password}<input class="field" type="password" name="pin" autocomplete="current-password" maxlength="${PASSWORD_MAX_LENGTH}" spellcheck="false" autocapitalize="off" autocorrect="off" /></label>
-        <button class="btn block" type="submit">${ru.enter}</button>
-      </form>
-    </div>
-  `;
-}
-
-function onboardingView() {
-  return `
-    <div class="login">
-      <form class="card login-card stack" id="onboard-form">
-        <h2>${ru.onboardingTitle}</h2>
-        <p class="muted">Пара цифр — и можно записывать еду. Потом всё можно поменять.</p>
-        <label>Имя<input class="field" name="display_name" value="${escapeHtml(state.me.user.display_name)}" /></label>
-        <label>Рост, см<input class="field" name="height_cm" inputmode="decimal" /></label>
-        <label>Вес, кг<input class="field" name="weight_kg" inputmode="decimal" /></label>
-        <label>Год рождения<input class="field" name="birth_year" inputmode="numeric" /></label>
-        <label>Калории<input class="field" name="kcal_target" value="1800" /></label>
-        <label>Белок, г<input class="field" name="protein_g" value="120" /></label>
-        <button class="btn block" type="submit">Поехали</button>
-      </form>
-    </div>
-  `;
-}
-
-function todayView() {
-  const s = state.summary;
-  if (!s) return `<div class="card">${ru.loading}</div>`;
-  const eaten = s.eaten.kcal;
-  const target = s.targets.kcal;
-  const ring = pct(eaten, target);
-  const meals = ["breakfast", "lunch", "dinner", "snack"]
-    .map((type) => mealGroup(type, s.meals.filter((m: any) => m.meal_type === type)))
-    .join("");
-  const habits = state.habits;
-  return `
-    <div class="bento">
-      <section class="card span-7">
-        <div class="spread"><h2>${ru.today}</h2><span class="muted">${ruDate(s.date)}${s.holiday_mode ? " · праздники" : ""}</span></div>
-        <div class="kcal-wrap">
-          <div class="ring" style="--p:${ring}"><div><strong>${n0(s.remaining.kcal)}</strong><span class="muted">${ru.remaining}</span></div></div>
-          <div>
-            <div class="spread"><span>${ru.eaten}</span><strong>${n0(eaten)} / ${n0(target)} ${ru.kcal}</strong></div>
-            <div class="macros">
-              ${macro(ru.protein, s.eaten.protein_g, s.targets.protein_g, "p")}
-              ${macro(ru.fat, s.eaten.fat_g, s.targets.fat_g, "f")}
-              ${macro(ru.carbs, s.eaten.carbs_g, s.targets.carbs_g, "c")}
-            </div>
-          </div>
-        </div>
-      </section>
-      <section class="card span-5">
-        <h3>Записать еду</h3>
-        <div class="capture">
-          <button class="tile-btn photo" data-open="photo">${ru.photo}<small>тарелка</small></button>
-          <button class="tile-btn voice" data-open="voice">${ru.voice}<small>по-русски</small></button>
-          <button class="tile-btn text" data-open="text">${ru.text}<small>фраза</small></button>
-        </div>
-      </section>
-      <section class="card span-7">
-        <div class="spread"><h3>Дневник</h3><span class="muted" data-day-kcal>${kbjuLine(s.eaten)}</span></div>
-        ${s.meals.length ? meals : `<p class="muted">${ru.emptyMeals}</p>`}
-      </section>
-      <section class="card span-5 stack">
-        <h3>${ru.checkin}</h3>
-        <p class="muted">${state.checkin ? "Чек-ин уже есть, можно обновить." : ru.checkinHint}</p>
-        ${checkinForm()}
-      </section>
-      <section class="card span-4 stack">
-        <h3>${ru.weight} и ${ru.steps.toLowerCase()}</h3>
-        <form id="weight-form" class="row"><input class="field" name="weight" inputmode="decimal" placeholder="${s.weight_kg ?? state.me.user.weight_kg ?? "кг"}" /><button class="btn secondary">${ru.save}</button></form>
-        <form id="steps-form" class="row"><input class="field" name="steps" inputmode="numeric" placeholder="${s.steps ?? "шаги"}" /><button class="btn secondary">${ru.save}</button></form>
-        <p class="muted">Цель шагов: ${n0(s.targets.steps_goal_min)}–${n0(s.targets.steps_goal_max)}</p>
-      </section>
-      <section class="card span-4">
-        <h3>Ритм</h3>
-        <div class="streaks">
-          <div class="streak"><strong>${habits?.logging_streak ?? 0}</strong>${ru.streakLog}</div>
-          <div class="streak"><strong>${habits?.protein_streak ?? 0}</strong>${ru.streakProtein}</div>
-          <div class="streak"><strong>${habits?.activity_streak ?? 0}</strong>${ru.streakMove}</div>
-        </div>
-        <div class="habit-ring" style="margin-top:10px">
-          ${habitDot("Еда", habits?.ring?.meals)}
-          ${habitDot("Белок", habits?.ring?.protein)}
-          ${habitDot("Ход", habits?.ring?.activity)}
-          ${habitDot("Чек-ин", habits?.ring?.checkin)}
-        </div>
-        <p class="muted" style="margin-top:10px">${escapeHtml(habits?.cheer || "")}</p>
-      </section>
-      <section class="card span-4 stack">
-        <h3>${ru.coach}</h3>
-        <p>${escapeHtml(state.advice || "Сейчас соберу короткий совет.")}</p>
-        <button class="btn secondary" id="refresh-advice">Обновить совет</button>
-        <button class="btn ghost" data-tab="workouts">Открыть план движения</button>
-      </section>
-      <section class="card span-12">
-        <h3>${ru.missions}</h3>
-        ${(habits?.missions || []).map((m: any) => `<div>${m.done ? "●" : "○"} ${escapeHtml(m.title)}</div>`).join("")}
-        <div style="margin-top:10px">${(habits?.badges || []).map((b: any) => `<span class="badge ${b.earned ? "on" : ""}">${escapeHtml(b.title)}</span>`).join("")}</div>
-      </section>
-    </div>
-  `;
-}
-
-function habitDot(label: string, on: boolean) {
-  return `<div class="habit-dot ${on ? "on" : ""}">${label}</div>`;
-}
-
-function macro(label: string, value: number, target: number, cls: string) {
-  return `<div class="macro"><label><span>${label}</span><span>${n1(value)} / ${n0(target)} г</span></label><div class="bar ${cls}"><i style="width:${pct(value, target)}%"></i></div></div>`;
-}
-
-function sourceBadge(source: string) {
-  const label = source === "label" ? ru.sourceLabel : ru.sourceEstimated;
-  return `<span class="source-badge ${source === "label" ? "label" : ""}">${label}</span>`;
-}
-
-function kbjuLine(item: { kcal: number; protein_g: number; fat_g: number; carbs_g: number }) {
-  return `${n0(item.kcal)}\u00a0ккал · Б\u00a0${n1(item.protein_g)} · Ж\u00a0${n1(item.fat_g)} · У\u00a0${n1(item.carbs_g)}`;
-}
-
-function gramsField(attrs: string, value: number | string) {
-  return `<label class="grams-wrap"><input class="grams-input" ${attrs} value="${value}" inputmode="decimal" min="0.1" step="1" /><span>${ru.gramsUnit}</span></label>`;
-}
-
-function mealGroup(type: string, meals: any[]) {
-  if (!meals.length) return "";
-  return `<div class="meal-group">${meals
-    .map((meal) => {
-      const totals = roundTotals(sumItems(meal.items || []));
-      const time = ruTime(meal.eaten_at);
-      const confirming = state.deleteConfirmMealId === meal.id;
-      return `
-      <article class="meal-card">
-        <div class="spread meal-card-head">
-          <strong>${mealTypeLabel[type]}${time ? ` · ${time}` : ""}</strong>
-          <span class="muted" data-meal-kcal="${meal.id}">${kbjuLine(totals)}</span>
-        </div>
-        ${meal.items
-          .map(
-            (item: any) => `
-          <div class="meal-item">
-            <div>
-              <input class="name-input" data-name="${item.id}" value="${escapeHtml(capitalizeDishName(item.name || ""))}" />
-              <div class="muted" data-item-macros="${item.id}">${kbjuLine(item)} ${sourceBadge(item.source)}</div>
-              ${item.kcal_warning ? `<div class="warn">${ru.labelKcalWarning}</div>` : ""}
-            </div>
-            <div class="row">
-              ${gramsField(`data-grams="${item.id}"`, item.grams)}
-              <button class="btn ghost" data-del-item="${item.id}">×</button>
-            </div>
-          </div>`,
-          )
-          .join("")}
-        <button class="btn ${confirming ? "danger" : "ghost"}" data-del-meal="${meal.id}">${confirming ? ru.deleteMealConfirm : "Удалить приём"}</button>
-      </article>`;
-    })
-    .join("")}</div>`;
-}
-
-function checkinForm() {
-  const c = state.checkin || { energy: 3, mood: 3, sleep_hours: 7, sleep_quality: 3, soreness: 2, notes: "" };
-  return `
-    <form id="checkin-form" class="stack">
-      <div><div class="muted">${ru.energy}</div><div class="scores">${scores("energy", c.energy)}</div></div>
-      <div><div class="muted">${ru.mood}</div><div class="scores">${scores("mood", c.mood)}</div></div>
-      <div class="row">
-        <label style="flex:1">${ru.sleep}<input class="field" name="sleep_hours" value="${c.sleep_hours ?? ""}" inputmode="decimal" /></label>
-        <label style="flex:1">${ru.soreness}<input class="field" name="soreness" value="${c.soreness ?? ""}" inputmode="numeric" /></label>
-      </div>
-      <input type="hidden" name="energy" value="${c.energy}" />
-      <input type="hidden" name="mood" value="${c.mood}" />
-      <button class="btn block" type="submit">Отметить</button>
-    </form>
-  `;
-}
-
-function scores(name: string, value: number) {
-  return [1, 2, 3, 4, 5]
-    .map((n) => `<button type="button" class="score ${Number(value) === n ? "on" : ""}" data-score="${name}" data-value="${n}">${n}</button>`)
-    .join("");
-}
-
-function workoutsView() {
-  const plan = state.plan;
-  return `
-    <div class="bento">
-      <section class="card span-12 stack">
-        <div class="spread"><h2>${ru.workouts}</h2><button class="btn" id="make-plan">${ru.generatePlan}</button></div>
-        <p class="muted">${plan ? escapeHtml(plan.summary) : "Плана ещё нет. Соберём его по еде, шагам и самочувствию."}</p>
-      </section>
-      ${
-        plan
-          ? plan.days
-              .map((day: any) => {
-                const logs = (plan.logs || []).filter((l: any) => l.date === day.date);
-                return `<section class="card span-6"><div class="spread"><h3>${escapeHtml(day.weekday)} · ${escapeHtml(day.focus)}</h3><span class="muted">${ruDate(day.date)}</span></div>
-                ${logs
-                  .map(
-                    (log: any) => `<div class="session ${log.completed ? "done" : ""}"><div><strong>${log.completed ? "✓ " : ""}${escapeHtml(log.title)}</strong><div class="muted">${log.duration_min || "?"} мин · ${escapeHtml(log.notes || "")}</div></div>
-                    <button class="btn ${log.completed ? "secondary" : ""}" data-workout="${log.id}" data-done="${log.completed ? "0" : "1"}">${log.completed ? "Вернуть" : "Отметить"}</button></div>`,
-                  )
-                  .join("")}
-              </section>`;
-              })
-              .join("")
-          : `<section class="card span-12"><p class="muted">Нажми «Собрать план на неделю» — получится ходьба, мягкая сила или восстановление.</p></section>`
-      }
-    </div>
-  `;
-}
-
-function progressView() {
-  const days = state.history?.days || [];
-  return `
-    <div class="bento">
-      <section class="card span-12">
-        <div class="spread">
-          <h2>${ru.progress}</h2>
-          <div class="row">
-            <button class="btn ${state.historyDays === 7 ? "" : "secondary"}" data-days="7">${ru.days7}</button>
-            <button class="btn ${state.historyDays === 30 ? "" : "secondary"}" data-days="30">${ru.days30}</button>
-          </div>
-        </div>
-      </section>
-      <section class="card span-6"><h3>Калории и цель</h3>${chart(days, "kcal", "kcal_target", "#c45c26", "ккал", false)}</section>
-      <section class="card span-6"><h3>Белок</h3>${chart(days, "protein_g", "protein_target", "#3f6b4a", "г", false)}</section>
-      <section class="card span-6"><h3>Вес</h3>${chart(days, "weight_kg", null, "#c8962e", "кг", true)}</section>
-      <section class="card span-6"><h3>Шаги</h3>${chart(days, "steps", null, "#1d1914", "шагов", true)}</section>
-    </div>
-  `;
-}
-
-function chart(days: any[], key: string, targetKey: string | null, color: string, unit: string, skipEmpty: boolean) {
-  if (!days.length) return `<p class="muted">Пока мало данных.</p>`;
-  const pointsRaw = days.map((d, i) => {
-    const raw = d[key];
-    const missing = raw == null || raw === "" || (skipEmpty && Number(raw) === 0);
-    return { i, date: String(d.date), value: missing ? null : Number(raw) };
-  });
-  const known = pointsRaw.filter((p) => p.value != null) as Array<{ i: number; date: string; value: number }>;
-  if (!known.length) return `<p class="muted">Пока нет записей за этот период.</p>`;
-  if (known.length === 1) {
-    return `<div class="chart-meta"><span>${ruDate(known[0].date)}</span><strong>${n1(known[0].value)} ${unit}</strong></div>
-      <p class="muted">Пока одна точка. Добавь ещё дни — появится линия.</p>`;
-  }
-  const target = targetKey ? Number(days[days.length - 1][targetKey] || 0) : 0;
-  const max = Math.max(...known.map((p) => p.value), target, 1);
-  let min = 0;
-  let maxValue = max;
-  if (unit === "кг") {
-    min = Math.min(...known.map((p) => p.value)) - 1.5;
-    maxValue = Math.max(...known.map((p) => p.value), target) + 1.5;
-  }
-  const span = Math.max(maxValue - min, 1);
-  const w = 320;
-  const h = 156;
-  const padX = 22;
-  const padTop = 12;
-  const padBottom = 28;
-  const innerW = w - padX * 2;
-  const innerH = h - padTop - padBottom;
-  const xAt = (i: number) => padX + (days.length === 1 ? innerW / 2 : (i / (days.length - 1)) * innerW);
-  const yAt = (v: number) => padTop + innerH - ((v - min) / span) * innerH;
-  const line = known.map((p) => `${xAt(p.i)},${yAt(p.value)}`).join(" ");
-  const dots = known.map((p) => `<circle cx="${xAt(p.i)}" cy="${yAt(p.value)}" r="3.5" fill="${color}" />`).join("");
-  const targetY = target ? yAt(target) : null;
-  const last = known[known.length - 1];
-  const labels = [days[0], days[Math.floor((days.length - 1) / 2)], days[days.length - 1]]
-    .filter((d, idx, arr) => d && arr.findIndex((x) => x.date === d.date) === idx)
-    .map((d, idx, arr) => {
-      const i = days.findIndex((row) => row.date === d.date);
-      const anchor = idx === 0 ? "start" : idx === arr.length - 1 ? "end" : "middle";
-      return `<text x="${xAt(i)}" y="${h - 8}" text-anchor="${anchor}" font-size="10" fill="#6f675c">${ruDate(d.date)}</text>`;
-    })
-    .join("");
-  return `<div class="chart-meta"><span>${ruDate(days[0].date)} — ${ruDate(days[days.length - 1].date)}</span><strong>${n1(last.value)} ${unit}</strong></div>
-  <svg class="chart" viewBox="0 0 ${w} ${h}" role="img" aria-label="график ${unit}">
-    ${targetY != null ? `<line x1="${padX}" y1="${targetY}" x2="${w - padX}" y2="${targetY}" stroke="#d9cbb3" stroke-dasharray="4 4" />` : ""}
-    <polyline fill="none" stroke="${color}" stroke-width="3" points="${line}" />
-    ${dots}
-    ${labels}
-  </svg>`;
-}
-
-function profileView() {
-  const u = state.me.user;
-  const s = state.me.settings;
-  const p = state.healthProfile || {};
-  return `
-    <div class="bento">
-      <form class="card span-6 stack" id="profile-form">
-        <h2>${ru.profile}</h2>
-        <label>Имя<input class="field" name="display_name" value="${escapeHtml(u.display_name)}" /></label>
-        <label>Рост, см<input class="field" name="height_cm" value="${u.height_cm ?? ""}" /></label>
-        <label>Вес, кг<input class="field" name="weight_kg" value="${u.weight_kg ?? ""}" /></label>
-        <label>Год рождения<input class="field" name="birth_year" value="${u.birth_year ?? ""}" /></label>
-        <button class="btn" type="submit">${ru.save}</button>
-      </form>
-      <form class="card span-6 stack" id="settings-form">
-        <h3>Цели</h3>
-        <label>Калории<input class="field" name="kcal_target" value="${s.kcal_target}" /></label>
-        <label>Белок, г<input class="field" name="protein_g" value="${s.protein_g}" /></label>
-        <label>Жиры, г<input class="field" name="fat_g" value="${s.fat_g}" /></label>
-        <label>Углеводы, г<input class="field" name="carbs_g" value="${s.carbs_g}" /></label>
-        <label>Шаги от<input class="field" name="steps_goal_min" value="${s.steps_goal_min}" /></label>
-        <label>Шаги до<input class="field" name="steps_goal_max" value="${s.steps_goal_max}" /></label>
-        <label>Поддержка, ккал<input class="field" name="maintenance_kcal" value="${s.maintenance_kcal}" /></label>
-        <label class="row"><input type="checkbox" name="holiday_mode" ${s.holiday_mode ? "checked" : ""} /> ${ru.holiday}</label>
-        <label class="row"><input type="checkbox" name="advice_voice" ${s.advice_voice ? "checked" : ""} /> ${ru.voiceTips}</label>
-        <button class="btn" type="submit">${ru.save}</button>
-      </form>
-      <form class="card span-6 stack" id="health-form">
-        <h3>${ru.healthProfile}</h3>
-        <label>Уровень
-          <select class="field" name="fitness_level">
-            ${opt("beginner", "Новичок", p.fitness_level)}${opt("intermediate", "Средний", p.fitness_level)}${opt("advanced", "Опытный", p.fitness_level)}
-          </select>
-        </label>
-        <label>Инвентарь
-          <select class="field" name="equipment">
-            ${opt("walking_only", "Только ходьба", p.equipment)}${opt("home", "Дом", p.equipment)}${opt("gym", "Зал", p.equipment)}
-          </select>
-        </label>
-        <label>Темп
-          <select class="field" name="preferred_pace">
-            ${opt("gentle", "Мягкий", p.preferred_pace)}${opt("moderate", "Средний", p.preferred_pace)}${opt("steady", "Ровный", p.preferred_pace)}
-          </select>
-        </label>
-        <label>Травмы / ограничения<input class="field" name="injuries" value="${escapeHtml(p.injuries || "")}" placeholder="колени, спина…" /></label>
-        <label>Заметки<textarea class="field" name="constraints_notes" rows="2">${escapeHtml(p.constraints_notes || "")}</textarea></label>
-        <label>Питание<input class="field" name="dietary_notes" value="${escapeHtml(p.dietary_notes || "")}" /></label>
-        <button class="btn" type="submit">${ru.save}</button>
-      </form>
-      <form class="card span-6 stack" id="password-form">
-        <h3>Аккаунт</h3>
-        <input class="visually-hidden" type="text" name="username" autocomplete="username" value="${escapeHtml(u.username)}" tabindex="-1" aria-hidden="true" />
-        <label>${ru.currentPassword}<input class="field" type="password" name="current_pin" autocomplete="current-password" maxlength="${PASSWORD_MAX_LENGTH}" spellcheck="false" autocapitalize="off" autocorrect="off" /></label>
-        <label>${ru.newPassword}<input class="field" type="password" name="next_pin" autocomplete="new-password" maxlength="${PASSWORD_MAX_LENGTH}" spellcheck="false" autocapitalize="off" autocorrect="off" /></label>
-        <button class="btn" type="submit">${ru.changePassword}</button>
-        <button class="btn secondary" id="export-json" type="button">${ru.exportJson}</button>
-        <button class="btn secondary" id="export-csv" type="button">${ru.exportCsv}</button>
-        <button class="btn secondary" id="logout" type="button">${ru.logout}</button>
-      </form>
-    </div>
-  `;
-}
-
-function opt(value: string, label: string, current: string) {
-  return `<option value="${value}" ${current === value ? "selected" : ""}>${label}</option>`;
-}
-
-function sheetView() {
-  if (!state.sheet) return "";
-  if (state.sheet === "review") return reviewSheet();
-  if (state.sheet === "photo") {
-    return `<div class="sheet" data-close-sheet><div class="card stack" data-sheet-card>
-      <h3>${ru.photoSheetTitle}</h3>
-      <p class="muted">${ru.photoPickHint}</p>
-      <div class="mode-chips">
-        <button type="button" class="chip ${state.photoMode === "auto" ? "on" : ""}" data-photo-mode="auto">${ru.photoModeAuto}</button>
-        <button type="button" class="chip ${state.photoMode === "plate" ? "on" : ""}" data-photo-mode="plate">${ru.photoModePlate}</button>
-        <button type="button" class="chip ${state.photoMode === "label" ? "on" : ""}" data-photo-mode="label">${ru.photoModeLabel}</button>
-      </div>
-      <div class="photo-actions">
-        <button class="btn" type="button" id="photo-camera-btn">${ru.takePhoto}</button>
-        <button class="btn secondary" type="button" id="photo-gallery-btn">${ru.fromGallery}</button>
-      </div>
-      <input id="photo-camera" class="visually-hidden" type="file" accept="image/*" capture="environment" />
-      <input id="photo-gallery" class="visually-hidden" type="file" accept="image/*" />
-      <input class="field" id="photo-comment" placeholder="Комментарий, если хочется" value="${escapeHtml(state.photoComment)}" />
-      <button class="btn ghost" data-close-sheet>${ru.cancel}</button>
-    </div></div>`;
-  }
-  return `<div class="sheet" data-close-sheet><div class="card stack" data-sheet-card>
-    <h3>${state.sheet === "voice" ? "Скажи, что съел" : "Напиши, что съел"}</h3>
-    <textarea class="field" id="text-value" rows="4" placeholder="съел две хинкалины и лаваш">${escapeHtml(state.textValue)}</textarea>
-    ${state.sheet === "voice" ? `<button class="btn secondary" id="listen">${state.listening ? ru.listening : "Говорить"}</button>` : ""}
-    <button class="btn" id="text-go">${ru.analyze}</button>
-    <button class="btn ghost" data-close-sheet>${ru.cancel}</button>
-  </div></div>`;
-}
-
-function reviewSheet() {
-  const d = state.draft;
-  const badge = d.image_type ? imageTypeLabel[d.image_type] || "" : "";
-  const totals = roundTotals(sumItems(d.items || []));
-  return `<div class="sheet" data-close-sheet><div class="card stack" data-sheet-card>
-    <div class="spread"><h3>${ru.review}</h3>${badge ? `<span class="source-badge">${escapeHtml(badge)}</span>` : ""}</div>
-    ${d.demo ? `<div class="banner">${ru.demoBanner}</div>` : ""}
-    <p class="muted">${escapeHtml(d.meal_guess || "")}</p>
-    ${d.notes && !d.demo ? `<p class="muted">${escapeHtml(d.notes)}</p>` : ""}
-    ${d.needs_clarification ? `<p>${escapeHtml(d.clarification_question || "")}</p>` : ""}
-    <label>Приём<select class="field" id="meal-type">${["breakfast", "lunch", "dinner", "snack"].map((t) => `<option value="${t}" ${state.mealType === t ? "selected" : ""}>${mealTypeLabel[t]}</option>`).join("")}</select></label>
-    ${(d.items || [])
-      .map(
-        (item: any, i: number) => `<div class="meal-item">
-        <div>
-          <input class="field" data-draft-name="${i}" value="${escapeHtml(item.name)}" />
-          <div class="muted" data-draft-macros="${i}">${kbjuLine(item)} ${sourceBadge(item.source)} · уверенность ${Math.round((item.confidence || 0) * 100)}%</div>
-          ${item.kcal_warning ? `<div class="warn">${ru.labelKcalWarning}</div>` : ""}
-        </div>
-        ${gramsField(`data-draft-grams="${i}"`, item.grams)}
-      </div>`,
-      )
-      .join("")}
-    <div class="muted" data-draft-total>Итого: ${kbjuLine(totals)}</div>
-    <button class="btn" id="save-draft">${ru.save}</button>
-    <button class="btn ghost" data-close-sheet>${ru.cancel}</button>
-  </div></div>`;
+function renderView() {
+  if (state.tab === "workouts") return workoutsView(state);
+  if (state.tab === "progress") return progressView(state);
+  if (state.tab === "profile") return profileView(state);
+  return todayView(state);
 }
 
 function bindLogin() {
   app.querySelectorAll<HTMLButtonElement>("[data-user]").forEach((btn) => {
     btn.onclick = () => {
+      const typed = app.querySelector<HTMLInputElement>("#login-pin")?.value || "";
       state.selectedUser = btn.dataset.user || "valerii";
+      saveLastUser(state.selectedUser);
       render();
+      const input = app.querySelector<HTMLInputElement>("#login-pin");
+      if (input && typed) input.value = typed;
     };
+  });
+  app.querySelector("#toggle-pw")?.addEventListener("click", () => {
+    const val = app.querySelector<HTMLInputElement>("#login-pin")?.value || "";
+    state.showPassword = !state.showPassword;
+    render();
+    const input = app.querySelector<HTMLInputElement>("#login-pin");
+    if (input) input.value = val;
   });
   app.querySelector<HTMLFormElement>("#login-form")!.onsubmit = async (event) => {
     event.preventDefault();
     const pin = new FormData(event.currentTarget as HTMLFormElement).get("pin")?.toString() || "";
-    if (pin.length > PASSWORD_MAX_LENGTH) {
-      toast(`Пароль: до ${PASSWORD_MAX_LENGTH} символов`);
-      return;
-    }
+    if (!pin) return toast("Введите пароль");
+    if (pin.length > PASSWORD_MAX_LENGTH) return toast(`Пароль: до ${PASSWORD_MAX_LENGTH} символов`);
     try {
       await client.login(state.selectedUser, pin);
-      state.advice = "";
-      state.tab = "today";
-      await boot();
+      saveLastUser(state.selectedUser);
+      resetUserState();
+      state.me = await client.me();
+      state.healthProfile = state.me.health_profile || null;
+      state.selectedDate = state.me.today || localTodayIso();
+      applyTheme(state.me.settings?.theme || "light");
+      await refreshDay();
+      render();
     } catch (err) {
       toast(err instanceof Error ? err.message : ru.errorGeneric);
     }
@@ -618,28 +493,41 @@ function bindOnboarding() {
   app.querySelector<HTMLFormElement>("#onboard-form")!.onsubmit = async (event) => {
     event.preventDefault();
     const fd = new FormData(event.currentTarget as HTMLFormElement);
-    const height = Number(fd.get("height_cm"));
-    const weight = Number(fd.get("weight_kg"));
-    const birth = Number(fd.get("birth_year"));
-    if (!height || !weight || !birth) {
-      toast("Заполни рост, вес и год рождения.");
-      return;
+    const height = parseLocaleNum(fd.get("height_cm"));
+    const weight = parseLocaleNum(fd.get("weight_kg"));
+    const birth = parseLocaleNum(fd.get("birth_year"));
+    const sex = String(fd.get("sex") || "female") as "male" | "female";
+    const goal = String(fd.get("goal_mode") || "maintain") as "lose" | "maintain" | "gain";
+    const activity = String(fd.get("activity_level") || "light") as "sedentary" | "light" | "moderate" | "active";
+    if (!Number.isFinite(height) || !Number.isFinite(weight) || !Number.isFinite(birth)) {
+      return toast("Заполни рост, вес и год рождения.");
     }
+
+    const age = Math.max(16, new Date().getFullYear() - birth);
+    const calc = calculateMifflinTargets({ sex, age, height_cm: height, weight_kg: weight, activity_level: activity, goal_mode: goal });
     try {
       await client.profileSave({
         display_name: fd.get("display_name"),
+        sex,
         height_cm: height,
         weight_kg: weight,
         birth_year: birth,
         onboarding_complete: true,
       });
       await client.settingsSave({
-        kcal_target: Number(fd.get("kcal_target")),
-        protein_g: Number(fd.get("protein_g")),
+        kcal_target: calc.kcal_target,
+        maintenance_kcal: calc.maintenance_kcal,
+        protein_g: calc.protein_g,
+        fat_g: calc.fat_g,
+        carbs_g: calc.carbs_g,
+        water_goal_ml: calc.water_goal_ml,
+        activity_level: activity,
+        goal_mode: goal,
+        module_cycle: sex === "female",
       });
-      await client.saveWeight(weight);
       state.me = await client.me();
-      await refreshAll();
+      state.healthProfile = state.me.health_profile || null;
+      await refreshDay();
       render();
     } catch (err) {
       toast(err instanceof Error ? err.message : ru.errorGeneric);
@@ -648,76 +536,141 @@ function bindOnboarding() {
 }
 
 function bindShell() {
+  // Navigation tabs
   app.querySelectorAll<HTMLButtonElement>("[data-tab]").forEach((btn) => {
     btn.onclick = async () => {
-      state.tab = (btn.dataset.tab as Tab) || "today";
-      if (state.tab === "progress") state.history = await client.history(state.historyDays);
-      if (state.tab === "profile") state.healthProfile = (await client.healthProfile()).profile;
-      if (state.tab === "workouts") state.plan = (await client.planGet()).plan;
+      const next = (btn.dataset.tab as Tab) || "today";
+      state.tab = next;
+      try {
+        if (next === "progress") state.history = await client.history(state.historyDays);
+        if (next === "profile") {
+          const [hp, markers] = await Promise.all([
+            client.healthProfile(),
+            client.medicalMarkers().catch(() => ({ markers: [] })),
+          ]);
+          state.healthProfile = hp.profile;
+          state.medicalMarkers = markers.markers || [];
+        }
+        if (next === "workouts") state.plan = (await client.planGet()).plan;
+      } catch (err) {
+        toast(err instanceof Error ? err.message : ru.errorGeneric);
+      }
       render();
     };
   });
+
+  // Date strip navigation
+  app.querySelectorAll<HTMLButtonElement>("[data-pick-date]").forEach((btn) => {
+    btn.onclick = async () => {
+      const d = btn.dataset.pickDate;
+      if (!d) return;
+      await refreshDay(d);
+      render();
+    };
+  });
+  app.querySelectorAll<HTMLButtonElement>("[data-shift-date]").forEach((btn) => {
+    btn.onclick = async () => {
+      const delta = Number(btn.dataset.shiftDate || 0);
+      const next = addDaysIso(state.selectedDate, delta);
+      const todayIso = state.summary?.today || state.selectedDate;
+      if (next > todayIso) return;
+      await refreshDay(next);
+      render();
+    };
+  });
+  app.querySelector<HTMLInputElement>("#date-calendar-input")?.addEventListener("change", async (e) => {
+    const val = (e.currentTarget as HTMLInputElement).value;
+    if (val) {
+      await refreshDay(val);
+      render();
+    }
+  });
+
+  // Open capture/sheets (direct file inputs are handled synchronously for iOS Safari!)
+  ["#quick-gallery-input", "#quick-camera-input"].forEach((sel) => {
+    app.querySelector<HTMLInputElement>(sel)?.addEventListener("change", async (e) => {
+      const input = e.currentTarget as HTMLInputElement;
+      const file = input.files?.[0];
+      input.value = "";
+      if (file) await handleSelectedPhotoFile(file);
+    });
+  });
+
   app.querySelectorAll<HTMLButtonElement>("[data-open]").forEach((btn) => {
-    btn.onclick = () => {
-      state.sheet = btn.dataset.open as typeof state.sheet;
+    btn.onclick = async () => {
+      const kind = btn.dataset.open;
+      if (kind === "favorites") {
+        state.favorites = (await client.favorites().catch(() => ({ favorites: [] }))).favorites || [];
+      }
+      state.sheet = kind as SheetType;
       render();
     };
   });
+
   app.querySelectorAll<HTMLElement>("[data-close-sheet]").forEach((el) => {
     el.addEventListener("click", (event) => {
-      if (event.target === el || (event.target as HTMLElement).dataset.closeSheet != null) {
+      if (event.target === el || (event.currentTarget as HTMLElement).tagName === "BUTTON") {
+        clearPhotoPreview();
         state.sheet = null;
         render();
       }
     });
   });
-  app.querySelector("[data-sheet-card]")?.addEventListener("click", (event) => event.stopPropagation());
+  app.querySelector("[data-sheet-card]")?.addEventListener("click", (e) => e.stopPropagation());
 
+  // Photo sheet controls
   app.querySelectorAll<HTMLButtonElement>("[data-photo-mode]").forEach((btn) => {
     btn.onclick = () => {
-      state.photoComment = app.querySelector<HTMLInputElement>("#photo-comment")?.value || state.photoComment;
+      state.photoComment = app.querySelector<HTMLTextAreaElement>("#photo-comment")?.value ?? state.photoComment;
       state.photoMode = (btn.dataset.photoMode as typeof state.photoMode) || "auto";
       render();
     };
   });
-  const bindPhotoInput = (input: HTMLInputElement | null) => {
-    if (!input) return;
-    input.onchange = async () => {
+  app.querySelector("#photo-gallery-btn")?.addEventListener("click", () => app.querySelector<HTMLInputElement>("#photo-gallery")?.click());
+  app.querySelector("#photo-camera-btn")?.addEventListener("click", () => app.querySelector<HTMLInputElement>("#photo-camera")?.click());
+  app.querySelector("#photo-clear-btn")?.addEventListener("click", () => {
+    clearPhotoPreview();
+    render();
+  });
+  ["#photo-gallery", "#photo-camera"].forEach((sel) => {
+    app.querySelector<HTMLInputElement>(sel)?.addEventListener("change", async (e) => {
+      const input = e.currentTarget as HTMLInputElement;
       const file = input.files?.[0];
       input.value = "";
-      if (!file) return;
-      const invalid = validateImageFile(file);
-      if (invalid) return toast(invalid);
-      state.photoComment = app.querySelector<HTMLInputElement>("#photo-comment")?.value || "";
-      try {
-        toast("Сжимаю фото…");
-        const blob = await compressImage(file);
-        const draft = await client.analyzePhoto(blob, state.photoComment, state.photoMode);
-        if (!canSavePhotoDraft(draft)) {
-          toast(draft.reject_message || draft.notes || "Не получилось разобрать фото. Выберите другой снимок.");
-          return;
-        }
-        state.draft = draft;
-        state.sheet = "review";
-        render();
-      } catch (err) {
-        toast(err instanceof Error ? err.message : ru.errorGeneric);
+      if (file) await handleSelectedPhotoFile(file);
+    });
+  });
+  app.querySelectorAll<HTMLButtonElement>("[data-pre-chip]").forEach((btn) => {
+    btn.onclick = () => {
+      state.photoComment = app.querySelector<HTMLTextAreaElement>("#photo-comment")?.value ?? state.photoComment;
+      const chip = btn.dataset.preChip || "";
+      if (state.selectedChips.includes(chip)) {
+        state.selectedChips = state.selectedChips.filter((c) => c !== chip);
+      } else {
+        state.selectedChips = [...state.selectedChips, chip];
       }
+      render();
     };
-  };
-  app.querySelector("#photo-camera-btn")?.addEventListener("click", () => {
-    state.photoComment = app.querySelector<HTMLInputElement>("#photo-comment")?.value || "";
-    app.querySelector<HTMLInputElement>("#photo-camera")?.click();
   });
-  app.querySelector("#photo-gallery-btn")?.addEventListener("click", () => {
-    state.photoComment = app.querySelector<HTMLInputElement>("#photo-comment")?.value || "";
-    app.querySelector<HTMLInputElement>("#photo-gallery")?.click();
+  app.querySelector("#photo-voice-btn")?.addEventListener("click", () => {
+    if (!canListen()) return toast("Голос в этом браузере недоступен.");
+    listenRu(
+      (txt) => {
+        state.photoComment = [state.photoComment, txt].filter(Boolean).join(" ");
+        render();
+      },
+      () => {},
+    );
   });
-  bindPhotoInput(app.querySelector<HTMLInputElement>("#photo-camera"));
-  bindPhotoInput(app.querySelector<HTMLInputElement>("#photo-gallery"));
+  app.querySelector("#photo-analyze-btn")?.addEventListener("click", () => runPhotoAnalyze(false));
+  app.querySelector("#photo-quick-btn")?.addEventListener("click", () => runPhotoAnalyze(true));
 
+  // Text / Voice analyze
   app.querySelector("#text-go")?.addEventListener("click", async () => {
     state.textValue = app.querySelector<HTMLTextAreaElement>("#text-value")?.value || "";
+    if (!state.textValue.trim()) return toast("Напиши, что ты съел(а).");
+    state.aiBusyLabel = ru.aiWorkingTitle;
+    render();
     try {
       const draft = await client.analyzeText(state.textValue, state.sheet === "voice" ? "voice" : "text");
       if (!draft.items?.length) {
@@ -725,13 +678,18 @@ function bindShell() {
         return;
       }
       state.draft = draft;
+      state.baseDraftItems = JSON.parse(JSON.stringify(draft.items || []));
+      state.fractionPct = 100;
+      state.recalcText = "";
+      state.mealType = smartDefaultMealType();
       state.sheet = "review";
-      render();
     } catch (err) {
       toast(err instanceof Error ? err.message : ru.errorGeneric);
+    } finally {
+      state.aiBusyLabel = null;
+      render();
     }
   });
-
   app.querySelector("#listen")?.addEventListener("click", () => {
     if (!canListen()) return toast("Голос в этом браузере недоступен — напиши текстом.");
     state.listening = true;
@@ -747,63 +705,228 @@ function bindShell() {
     );
   });
 
-  const syncDraftFromDom = () => {
-    (state.draft.items || []).forEach((item: any, i: number) => {
-      const name = app.querySelector<HTMLInputElement>(`[data-draft-name="${i}"]`)?.value;
-      const grams = parseGrams(app.querySelector<HTMLInputElement>(`[data-draft-grams="${i}"]`)?.value || "");
-      if (name) item.name = capitalizeDishName(name);
-      if (grams) Object.assign(item, applyPortionMath(item, grams));
-    });
-  };
+  // Review sheet: fast text recalc WITHOUT re-sending photo
+  app.querySelector("#recalc-voice-btn")?.addEventListener("click", () => {
+    if (!canListen()) return toast("Голос в этом браузере недоступен.");
+    listenRu(
+      (txt) => {
+        state.recalcText = txt;
+        render();
+      },
+      () => {},
+    );
+  });
+  app.querySelector("#recalc-go-btn")?.addEventListener("click", async () => {
+    const text = app.querySelector<HTMLInputElement>("#recalc-input")?.value?.trim() || "";
+    if (!text || !state.draft?.items?.length) return toast("Опиши, что поправить.");
+    state.recalcText = text;
+    state.aiBusyLabel = ru.aiRecalcTitle;
+    render();
+    try {
+      const res = await client.recalcDraft(state.draft.items, text);
+      state.draft = { ...state.draft, items: res.items, total: res.total, notes: res.notes };
+      state.baseDraftItems = JSON.parse(JSON.stringify(res.items || []));
+      state.fractionPct = 100;
+      state.recalcText = "";
+      toast("Правка применена");
+    } catch (err) {
+      toast(err instanceof Error ? err.message : ru.errorGeneric);
+    } finally {
+      state.aiBusyLabel = null;
+      render();
+    }
+  });
+
+  // Quick oil buttons in review
+  app.querySelectorAll<HTMLButtonElement>("[data-oil-action]").forEach((btn) => {
+    btn.onclick = () => {
+      if (!state.draft?.items) return;
+      const action = btn.dataset.oilAction;
+      let items = state.draft.items.filter((it: any) => !/масло растительное/i.test(it.name));
+      if (action === "0.5") items.push(createOilItem(0.5));
+      else if (action === "1") items.push(createOilItem(1));
+      state.draft.items = items;
+      state.baseDraftItems = JSON.parse(JSON.stringify(items));
+      state.fractionPct = 100;
+      render();
+    };
+  });
+
+  // Eaten fraction selector
+  app.querySelectorAll<HTMLButtonElement>("[data-fraction]").forEach((btn) => {
+    btn.onclick = () => {
+      const pctVal = Number(btn.dataset.fraction || 100);
+      state.fractionPct = pctVal;
+      if (state.baseDraftItems.length) {
+        state.draft.items = state.baseDraftItems.map((it) => applyPortionMath(it, (it.grams * pctVal) / 100));
+      }
+      render();
+    };
+  });
+
+  // Variant profile chips (lean / medium / fatty / cottage %)
+  app.querySelectorAll<HTMLButtonElement>("[data-variant-idx]").forEach((btn) => {
+    btn.onclick = () => {
+      const i = Number(btn.dataset.variantIdx);
+      const variant = btn.dataset.variant || "";
+      if (!state.draft?.items?.[i]) return;
+      state.draft.items[i] = applyVariantProfile(state.draft.items[i], variant);
+      state.baseDraftItems = JSON.parse(JSON.stringify(state.draft.items));
+      render();
+    };
+  });
+
+  // Remove item from draft
+  app.querySelectorAll<HTMLButtonElement>("[data-draft-del]").forEach((btn) => {
+    btn.onclick = () => {
+      const i = Number(btn.dataset.draftDel);
+      state.draft.items.splice(i, 1);
+      state.baseDraftItems = JSON.parse(JSON.stringify(state.draft.items));
+      render();
+    };
+  });
+
+  // Sync name edits live so chip clicks never lose renamed items
+  app.querySelectorAll<HTMLInputElement>("[data-draft-name]").forEach((input) => {
+    input.oninput = () => {
+      const i = Number(input.dataset.draftName);
+      if (state.draft?.items?.[i]) state.draft.items[i].name = input.value;
+      if (state.baseDraftItems[i]) state.baseDraftItems[i].name = input.value;
+    };
+  });
+
+  // Live gram edits inside review sheet (sync baseDraftItems too!)
   app.querySelectorAll<HTMLInputElement>("[data-draft-grams]").forEach((input) => {
     const recalc = () => {
       const i = Number(input.dataset.draftGrams);
-      const grams = parseGrams(input.value);
-      if (!grams || !state.draft?.items?.[i]) return;
-      const next = applyPortionMath(state.draft.items[i], grams);
+      const g = parseGrams(input.value);
+      if (!g || !state.draft?.items?.[i]) return;
+      const next = applyPortionMath(state.draft.items[i], g);
       state.draft.items[i] = next;
+      const factor = state.fractionPct > 0 ? state.fractionPct / 100 : 1;
+      if (state.baseDraftItems[i]) {
+        state.baseDraftItems[i] = applyPortionMath(next, Math.round((g / factor) * 10) / 10);
+      }
       const macros = app.querySelector(`[data-draft-macros="${i}"]`);
-      if (macros) macros.innerHTML = `${kbjuLine(next)} ${sourceBadge(next.source)} · уверенность ${Math.round((next.confidence || 0) * 100)}%`;
-      const totals = roundTotals(sumItems(state.draft.items));
+      if (macros) macros.innerHTML = `${kbjuLine(next)} ${sourceBadge(next.source)}`;
       const totalEl = app.querySelector("[data-draft-total]");
-      if (totalEl) totalEl.textContent = `Итого: ${kbjuLine(totals)}`;
+      if (totalEl) totalEl.textContent = kbjuLine(roundTotals(sumItems(state.draft.items)));
     };
     input.oninput = recalc;
     input.onchange = recalc;
   });
+
+  // Save draft to diary (with offline queue fallback!)
   app.querySelector("#save-draft")?.addEventListener("click", async () => {
-    syncDraftFromDom();
-    const items = (state.draft.items || []).map((item: any, i: number) => {
+    const items = (state.draft?.items || []).map((item: any, i: number) => {
       const grams = parseGrams(app.querySelector<HTMLInputElement>(`[data-draft-grams="${i}"]`)?.value || "") || item.grams;
       const name = capitalizeDishName(app.querySelector<HTMLInputElement>(`[data-draft-name="${i}"]`)?.value || item.name);
       const scaled = applyPortionMath(item, grams);
-      return {
-        ...scaled,
-        name,
-        ai_name: item.name,
-        ai_grams: item.grams,
-        ai_kcal: item.kcal,
-      };
+      return { ...scaled, name, ai_name: item.name, ai_grams: item.grams, ai_kcal: item.kcal };
     });
-    if (items.some((item: any) => !(item.grams > 0))) {
-      toast("Вес должен быть больше нуля");
-      return;
-    }
+    if (!items.length || items.some((it: any) => !(it.grams > 0))) return toast("Добавь хотя бы одно блюдо с весом больше нуля.");
     const mealType = app.querySelector<HTMLSelectElement>("#meal-type")?.value || state.mealType;
-    await client.saveMeal({
+    const payload = {
+      date: state.selectedDate,
       meal_type: mealType,
-      source: state.draft.source,
-      raw_input: state.draft.raw_input,
-      model: state.draft.model,
+      source: state.draft.source || "manual",
+      raw_input: state.draft.raw_input || "",
+      model: state.draft.model || null,
       items,
-    });
-    state.sheet = null;
-    state.draft = null;
-    state.advice = "";
-    await refreshAll();
+    };
+    try {
+      await client.saveMeal(payload);
+      state.sheet = null;
+      state.draft = null;
+      await refreshDay();
+      toast("Записал в дневник");
+    } catch {
+      if (!navigator.onLine && state.me?.user?.id) {
+        enqueueAction(state.me.user.id, { kind: "meal", path: "/api/meals", method: "POST", body: payload });
+        state.sheet = null;
+        state.draft = null;
+        toast("Нет сети — сохранил в очередь");
+      } else {
+        toast(ru.errorGeneric);
+      }
+    }
     render();
   });
 
+  // Favorites sheet actions
+  app.querySelectorAll<HTMLButtonElement>("[data-use-fav]").forEach((btn) => {
+    btn.onclick = async () => {
+      const fav = state.favorites.find((f) => f.id === Number(btn.dataset.useFav));
+      if (!fav) return;
+      await client.saveMeal({
+        date: state.selectedDate,
+        meal_type: fav.meal_type || smartDefaultMealType(),
+        source: "repeat",
+        raw_input: fav.title,
+        items: fav.items,
+      });
+      state.sheet = null;
+      await refreshDay();
+      toast(`Добавлено: ${fav.title}`);
+      render();
+    };
+  });
+  app.querySelectorAll<HTMLButtonElement>("[data-del-fav]").forEach((btn) => {
+    btn.onclick = async () => {
+      const res = await client.deleteFavorite(Number(btn.dataset.delFav));
+      state.favorites = res.favorites || [];
+      render();
+    };
+  });
+
+  // Protein booster 1-tap instant save (zero AI tokens!)
+  app.querySelectorAll<HTMLButtonElement>("[data-add-booster]").forEach((btn) => {
+    btn.onclick = async () => {
+      const rem = Math.max(10, Number(state.summary?.remaining?.protein_g || 25));
+      const list = suggestProteinBoosters(rem, state.healthProfile);
+      const b = list[Number(btn.dataset.addBooster)];
+      if (!b) return;
+      btn.disabled = true;
+      try {
+        await client.saveMeal({
+          date: state.selectedDate,
+          meal_type: "snack",
+          source: "manual",
+          raw_input: b.name,
+          items: [
+            {
+              name: b.name,
+              grams: b.grams,
+              kcal: b.kcal,
+              protein_g: b.protein_g,
+              fat_g: b.fat_g,
+              carbs_g: b.carbs_g,
+              fiber_g: 0,
+              per_100g: {
+                kcal: Math.round((b.kcal * 100) / b.grams),
+                protein_g: Math.round((b.protein_g * 1000) / b.grams) / 10,
+                fat_g: Math.round((b.fat_g * 1000) / b.grams) / 10,
+                carbs_g: Math.round((b.carbs_g * 1000) / b.grams) / 10,
+                fiber_g: 0,
+              },
+              source: "catalog",
+              confidence: 1,
+            },
+          ],
+        });
+        state.sheet = null;
+        await refreshDay();
+        toast(`Добавлено: ${b.name}`);
+      } catch (err) {
+        toast(err instanceof Error ? err.message : ru.errorGeneric);
+      } finally {
+        btn.disabled = false;
+        render();
+      }
+    };
+  });
+
+  // Diary inline edits & repeat/favorite
   const findDiaryItem = (id: number) => {
     for (const meal of state.summary?.meals || []) {
       const item = (meal.items || []).find((row: any) => row.id === id);
@@ -814,24 +937,25 @@ function bindShell() {
   const refreshDiaryTotals = () => {
     const meals = state.summary?.meals || [];
     for (const meal of meals) {
-      const totals = roundTotals(sumItems(meal.items || []));
       const el = app.querySelector(`[data-meal-kcal="${meal.id}"]`);
-      if (el) el.textContent = kbjuLine(totals);
+      if (el) el.textContent = kbjuLine(roundTotals(sumItems(meal.items || [])));
     }
-    const day = roundTotals(sumItems(meals.flatMap((meal: any) => meal.items || [])));
     const dayEl = app.querySelector("[data-day-kcal]");
-    if (dayEl) dayEl.textContent = kbjuLine(day);
+    if (dayEl) dayEl.textContent = kbjuLine(roundTotals(sumItems(meals.flatMap((m: any) => m.items || []))));
   };
   app.querySelectorAll<HTMLInputElement>("[data-grams]").forEach((input) => {
-    const commit = async () => {
+    const commit = async (silentRender = false) => {
       const grams = parseGrams(input.value);
-      if (!grams) {
-        toast("Вес должен быть больше нуля");
-        return;
-      }
+      if (!grams) return toast("Вес должен быть больше нуля");
       await client.patchItem(Number(input.dataset.grams), { grams });
-      await refreshAll();
-      render();
+      if (!silentRender) {
+        await refreshDay();
+        render();
+      } else {
+        // Update summary silently so mobile keyboard stays open while typing!
+        state.summary = await client.summary(state.selectedDate);
+        refreshDiaryTotals();
+      }
     };
     input.oninput = () => {
       const grams = parseGrams(input.value);
@@ -844,18 +968,13 @@ function bindShell() {
       const key = String(input.dataset.grams);
       const prev = gramTimers.get(key);
       if (prev) window.clearTimeout(prev);
-      gramTimers.set(
-        key,
-        window.setTimeout(() => {
-          commit().catch(() => toast(ru.errorGeneric));
-        }, 400),
-      );
+      gramTimers.set(key, window.setTimeout(() => commit(true).catch(() => toast(ru.errorGeneric)), 500));
     };
     input.onchange = () => {
       const key = String(input.dataset.grams);
       const prev = gramTimers.get(key);
       if (prev) window.clearTimeout(prev);
-      commit().catch(() => toast(ru.errorGeneric));
+      commit(false).catch(() => toast(ru.errorGeneric));
     };
   });
   app.querySelectorAll<HTMLInputElement>("[data-name]").forEach((input) => {
@@ -864,14 +983,14 @@ function bindShell() {
       if (!name) return toast("Название не должно быть пустым");
       input.value = name;
       await client.patchItem(Number(input.dataset.name), { name });
-      await refreshAll();
+      await refreshDay();
       render();
     };
   });
   app.querySelectorAll<HTMLButtonElement>("[data-del-item]").forEach((btn) => {
     btn.onclick = async () => {
       await client.deleteItem(Number(btn.dataset.delItem));
-      await refreshAll();
+      await refreshDay();
       render();
     };
   });
@@ -881,80 +1000,174 @@ function bindShell() {
       if (state.deleteConfirmMealId !== id) {
         state.deleteConfirmMealId = id;
         render();
-        window.setTimeout(() => {
-          if (state.deleteConfirmMealId === id) {
-            state.deleteConfirmMealId = null;
-            if (state.tab === "today") render();
-          }
-        }, 5000);
         return;
       }
       state.deleteConfirmMealId = null;
-      await client.deleteMeal(id, state.summary.date);
-      await refreshAll();
+      await client.deleteMeal(id, state.selectedDate);
+      await refreshDay();
+      render();
+    };
+  });
+  app.querySelectorAll<HTMLButtonElement>("[data-repeat-meal]").forEach((btn) => {
+    btn.onclick = async () => {
+      const meal = (state.summary?.meals || []).find((m: any) => m.id === Number(btn.dataset.repeatMeal));
+      if (!meal) return;
+      const targetToday = state.summary?.today || state.selectedDate;
+      await client.saveMeal({
+        date: targetToday,
+        meal_type: meal.meal_type,
+        source: "repeat",
+        raw_input: "Повтор из дневника",
+        items: meal.items,
+      });
+      await refreshDay(targetToday);
+      toast("Повторил сегодня");
+      render();
+    };
+  });
+  app.querySelectorAll<HTMLButtonElement>("[data-fav-meal]").forEach((btn) => {
+    btn.onclick = async () => {
+      const meal = (state.summary?.meals || []).find((m: any) => m.id === Number(btn.dataset.favMeal));
+      if (!meal?.items?.length) return;
+      const title = meal.items.map((it: any) => it.name).join(" + ").slice(0, 70);
+      await client.saveFavorite(title, meal.meal_type, meal.items);
+      toast("Добавлено в избранное");
+    };
+  });
+
+  // Water quick buttons
+  app.querySelectorAll<HTMLButtonElement>("[data-water-add]").forEach((btn) => {
+    btn.onclick = async () => {
+      const add_ml = Number(btn.dataset.waterAdd || 0);
+      try {
+        const res = await client.saveWater({ date: state.selectedDate, add_ml });
+        state.summary.water_ml = res.ml;
+      } catch {
+        if (!navigator.onLine && state.me?.user?.id) {
+          enqueueAction(state.me.user.id, { kind: "water", path: "/api/water", method: "POST", body: { date: state.selectedDate, add_ml } });
+          state.summary.water_ml = Math.max(0, Number(state.summary.water_ml || 0) + add_ml);
+          toast("Сохранено офлайн");
+        }
+      }
       render();
     };
   });
 
-  app.querySelector<HTMLFormElement>("#weight-form")?.addEventListener("submit", async (event) => {
-    event.preventDefault();
-    const value = Number(new FormData(event.currentTarget as HTMLFormElement).get("weight"));
-    await client.saveWeight(value);
-    await refreshAll();
+  // Cycle phase quick selector
+  app.querySelectorAll<HTMLButtonElement>("[data-cycle-phase]").forEach((btn) => {
+    btn.onclick = async () => {
+      const phase = btn.dataset.cyclePhase || "unknown";
+      const res = await client.saveCycle({ date: state.selectedDate, phase });
+      state.summary.cycle = res.cycle;
+      toast("Фаза цикла сохранена");
+      render();
+    };
+  });
+
+  // Weight & Steps (reject empty input so steps are never silently wiped to 0!)
+  app.querySelector<HTMLFormElement>("#weight-form")?.addEventListener("submit", async (e) => {
+    e.preventDefault();
+    const raw = String(new FormData(e.currentTarget as HTMLFormElement).get("weight") || "").trim();
+    const value = parseLocaleNum(raw);
+    if (!raw || !Number.isFinite(value) || value < 30 || value > 300) return toast("Укажи вес в кг (30–300).");
+    try {
+      await client.saveWeight(value, state.selectedDate);
+      await refreshDay();
+      toast(`Вес ${value} кг записан`);
+    } catch {
+      if (!navigator.onLine && state.me?.user?.id) {
+        enqueueAction(state.me.user.id, { kind: "weight", path: "/api/weights", method: "POST", body: { weight_kg: value, date: state.selectedDate } });
+        toast("Нет сети — вес в очереди");
+      } else {
+        toast(ru.errorGeneric);
+      }
+    }
     render();
   });
-  app.querySelector<HTMLFormElement>("#steps-form")?.addEventListener("submit", async (event) => {
-    event.preventDefault();
-    const value = Number(new FormData(event.currentTarget as HTMLFormElement).get("steps"));
-    await client.saveSteps(value);
-    await refreshAll();
+  app.querySelector<HTMLFormElement>("#steps-form")?.addEventListener("submit", async (e) => {
+    e.preventDefault();
+    const raw = String(new FormData(e.currentTarget as HTMLFormElement).get("steps") || "").trim();
+    const value = parseLocaleNum(raw);
+    if (!raw || !Number.isFinite(value) || value < 0 || value > 120000) return toast("Введи число шагов.");
+    try {
+      await client.saveSteps(Math.round(value), state.selectedDate);
+      await refreshDay();
+      toast(`Шаги (${Math.round(value)}) записаны`);
+    } catch {
+      if (!navigator.onLine && state.me?.user?.id) {
+        enqueueAction(state.me.user.id, { kind: "steps", path: "/api/steps", method: "POST", body: { steps: Math.round(value), date: state.selectedDate } });
+        toast("Нет сети — шаги в очереди");
+      } else {
+        toast(ru.errorGeneric);
+      }
+    }
     render();
   });
 
+  // Check-in scores (Energy, Mood, Soreness)
   app.querySelectorAll<HTMLButtonElement>("[data-score]").forEach((btn) => {
     btn.onclick = () => {
       const form = app.querySelector<HTMLFormElement>("#checkin-form");
-      const field = form?.querySelector<HTMLInputElement>(`input[name="${btn.dataset.score}"]`);
+      const name = btn.dataset.score || "";
+      const field = form?.querySelector<HTMLInputElement>(`input[name="${name}"]`);
       if (field) field.value = btn.dataset.value || "3";
-      form?.querySelectorAll(`[data-score="${btn.dataset.score}"]`).forEach((el) => el.classList.remove("on"));
+      form?.querySelectorAll(`[data-score="${name}"]`).forEach((el) => el.classList.remove("on"));
       btn.classList.add("on");
     };
   });
-  app.querySelector<HTMLFormElement>("#checkin-form")?.addEventListener("submit", async (event) => {
-    event.preventDefault();
-    const fd = new FormData(event.currentTarget as HTMLFormElement);
-    await client.checkinSave({
+  app.querySelector<HTMLFormElement>("#checkin-form")?.addEventListener("submit", async (e) => {
+    e.preventDefault();
+    const fd = new FormData(e.currentTarget as HTMLFormElement);
+    const payload = {
+      date: state.selectedDate,
       energy: Number(fd.get("energy")),
       mood: Number(fd.get("mood")),
-      sleep_hours: fd.get("sleep_hours") ? Number(fd.get("sleep_hours")) : null,
-      soreness: fd.get("soreness") ? Number(fd.get("soreness")) : null,
-    });
-    state.advice = "";
-    await refreshAll();
-    toast("Записал. План можно подстроить.");
+      soreness: Number(fd.get("soreness")) || null,
+      sleep_hours: fd.get("sleep_hours") ? Number(String(fd.get("sleep_hours")).replace(",", ".")) : null,
+    };
+    try {
+      await client.checkinSave(payload);
+      await refreshDay();
+      toast(state.checkin ? "Самочувствие обновлено" : "Самочувствие отмечено");
+    } catch {
+      if (!navigator.onLine && state.me?.user?.id) {
+        enqueueAction(state.me.user.id, { kind: "checkin", path: "/api/health/checkins", method: "POST", body: payload });
+        toast("Сохранено в очередь");
+      } else {
+        toast(ru.errorGeneric);
+      }
+    }
     render();
   });
 
-  app.querySelector("#refresh-advice")?.addEventListener("click", async () => {
-    const advice = await client.advice();
-    state.advice = advice.text;
-    if (state.me.settings.advice_voice) speakRu(advice.text);
-    render();
-  });
+  // Coach refresh (forced)
+  app.querySelector("#refresh-advice")?.addEventListener("click", () => fetchCoachAdvice(true));
+
+  // Workouts
   app.querySelector("#make-plan")?.addEventListener("click", async () => {
-    const result = await client.planMake();
-    state.plan = result.plan;
-    toast(result.demo ? "План собран в демо-режиме" : "План обновлён");
+    state.aiBusyLabel = "Собираю план движения…";
     render();
+    try {
+      const res = await client.planMake();
+      state.plan = res.plan;
+      toast(res.demo ? "План собран локально" : "План обновлён");
+    } catch (err) {
+      toast(err instanceof Error ? err.message : ru.errorGeneric);
+    } finally {
+      state.aiBusyLabel = null;
+      render();
+    }
   });
   app.querySelectorAll<HTMLButtonElement>("[data-workout]").forEach((btn) => {
     btn.onclick = async () => {
       await client.completeWorkout(Number(btn.dataset.workout), btn.dataset.done === "1");
       state.plan = (await client.planGet()).plan;
-      state.habits = await client.habits();
+      if (state.me?.settings?.module_missions !== false) state.habits = await client.habits(state.selectedDate);
       render();
     };
   });
+
+  // Progress tabs & interactive chart tooltips
   app.querySelectorAll<HTMLButtonElement>("[data-days]").forEach((btn) => {
     btn.onclick = async () => {
       state.historyDays = Number(btn.dataset.days) as 7 | 30;
@@ -962,23 +1175,32 @@ function bindShell() {
       render();
     };
   });
+  app.querySelectorAll<SVGElement>("[data-chart-tip]").forEach((el) => {
+    const show = () => {
+      const card = el.closest(".card");
+      const box = card?.querySelector("[data-tip-box]");
+      if (box) box.textContent = el.getAttribute("data-chart-tip") || "";
+    };
+    el.addEventListener("click", show);
+    el.addEventListener("mouseenter", show);
+    el.addEventListener("focus", show);
+  });
 
-  app.querySelector<HTMLFormElement>("#profile-form")?.addEventListener("submit", async (event) => {
-    event.preventDefault();
-    const fd = new FormData(event.currentTarget as HTMLFormElement);
-    const height = Number(fd.get("height_cm"));
-    const weight = Number(fd.get("weight_kg"));
-    if (!height || !weight) {
-      toast(!height ? "Укажи рост." : "Укажи вес.");
-      return;
-    }
+  // Profile forms
+  app.querySelector<HTMLFormElement>("#profile-form")?.addEventListener("submit", async (e) => {
+    e.preventDefault();
+    const fd = new FormData(e.currentTarget as HTMLFormElement);
     try {
       await client.profileSave({
         display_name: fd.get("display_name"),
-        height_cm: height,
-        weight_kg: weight,
-        birth_year: Number(fd.get("birth_year")),
-        onboarding_complete: true,
+        sex: fd.get("sex"),
+        birth_year: fd.get("birth_year") ? Number(fd.get("birth_year")) : null,
+        height_cm: fd.get("height_cm") ? Number(String(fd.get("height_cm")).replace(",", ".")) : null,
+        weight_kg: fd.get("weight_kg") ? Number(String(fd.get("weight_kg")).replace(",", ".")) : null,
+      });
+      await client.settingsSave({
+        activity_level: fd.get("activity_level"),
+        goal_mode: fd.get("goal_mode"),
       });
       state.me = await client.me();
       toast("Профиль сохранён");
@@ -987,33 +1209,102 @@ function bindShell() {
       toast(err instanceof Error ? err.message : ru.errorGeneric);
     }
   });
-  app.querySelector<HTMLFormElement>("#settings-form")?.addEventListener("submit", async (event) => {
-    event.preventDefault();
-    const form = event.currentTarget as HTMLFormElement;
+  app.querySelector("#calc-mifflin-btn")?.addEventListener("click", async () => {
+    const form = app.querySelector<HTMLFormElement>("#profile-form");
+    if (!form) return;
+    const fd = new FormData(form);
+    const height_cm = Number(String(fd.get("height_cm") || "").replace(",", "."));
+    const weight_kg = Number(String(fd.get("weight_kg") || "").replace(",", "."));
+    const birth = Number(fd.get("birth_year") || 1990);
+    if (!height_cm || !weight_kg) return toast("Укажи рост и вес для расчёта.");
+    const calc = calculateMifflinTargets({
+      sex: (fd.get("sex") as "male" | "female") || "male",
+      age: Math.max(16, new Date().getFullYear() - birth),
+      height_cm,
+      weight_kg,
+      activity_level: (fd.get("activity_level") as any) || "sedentary",
+      goal_mode: (fd.get("goal_mode") as any) || "lose",
+    });
+    const settingsForm = app.querySelector<HTMLFormElement>("#settings-form");
+    if (settingsForm) {
+      (settingsForm.querySelector("[name=kcal_target]") as HTMLInputElement).value = String(calc.kcal_target);
+      (settingsForm.querySelector("[name=maintenance_kcal]") as HTMLInputElement).value = String(calc.maintenance_kcal);
+      (settingsForm.querySelector("[name=protein_g]") as HTMLInputElement).value = String(calc.protein_g);
+      (settingsForm.querySelector("[name=fat_g]") as HTMLInputElement).value = String(calc.fat_g);
+      (settingsForm.querySelector("[name=carbs_g]") as HTMLInputElement).value = String(calc.carbs_g);
+      const waterEl = settingsForm.querySelector<HTMLInputElement>("[name=water_goal_ml]");
+      if (waterEl) waterEl.value = String(calc.water_goal_ml);
+      settingsForm.scrollIntoView({ behavior: "smooth", block: "center" });
+      settingsForm.classList.remove("card-highlight");
+      void settingsForm.offsetWidth;
+      settingsForm.classList.add("card-highlight");
+      toast(`Рассчитано: ${calc.kcal_target} ккал · Б ${calc.protein_g} г. Проверь и нажми «Сохранить».`);
+    }
+  });
+
+  app.querySelector<HTMLFormElement>("#settings-form")?.addEventListener("submit", async (e) => {
+    e.preventDefault();
+    const form = e.currentTarget as HTMLFormElement;
     const fd = new FormData(form);
     try {
       await client.settingsSave({
         kcal_target: Number(fd.get("kcal_target")),
+        maintenance_kcal: Number(fd.get("maintenance_kcal")),
         protein_g: Number(fd.get("protein_g")),
         fat_g: Number(fd.get("fat_g")),
         carbs_g: Number(fd.get("carbs_g")),
         steps_goal_min: Number(fd.get("steps_goal_min")),
         steps_goal_max: Number(fd.get("steps_goal_max")),
-        maintenance_kcal: Number(fd.get("maintenance_kcal")),
+        water_goal_ml: Number(fd.get("water_goal_ml")),
+        theme: fd.get("theme"),
         holiday_mode: form.querySelector<HTMLInputElement>("[name=holiday_mode]")?.checked,
-        advice_voice: form.querySelector<HTMLInputElement>("[name=advice_voice]")?.checked,
       });
       state.me = await client.me();
-      await refreshAll();
-      toast("Цели сохранены");
+      applyTheme(state.me.settings?.theme || "light");
+      await refreshDay();
+      toast("Нормы сохранены");
       render();
     } catch (err) {
       toast(err instanceof Error ? err.message : ru.errorGeneric);
     }
   });
-  app.querySelector<HTMLFormElement>("#health-form")?.addEventListener("submit", async (event) => {
-    event.preventDefault();
-    const fd = new FormData(event.currentTarget as HTMLFormElement);
+
+  const saveModulesNow = async () => {
+    const form = app.querySelector<HTMLFormElement>("#modules-form");
+    if (!form) return;
+    const checked = (n: string) => Boolean(form.querySelector<HTMLInputElement>(`[name=${n}]`)?.checked);
+    try {
+      await client.settingsSave({
+        module_workouts: checked("module_workouts"),
+        module_coach: checked("module_coach"),
+        coach_manual_only: checked("coach_manual_only"),
+        module_missions: checked("module_missions"),
+        module_medical: checked("module_medical"),
+        module_water: checked("module_water"),
+        module_cycle: checked("module_cycle"),
+        advice_voice: checked("advice_voice"),
+      });
+      state.me = await client.me();
+      await refreshDay();
+      toast("Сохранено");
+      render();
+    } catch (err) {
+      toast(err instanceof Error ? err.message : ru.errorGeneric);
+    }
+  };
+  app.querySelectorAll<HTMLInputElement>("#modules-form input[type=checkbox]").forEach((cb) => {
+    cb.onchange = () => {
+      saveModulesNow();
+    };
+  });
+  app.querySelector<HTMLFormElement>("#modules-form")?.addEventListener("submit", async (e) => {
+    e.preventDefault();
+    await saveModulesNow();
+  });
+
+  app.querySelector<HTMLFormElement>("#health-form")?.addEventListener("submit", async (e) => {
+    e.preventDefault();
+    const fd = new FormData(e.currentTarget as HTMLFormElement);
     try {
       const saved = await client.saveHealthProfile({
         fitness_level: fd.get("fitness_level"),
@@ -1021,24 +1312,133 @@ function bindShell() {
         preferred_pace: fd.get("preferred_pace"),
         injuries: fd.get("injuries"),
         constraints_notes: fd.get("constraints_notes"),
-        dietary_notes: fd.get("dietary_notes"),
+        allergies: fd.get("allergies"),
+        disliked_foods: fd.get("disliked_foods"),
+        favorite_foods: fd.get("favorite_foods"),
+        preferred_cuisines: fd.get("preferred_cuisines"),
       });
-      state.healthProfile = (saved as { profile: unknown }).profile;
-      toast("Профиль здоровья сохранён");
+      state.healthProfile = saved.profile;
+      toast("Питание и ограничения сохранены");
     } catch (err) {
       toast(err instanceof Error ? err.message : ru.errorGeneric);
     }
   });
-  app.querySelector<HTMLFormElement>("#password-form")?.addEventListener("submit", async (event) => {
-    event.preventDefault();
-    const form = event.currentTarget as HTMLFormElement;
+
+  // Medical block handlers
+  app.querySelector<HTMLFormElement>("#med-conditions-form")?.addEventListener("submit", async (e) => {
+    e.preventDefault();
+    const form = e.currentTarget as HTMLFormElement;
+    const fd = new FormData(form);
+    const saved = await client.saveHealthProfile({
+      medical_conditions: fd.get("medical_conditions"),
+      delete_lab_source: Boolean(form.querySelector<HTMLInputElement>("[name=delete_lab_source]")?.checked),
+    });
+    state.healthProfile = saved.profile;
+    toast("Медзаметки сохранены");
+  });
+  app.querySelector("#lab-upload-btn")?.addEventListener("click", () => app.querySelector<HTMLInputElement>("#lab-file-input")?.click());
+  app.querySelector<HTMLInputElement>("#lab-file-input")?.addEventListener("change", async (e) => {
+    const file = (e.currentTarget as HTMLInputElement).files?.[0];
+    (e.currentTarget as HTMLInputElement).value = "";
+    if (!file) return;
+    state.aiBusyLabel = ru.aiLabTitle;
+    render();
+    try {
+      const isPdf = file.type === "application/pdf" || file.name.toLowerCase().endsWith(".pdf");
+      const payload = isPdf ? file : await compressImage(file, 1400, 0.85);
+      const res = await client.parseMedicalLab(payload, isPdf ? file.name : "lab.jpg");
+      state.labDraft = res.markers || [];
+      toast("Бланк разобран — проверьте и подтвердите таблицу");
+    } catch (err) {
+      toast(err instanceof Error ? err.message : ru.errorGeneric);
+    } finally {
+      state.aiBusyLabel = null;
+      render();
+    }
+  });
+  app.querySelector("#lab-add-manual-btn")?.addEventListener("click", () => {
+    const today = state.me?.today || new Date().toISOString().slice(0, 10);
+    state.labDraft = [...(state.labDraft || []), { name: "", value: "", unit: "", measured_at: today, reference_range: "", status: "normal" }];
+    render();
+  });
+  app.querySelectorAll<HTMLInputElement | HTMLSelectElement>("[data-lab-field]").forEach((el) => {
+    const sync = () => {
+      const idx = Number(el.dataset.labIdx);
+      const field = el.dataset.labField || "";
+      if (state.labDraft?.[idx]) state.labDraft[idx][field] = el.value;
+    };
+    el.oninput = sync;
+    el.onchange = sync;
+  });
+  app.querySelectorAll<HTMLButtonElement>("[data-lab-remove]").forEach((btn) => {
+    btn.onclick = () => {
+      state.labDraft?.splice(Number(btn.dataset.labRemove), 1);
+      render();
+    };
+  });
+  app.querySelector("#lab-cancel-btn")?.addEventListener("click", () => {
+    state.labDraft = null;
+    render();
+  });
+  app.querySelector("#lab-confirm-save-btn")?.addEventListener("click", async () => {
+    if (!state.labDraft?.length) return;
+    try {
+      const res = await client.saveMedicalMarkers(state.labDraft);
+      state.medicalMarkers = res.markers || [];
+      state.labDraft = null;
+      toast("Показатели подтверждены и сохранены");
+      render();
+    } catch (err) {
+      toast(err instanceof Error ? err.message : ru.errorGeneric);
+    }
+  });
+  app.querySelectorAll<HTMLButtonElement>("[data-del-marker]").forEach((btn) => {
+    btn.onclick = async () => {
+      const res = await client.deleteMedicalMarker(Number(btn.dataset.delMarker));
+      state.medicalMarkers = res.markers || [];
+      render();
+    };
+  });
+
+  // Cleanup days (two-step in-app confirmation with ruDate, no native window.confirm!)
+  app.querySelector<HTMLFormElement>("#cleanup-form")?.addEventListener("submit", async (e) => {
+    e.preventDefault();
+    const fd = new FormData(e.currentTarget as HTMLFormElement);
+    const from = String(fd.get("from") || "");
+    const to = String(fd.get("to") || from);
+    if (!from || !to) return;
+    const btn = app.querySelector<HTMLButtonElement>("#cleanup-submit-btn");
+    const now = Date.now();
+    if (now > cleanupConfirmUntil) {
+      cleanupConfirmUntil = now + 5000;
+      if (btn) btn.textContent = `Точно удалить ${ruDate(from)}–${ruDate(to)}?`;
+      toast("Нажми ещё раз для подтверждения");
+      window.setTimeout(() => {
+        if (Date.now() >= cleanupConfirmUntil && btn) {
+          btn.innerHTML = `${icons.trash(15)}<span>Удалить выбранные дни</span>`;
+        }
+      }, 5100);
+      return;
+    }
+    cleanupConfirmUntil = 0;
+    try {
+      const res = await client.deleteDataRange(from, to);
+      await refreshDay();
+      toast(`Удалено приёмов: ${res.deleted_meals ?? 0}`);
+      render();
+    } catch (err) {
+      toast(err instanceof Error ? err.message : ru.errorGeneric);
+    }
+  });
+
+  // Password, export, logout
+  app.querySelector<HTMLFormElement>("#password-form")?.addEventListener("submit", async (e) => {
+    e.preventDefault();
+    const form = e.currentTarget as HTMLFormElement;
     const fd = new FormData(form);
     const current = fd.get("current_pin")?.toString() || "";
     const next = fd.get("next_pin")?.toString() || "";
-    if (!current || !next) {
-      toast("Укажите текущий и новый пароль");
-      return;
-    }
+    if (!current || !next) return toast("Укажи текущий и новый пароль");
     try {
       await client.pinSave(current, next);
       toast(ru.passwordSaved);
@@ -1048,11 +1448,12 @@ function bindShell() {
     }
   });
   app.querySelector("#logout")?.addEventListener("click", async () => {
-    await client.logout();
-    state.me = null;
-    state.advice = "";
-    state.tab = "today";
-    await boot();
+    await client.logout().catch(() => {});
+    resetUserState();
+    const data = await client.accounts().catch(() => ({ accounts: [] }));
+    state.accounts = data.accounts;
+    applyTheme("light");
+    render();
   });
   app.querySelector("#export-json")?.addEventListener("click", () => downloadExport("json"));
   app.querySelector("#export-csv")?.addEventListener("click", () => downloadExport("csv"));
@@ -1060,10 +1461,7 @@ function bindShell() {
 
 async function downloadExport(format: "json" | "csv") {
   const response = await fetch(`/api/export?format=${format}`, { credentials: "include" });
-  if (!response.ok) {
-    toast("Не получилось выгрузить данные");
-    return;
-  }
+  if (!response.ok) return toast("Не получилось выгрузить данные");
   const blob = await response.blob();
   const url = URL.createObjectURL(blob);
   const a = document.createElement("a");

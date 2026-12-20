@@ -20,7 +20,10 @@ export async function api<T>(path: string, init: RequestInit = {}): Promise<T> {
   const response = await fetch(path, { ...init, headers, credentials: "include" });
   const data = await parse(response);
   if (!response.ok) {
-    const message = typeof data === "object" && data && "error" in data ? String((data as { error: string }).error) : "Ошибка запроса";
+    const message =
+      typeof data === "object" && data && "error" in data
+        ? String((data as { error: string }).error)
+        : "Ошибка запроса";
     throw new ApiError(message, response.status);
   }
   return data as T;
@@ -28,12 +31,14 @@ export async function api<T>(path: string, init: RequestInit = {}): Promise<T> {
 
 export const client = {
   health: () => api<{ ok: boolean; demo_ai: boolean }>("/api/health"),
-  accounts: () => api<{ accounts: Array<{ username: string; display_name: string; onboarding_complete: boolean }> }>("/api/auth/accounts"),
-  login: (username: string, pin: string) => api<{ user: unknown }>("/api/auth/login", { method: "POST", body: JSON.stringify({ username, pin }) }),
+  accounts: () =>
+    api<{ accounts: Array<{ username: string; display_name: string; onboarding_complete: boolean }> }>("/api/auth/accounts"),
+  login: (username: string, pin: string) =>
+    api<{ user: unknown }>("/api/auth/login", { method: "POST", body: JSON.stringify({ username, pin }) }),
   logout: () => api("/api/auth/logout", { method: "POST" }),
   me: () => api<any>("/api/auth/me"),
-  summary: (date?: string) => api<any>(`/api/summary${date ? `?date=${date}` : ""}`),
-  habits: () => api<any>("/api/habits"),
+  summary: (date?: string) => api<any>(`/api/summary${date ? `?date=${encodeURIComponent(date)}` : ""}`),
+  habits: (date?: string) => api<any>(`/api/habits${date ? `?date=${encodeURIComponent(date)}` : ""}`),
   history: (days: number) => api<any>(`/api/history?days=${days}`),
   analyzeText: (text: string, source: "text" | "voice") =>
     api<any>("/api/analyze/text", { method: "POST", body: JSON.stringify({ text, source }) }),
@@ -44,24 +49,47 @@ export const client = {
     form.set("mode", mode);
     return api<any>("/api/analyze/photo", { method: "POST", body: form });
   },
+  recalcDraft: (items: unknown[], correction: string) =>
+    api<any>("/api/analyze/recalc", { method: "POST", body: JSON.stringify({ items, correction }) }),
   saveMeal: (payload: unknown) => api<any>("/api/meals", { method: "POST", body: JSON.stringify(payload) }),
-  deleteMeal: (id: number, date: string) => api(`/api/meals/${id}?date=${date}`, { method: "DELETE" }),
-  patchItem: (id: number, payload: unknown) => api(`/api/meal-items/${id}`, { method: "PATCH", body: JSON.stringify(payload) }),
+  deleteMeal: (id: number, date: string) => api(`/api/meals/${id}?date=${encodeURIComponent(date)}`, { method: "DELETE" }),
+  patchItem: (id: number, patch: unknown) => api(`/api/meal-items/${id}`, { method: "PATCH", body: JSON.stringify(patch) }),
   deleteItem: (id: number) => api(`/api/meal-items/${id}`, { method: "DELETE" }),
-  saveWeight: (weight_kg: number) => api("/api/weights", { method: "POST", body: JSON.stringify({ weight_kg }) }),
-  saveSteps: (steps: number) => api("/api/steps", { method: "POST", body: JSON.stringify({ steps }) }),
-  checkinGet: () => api<any>("/api/health/checkins"),
-  checkinSave: (payload: unknown) => api("/api/health/checkins", { method: "POST", body: JSON.stringify(payload) }),
-  healthProfile: () => api<any>("/api/health/profile"),
-  saveHealthProfile: (payload: unknown) => api("/api/health/profile", { method: "PUT", body: JSON.stringify(payload) }),
-  planGet: () => api<any>("/api/coach/plan"),
-  planMake: () => api<any>("/api/coach/plan", { method: "POST", body: JSON.stringify({}) }),
-  advice: (question = "") => api<any>("/api/coach/advice", { method: "POST", body: JSON.stringify({ question }) }),
-  completeWorkout: (id: number, completed: boolean) =>
-    api("/api/workouts/complete", { method: "POST", body: JSON.stringify({ id, completed }) }),
-  settingsGet: () => api<any>("/api/settings"),
-  settingsSave: (payload: unknown) => api("/api/settings", { method: "PUT", body: JSON.stringify(payload) }),
-  profileSave: (payload: unknown) => api("/api/profile", { method: "PUT", body: JSON.stringify(payload) }),
+  saveWeight: (weight_kg: number, date?: string) =>
+    api("/api/weights", { method: "POST", body: JSON.stringify({ weight_kg, date }) }),
+  saveSteps: (steps: number, date?: string) =>
+    api("/api/steps", { method: "POST", body: JSON.stringify({ steps, date }) }),
+  saveWater: (payload: { date?: string; ml?: number; add_ml?: number }) =>
+    api<{ date: string; ml: number }>("/api/water", { method: "POST", body: JSON.stringify(payload) }),
+  saveCycle: (payload: { date?: string; phase: string; symptoms?: string; notes?: string }) =>
+    api<any>("/api/cycle", { method: "POST", body: JSON.stringify(payload) }),
+  favorites: () => api<{ favorites: any[] }>("/api/favorites"),
+  saveFavorite: (title: string, meal_type: string, items: unknown[]) =>
+    api<{ favorites: any[] }>("/api/favorites", { method: "POST", body: JSON.stringify({ title, meal_type, items }) }),
+  deleteFavorite: (id: number) => api<{ favorites: any[] }>(`/api/favorites?id=${id}`, { method: "DELETE" }),
+  settingsSave: (payload: unknown) => api<any>("/api/settings", { method: "PUT", body: JSON.stringify(payload) }),
+  profileSave: (payload: unknown) => api<any>("/api/profile", { method: "PUT", body: JSON.stringify(payload) }),
   pinSave: (current_pin: string, next_pin: string) =>
     api("/api/auth/pin", { method: "POST", body: JSON.stringify({ current_pin, next_pin }) }),
+  advice: (payload: { question?: string; force?: boolean; date?: string } = {}) =>
+    api<any>("/api/coach/advice", { method: "POST", body: JSON.stringify(payload) }),
+  healthProfile: () => api<any>("/api/health/profile"),
+  saveHealthProfile: (payload: unknown) => api<any>("/api/health/profile", { method: "PUT", body: JSON.stringify(payload) }),
+  checkinGet: (date?: string) => api<any>(`/api/health/checkins${date ? `?date=${encodeURIComponent(date)}` : ""}`),
+  checkinSave: (payload: unknown) => api<any>("/api/health/checkins", { method: "POST", body: JSON.stringify(payload) }),
+  planGet: () => api<any>("/api/coach/plan"),
+  planMake: () => api<any>("/api/coach/plan", { method: "POST" }),
+  completeWorkout: (id: number, completed: boolean) =>
+    api("/api/workouts/complete", { method: "POST", body: JSON.stringify({ id, completed }) }),
+  medicalMarkers: () => api<{ markers: any[] }>("/api/medical/markers"),
+  saveMedicalMarkers: (markers: unknown[]) =>
+    api<{ markers: any[] }>("/api/medical/markers", { method: "POST", body: JSON.stringify({ markers, confirmed: true }) }),
+  deleteMedicalMarker: (id: number) => api<{ markers: any[] }>(`/api/medical/markers?id=${id}`, { method: "DELETE" }),
+  parseMedicalLab: (file: Blob, filename = "lab.jpg") => {
+    const form = new FormData();
+    form.set("image", file, filename);
+    return api<any>("/api/medical/parse", { method: "POST", body: form });
+  },
+  deleteDataRange: (from: string, to: string) =>
+    api<any>(`/api/data/range?from=${encodeURIComponent(from)}&to=${encodeURIComponent(to)}`, { method: "DELETE" }),
 };

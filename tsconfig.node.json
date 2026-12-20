@@ -7,7 +7,7 @@
     "moduleResolution": "bundler",
     "strict": true,
     "noEmit": true,
-    "types": ["node"],
+    "types": ["node", "@cloudflare/workers-types"],
     "noUnusedLocals": true,
     "noUnusedParameters": true
   },

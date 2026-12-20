@@ -1,0 +1,66 @@
+import { renderChart } from "../charts";
+import { ru } from "../i18n/ru";
+
+export function progressView(state: { history: any; historyDays: 7 | 30; me: any }) {
+  const days = state.history?.days || [];
+  const profileWeight = state.history?.profile_weight_kg ?? state.me?.user?.weight_kg ?? null;
+  const s = state.me?.settings || {};
+
+  return `
+    <div class="bento anim-in">
+      <section class="card span-12">
+        <div class="spread wrap-gap">
+          <div>
+            <h2>${ru.progress}</h2>
+            <p class="muted">Средние считаются только по заполненным дням. Текущий день помечен пунктиром.</p>
+          </div>
+          <div class="segmented">
+            <button type="button" class="${state.historyDays === 7 ? "on" : ""}" data-days="7">${ru.days7}</button>
+            <button type="button" class="${state.historyDays === 30 ? "on" : ""}" data-days="30">${ru.days30}</button>
+          </div>
+        </div>
+      </section>
+
+      <section class="card span-6">
+        <h3>Калории</h3>
+        ${renderChart({ days, key: "kcal", targetKey: "kcal_target", color: "#2563EB", unit: "ккал", title: "График калорий", decimals: 0 })}
+      </section>
+      <section class="card span-6">
+        <h3>Белки</h3>
+        ${renderChart({ days, key: "protein_g", targetKey: "protein_target", color: "#0D9488", unit: "г", title: "График белка", decimals: 1 })}
+      </section>
+      <section class="card span-6">
+        <h3>Жиры</h3>
+        ${renderChart({ days, key: "fat_g", targetKey: "fat_target", color: "#D97706", unit: "г", title: "График жиров", decimals: 1 })}
+      </section>
+      <section class="card span-6">
+        <h3>Углеводы</h3>
+        ${renderChart({ days, key: "carbs_g", targetKey: "carbs_target", color: "#4F46E5", unit: "г", title: "График углеводов", decimals: 1 })}
+      </section>
+      <section class="card span-6">
+        <h3>Вес</h3>
+        ${renderChart({ days, key: "weight_kg", color: "#0284C7", unit: "кг", title: "График веса", fallbackValue: profileWeight, decimals: 1 })}
+      </section>
+      <section class="card span-6">
+        <h3>Шаги</h3>
+        ${renderChart({ days, key: "steps", targetKey: "steps_goal_min", color: "#1E40AF", unit: "шагов", title: "График шагов", decimals: 0 })}
+      </section>
+      ${
+        s.module_water !== false
+          ? `<section class="card span-6">
+               <h3>Вода</h3>
+               ${renderChart({ days, key: "water_ml", targetKey: "water_goal_ml", color: "#0EA5E9", unit: "мл", title: "График воды", decimals: 0 })}
+             </section>`
+          : ""
+      }
+      <section class="card span-6">
+        <h3>Сон</h3>
+        ${renderChart({ days, key: "sleep_hours", color: "#6366F1", unit: "ч", title: "График сна", decimals: 1 })}
+      </section>
+      <section class="card span-6">
+        <h3>Энергия</h3>
+        ${renderChart({ days, key: "energy", color: "#0F766E", unit: "из 5", title: "График энергии", decimals: 0 })}
+      </section>
+    </div>
+  `;
+}

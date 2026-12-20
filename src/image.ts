@@ -59,7 +59,8 @@ async function decodeViaCanvas(file: File): Promise<{ width: number; height: num
   }
 }
 
-export async function compressImage(file: File, maxSide = 1440, quality = 0.82): Promise<Blob> {
+/** Resize photos to ~1152px max side to save mobile traffic and OpenRouter vision tokens. */
+export async function compressImage(file: File, maxSide = 1152, quality = 0.8): Promise<Blob> {
   const invalid = validateImageFile(file);
   if (invalid) throw new Error(invalid);
 

@@ -1,6 +1,6 @@
 export type MealType = "breakfast" | "lunch" | "dinner" | "snack";
 export type MealSource = "photo" | "text" | "voice" | "repeat" | "manual";
-export type NutritionSource = "label" | "estimated";
+export type NutritionSource = "label" | "estimated" | "catalog";
 export type ImageType =
   | "plate"
   | "nutrition_label"
@@ -10,10 +10,15 @@ export type ImageType =
   | "not_food";
 export type PhotoModeHint = "auto" | "plate" | "label";
 export type Sex = "male" | "female" | "other";
+export type ActivityLevel = "sedentary" | "light" | "moderate" | "active";
+export type GoalMode = "lose" | "maintain" | "gain";
+export type ThemeMode = "light" | "dark" | "auto";
 export type FitnessLevel = "beginner" | "intermediate" | "advanced";
-export type Equipment = "walking_only" | "home" | "gym";
+export type Equipment = "walking_only" | "home_bodyweight" | "home_gear" | "gym" | "home";
 export type PreferredPace = "gentle" | "moderate" | "steady";
 export type WorkoutKind = "walk" | "strength" | "mobility" | "recovery" | "cardio";
+export type MarkerStatus = "normal" | "low" | "high" | "attention";
+export type CyclePhase = "menstrual" | "follicular" | "ovulation" | "luteal" | "unknown";
 
 export interface Per100g {
   kcal: number;
@@ -36,6 +41,10 @@ export interface RecognitionItem {
   kcal_warning: boolean;
   confidence: number;
   notes: string;
+  catalog_key?: string | null;
+  unit_label?: string | null;
+  piece_grams?: number | null;
+  variant?: string | null;
 }
 
 export interface RecognitionTotals {
@@ -51,6 +60,7 @@ export interface RecognitionResult {
   meal_guess: string;
   needs_clarification: boolean;
   clarification_question: string;
+  clarification_questions?: string[];
   notes: string;
   image_type: ImageType | null;
   reject: boolean;
@@ -86,6 +96,17 @@ export interface UserSettings {
   holiday_mode: boolean;
   advice_voice: boolean;
   timezone: string;
+  module_workouts: boolean;
+  module_coach: boolean;
+  coach_manual_only: boolean;
+  module_missions: boolean;
+  module_medical: boolean;
+  module_water: boolean;
+  module_cycle: boolean;
+  water_goal_ml: number;
+  activity_level: ActivityLevel;
+  goal_mode: GoalMode;
+  theme: ThemeMode;
 }
 
 export interface MealItemRecord {
@@ -125,6 +146,8 @@ export interface MealRecord {
 
 export interface SummaryResponse {
   date: string;
+  today: string;
+  is_today: boolean;
   holiday_mode: boolean;
   targets: {
     kcal: number;
@@ -133,25 +156,39 @@ export interface SummaryResponse {
     carbs_g: number;
     steps_goal_min: number;
     steps_goal_max: number;
+    water_goal_ml: number;
   };
   eaten: RecognitionTotals;
   remaining: RecognitionTotals;
   steps: number | null;
   weight_kg: number | null;
+  water_ml: number;
   meals: MealRecord[];
   advice: string | null;
+  days_with_meals: string[];
+  cycle?: CycleLogRecord | null;
 }
 
 export interface HistoryDay {
   date: string;
-  kcal: number;
-  protein_g: number;
-  fat_g: number;
-  carbs_g: number;
+  has_meals: boolean;
+  is_today: boolean;
+  kcal: number | null;
+  protein_g: number | null;
+  fat_g: number | null;
+  carbs_g: number | null;
   steps: number | null;
   weight_kg: number | null;
+  sleep_hours: number | null;
+  energy: number | null;
+  mood: number | null;
+  water_ml: number | null;
   kcal_target: number;
   protein_target: number;
+  fat_target: number;
+  carbs_target: number;
+  steps_goal_min: number;
+  water_goal_ml: number;
 }
 
 export interface HealthProfile {
@@ -162,6 +199,12 @@ export interface HealthProfile {
   preferred_pace: PreferredPace;
   medical_notes: string;
   dietary_notes: string;
+  allergies: string;
+  disliked_foods: string;
+  favorite_foods: string;
+  preferred_cuisines: string;
+  medical_conditions: string;
+  delete_lab_source: boolean;
   updated_at: string | null;
 }
 
@@ -173,6 +216,34 @@ export interface HealthCheckin {
   sleep_hours: number | null;
   sleep_quality: number | null;
   soreness: number | null;
+  notes: string;
+}
+
+export interface MedicalMarker {
+  id?: number;
+  name: string;
+  value: string;
+  unit: string;
+  measured_at: string;
+  reference_range: string;
+  status: MarkerStatus;
+  confirmed?: boolean;
+  created_at?: string;
+}
+
+export interface FavoriteMeal {
+  id: number;
+  title: string;
+  meal_type: MealType;
+  items: RecognitionItem[];
+  uses_count: number;
+  updated_at: string;
+}
+
+export interface CycleLogRecord {
+  date: string;
+  phase: CyclePhase;
+  symptoms: string;
   notes: string;
 }
 
@@ -216,6 +287,7 @@ export interface WorkoutPlanRecord extends WorkoutPlanPayload {
   model: string | null;
   created_at: string;
   logs: WorkoutLogRecord[];
+  today_adaptation?: string | null;
 }
 
 export interface BadgeRecord {
@@ -238,6 +310,7 @@ export interface HabitsResponse {
   protein_streak: number;
   activity_streak: number;
   checkin_done: boolean;
+  protein_threshold_pct: number;
   ring: {
     meals: boolean;
     protein: boolean;
@@ -254,6 +327,9 @@ export interface CoachAdviceResponse {
   text: string;
   demo: boolean;
   model: string;
+  cached?: boolean;
+  disabled?: boolean;
+  updated_at?: string;
 }
 
 export const MEAL_TYPES: MealType[] = ["breakfast", "lunch", "dinner", "snack"];
@@ -271,9 +347,9 @@ export const BADGE_CATALOG: Array<{ key: string; title: string; hint: string }> 
   { key: "first_meal", title: "Первая запись", hint: "Записал еду хотя бы раз" },
   { key: "first_photo", title: "Тарелка в кадре", hint: "Сохранил еду по фото" },
   { key: "first_checkin", title: "Как ты?", hint: "Сделал первый чек-ин самочувствия" },
-  { key: "first_workout", title: "Пошёл", hint: "Отметил первую тренировку или прогулку" },
+  { key: "first_workout", title: "Первый шаг", hint: "Отметил первую тренировку или прогулку" },
   { key: "streak_3", title: "Три дня рядом", hint: "Три дня подряд с записью еды" },
   { key: "streak_7", title: "Неделя в ритме", hint: "Семь дней подряд с записью еды" },
-  { key: "protein_day", title: "Белок на месте", hint: "Закрыл белок в любой день" },
+  { key: "protein_day", title: "Белок на месте", hint: "Набрал от 85% цели по белку" },
   { key: "steps_goal", title: "Шаги сделаны", hint: "Дошёл до нижней цели шагов" },
 ];

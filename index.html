@@ -3,17 +3,28 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
-    <meta name="theme-color" content="#C45C26" />
+    <meta name="theme-color" content="#2563EB" media="(prefers-color-scheme: light)" />
+    <meta name="theme-color" content="#0B1220" media="(prefers-color-scheme: dark)" />
     <meta name="apple-mobile-web-app-capable" content="yes" />
+    <meta name="mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-status-bar-style" content="default" />
     <meta name="apple-mobile-web-app-title" content="SmartCal" />
-    <meta name="description" content="SmartCal — трекер калорий, самочувствия и движения" />
+    <meta name="description" content="SmartCal — умный трекер калорий, воды, самочувствия и движения" />
     <link rel="manifest" href="/manifest.webmanifest" />
     <link rel="apple-touch-icon" href="/icons/apple-touch-icon.png" />
-    <link rel="icon" href="/icons/icon-192.png" />
+    <link rel="icon" type="image/svg+xml" href="/smartcal-logo.svg" />
+    <link rel="alternate icon" href="/icons/icon-192.png" />
     <title>SmartCal</title>
   </head>
   <body>
-    <div id="app"></div>
+    <div id="app">
+      <div style="min-height:100dvh;display:grid;place-items:center;background:#F3F6FB;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',sans-serif;color:#0F172A">
+        <div style="display:grid;justify-items:center;gap:12px">
+          <img src="/smartcal-logo.svg" alt="SmartCal" width="68" height="68" />
+          <div style="font-size:1.15rem;font-weight:700;letter-spacing:-0.02em">SmartCal</div>
+        </div>
+      </div>
+    </div>
     <script type="module" src="/src/main.ts"></script>
   </body>
 </html>

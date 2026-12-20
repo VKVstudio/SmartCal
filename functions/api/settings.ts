@@ -1,7 +1,12 @@
+import type { ActivityLevel, GoalMode, ThemeMode } from "../../shared/types";
 import { json, withUser } from "../lib/handler";
 import { HttpError, readJson } from "../lib/http";
 import { getSettings } from "../lib/store";
 import { sanitizeText } from "../lib/validate";
+
+const ACTIVITIES: ActivityLevel[] = ["sedentary", "light", "moderate", "active"];
+const GOALS: GoalMode[] = ["lose", "maintain", "gain"];
+const THEMES: ThemeMode[] = ["light", "dark", "auto"];
 
 export const onRequestGet = withUser(async ({ env, user }) => {
   return json({ settings: await getSettings(env.DB, user.id) });
@@ -21,11 +26,32 @@ export const onRequestPut = withUser(async ({ request, env, user }) => {
     holiday_mode: body.holiday_mode == null ? current.holiday_mode : Boolean(body.holiday_mode),
     advice_voice: body.advice_voice == null ? current.advice_voice : Boolean(body.advice_voice),
     timezone: sanitizeText(body.timezone, 64) || current.timezone,
+    module_workouts: body.module_workouts == null ? current.module_workouts : Boolean(body.module_workouts),
+    module_coach: body.module_coach == null ? current.module_coach : Boolean(body.module_coach),
+    coach_manual_only: body.coach_manual_only == null ? current.coach_manual_only : Boolean(body.coach_manual_only),
+    module_missions: body.module_missions == null ? current.module_missions : Boolean(body.module_missions),
+    module_medical: body.module_medical == null ? current.module_medical : Boolean(body.module_medical),
+    module_water: body.module_water == null ? current.module_water : Boolean(body.module_water),
+    module_cycle: body.module_cycle == null ? current.module_cycle : Boolean(body.module_cycle),
+    water_goal_ml: num(body.water_goal_ml, current.water_goal_ml, 800, 5000),
+    activity_level: ACTIVITIES.includes(body.activity_level as ActivityLevel)
+      ? (body.activity_level as ActivityLevel)
+      : current.activity_level,
+    goal_mode: GOALS.includes(body.goal_mode as GoalMode) ? (body.goal_mode as GoalMode) : current.goal_mode,
+    theme: THEMES.includes(body.theme as ThemeMode) ? (body.theme as ThemeMode) : current.theme,
   };
-  if (next.steps_goal_max < next.steps_goal_min) throw new HttpError("Верхняя цель шагов меньше нижней", 400);
+  if (next.steps_goal_max < next.steps_goal_min) {
+    throw new HttpError("Верхняя цель шагов меньше нижней", 400);
+  }
   await env.DB.prepare(
-    `UPDATE settings SET kcal_target=?, protein_g=?, fat_g=?, carbs_g=?, steps_goal_min=?, steps_goal_max=?,
-     maintenance_kcal=?, holiday_mode=?, advice_voice=?, timezone=? WHERE user_id=?`,
+    `UPDATE settings SET
+      kcal_target=?, protein_g=?, fat_g=?, carbs_g=?,
+      steps_goal_min=?, steps_goal_max=?, maintenance_kcal=?,
+      holiday_mode=?, advice_voice=?, timezone=?,
+      module_workouts=?, module_coach=?, coach_manual_only=?,
+      module_missions=?, module_medical=?, module_water=?, module_cycle=?,
+      water_goal_ml=?, activity_level=?, goal_mode=?, theme=?
+     WHERE user_id=?`,
   )
     .bind(
       next.kcal_target,
@@ -38,6 +64,17 @@ export const onRequestPut = withUser(async ({ request, env, user }) => {
       next.holiday_mode ? 1 : 0,
       next.advice_voice ? 1 : 0,
       next.timezone,
+      next.module_workouts ? 1 : 0,
+      next.module_coach ? 1 : 0,
+      next.coach_manual_only ? 1 : 0,
+      next.module_missions ? 1 : 0,
+      next.module_medical ? 1 : 0,
+      next.module_water ? 1 : 0,
+      next.module_cycle ? 1 : 0,
+      next.water_goal_ml,
+      next.activity_level,
+      next.goal_mode,
+      next.theme,
       user.id,
     )
     .run();

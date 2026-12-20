@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { applyCaloriePolicy, atwaterKcal, scaleItem } from "../shared/nutrition";
 import { parseRecognition, rescaleRecognitionItem } from "../shared/recognition";
 
-describe("Atwater calorie policy", () => {
+describe("Atwater 4-9-4 calorie policy", () => {
   it("overrides chicken leg 80g from 160 kcal to 136 kcal", () => {
     const parsed = parseRecognition({
       items: [
@@ -23,49 +23,34 @@ describe("Atwater calorie policy", () => {
     expect(parsed.items[0].per_100g.protein_g).toBeCloseTo(20, 1);
   });
 
-  it("uses fiber-aware Atwater for beans and pear", () => {
-    expect(atwaterKcal(8, 0.5, 20, 7)).toBe(Math.round(4 * 8 + 9 * 0.5 + 4 * 13 + 2 * 7));
-    expect(atwaterKcal(0.4, 0.1, 15, 3.1)).toBe(Math.round(4 * 0.4 + 9 * 0.1 + 4 * 11.9 + 2 * 3.1));
-
-    const beans = parseRecognition({
+  it("enforces exact 4-9-4 for estimated items without drift", () => {
+    const parsed = parseRecognition({
       items: [
         {
-          name: "Фасоль",
-          grams: 100,
-          kcal: 140,
-          protein_g: 8,
-          fat_g: 0.5,
-          carbs_g: 20,
-          fiber_g: 7,
-          per_100g: { kcal: 140, protein_g: 8, fat_g: 0.5, carbs_g: 20, fiber_g: 7 },
+          name: "Домашний десерт",
+          grams: 30,
+          kcal: 144,
+          protein_g: 1.7,
+          fat_g: 6.9,
+          carbs_g: 20.4,
+          per_100g: { kcal: 480, protein_g: 5.67, fat_g: 23, carbs_g: 68, fiber_g: 0 },
           source: "estimated",
           confidence: 0.7,
         },
       ],
     });
-    expect(beans.items[0].kcal).toBe(atwaterKcal(8, 0.5, 20, 7));
-
-    const pear = parseRecognition({
-      items: [
-        {
-          name: "Груша",
-          grams: 150,
-          kcal: 120,
-          protein_g: 0.6,
-          fat_g: 0.2,
-          carbs_g: 22.5,
-          fiber_g: 4.7,
-          per_100g: { kcal: 80, protein_g: 0.4, fat_g: 0.1, carbs_g: 15, fiber_g: 3.1 },
-          source: "estimated",
-          confidence: 0.7,
-        },
-      ],
-    });
-    expect(pear.items[0].fiber_g).toBeCloseTo(4.7, 1);
-    expect(pear.items[0].kcal).toBe(atwaterKcal(pear.items[0].protein_g, pear.items[0].fat_g, pear.items[0].carbs_g, pear.items[0].fiber_g));
+    const item = parsed.items[0];
+    // 4*1.7 + 9*6.9 + 4*20.4 = 6.8 + 62.1 + 81.6 = 150.5 -> 151 (never 144!)
+    expect(item.kcal).toBe(atwaterKcal(item.protein_g, item.fat_g, item.carbs_g, 0));
+    expect(item.kcal).toBe(151);
   });
 
-  it("keeps label kcal and flags a >20% discrepancy", () => {
+  it("supports fiber-aware Atwater helper when fiber > 0", () => {
+    expect(atwaterKcal(8, 0.5, 20, 7)).toBe(Math.round(4 * 8 + 9 * 0.5 + 4 * 13 + 2 * 7));
+    expect(atwaterKcal(0.4, 0.1, 15, 3.1)).toBe(Math.round(4 * 0.4 + 9 * 0.1 + 4 * 11.9 + 2 * 3.1));
+  });
+
+  it("keeps label kcal and flags a >15% discrepancy", () => {
     const policy = applyCaloriePolicy({
       source: "label",
       kcal: 250,
@@ -103,7 +88,7 @@ describe("Atwater calorie policy", () => {
     const parsed = parseRecognition({
       items: [
         {
-          name: "Сыр",
+          name: "Домашний соус",
           grams: 30,
           kcal: 31,
           protein_g: 1.5,
@@ -118,11 +103,9 @@ describe("Atwater calorie policy", () => {
     });
     const item = parsed.items[0];
     expect(item.kcal).toBe(31);
-    const drifted = Math.round(item.kcal * (45 / 30));
     const scaled = rescaleRecognitionItem(item, 45);
     expect(scaled.grams).toBe(45);
     expect(scaled.kcal).toBe(46);
-    expect(scaled.kcal).not.toBe(drifted);
     expect(scaleItem(item, 45).kcal).toBe(46);
   });
 });

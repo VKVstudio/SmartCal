@@ -5,7 +5,7 @@ import { getHealthProfile, saveHealthProfile } from "../../lib/store";
 import { sanitizeText } from "../../lib/validate";
 
 const LEVELS: FitnessLevel[] = ["beginner", "intermediate", "advanced"];
-const EQUIPMENT: Equipment[] = ["walking_only", "home", "gym"];
+const EQUIPMENT: Equipment[] = ["walking_only", "home_bodyweight", "home_gear", "gym", "home"];
 const PACES: PreferredPace[] = ["gentle", "moderate", "steady"];
 
 export const onRequestGet = withUser(async ({ env, user }) => {
@@ -27,6 +27,12 @@ export const onRequestPut = withUser(async ({ request, env, user }) => {
       : current.preferred_pace,
     medical_notes: sanitizeText(body.medical_notes ?? current.medical_notes, 400),
     dietary_notes: sanitizeText(body.dietary_notes ?? current.dietary_notes, 400),
+    allergies: sanitizeText(body.allergies ?? current.allergies, 300),
+    disliked_foods: sanitizeText(body.disliked_foods ?? current.disliked_foods, 300),
+    favorite_foods: sanitizeText(body.favorite_foods ?? current.favorite_foods, 300),
+    preferred_cuisines: sanitizeText(body.preferred_cuisines ?? current.preferred_cuisines, 240),
+    medical_conditions: sanitizeText(body.medical_conditions ?? current.medical_conditions, 400),
+    delete_lab_source: body.delete_lab_source == null ? current.delete_lab_source : Boolean(body.delete_lab_source),
     updated_at: current.updated_at,
   });
   return json({ profile });

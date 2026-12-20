@@ -1,10 +1,21 @@
-import { demoWorkoutPlan, mondayOf, parseWorkoutPlan, PLAN_SYSTEM_PROMPT, planUserPrompt, type CoachContext } from "../../../shared/coach";
+import {
+  demoWorkoutPlan,
+  enforcePlanConstraints,
+  mondayOf,
+  parseWorkoutPlan,
+  PLAN_SYSTEM_PROMPT,
+  planUserPrompt,
+  type CoachContext,
+} from "../../../shared/coach";
 import { addDaysIso } from "../../../shared/nutrition";
 import { isDemoAi } from "../../lib/env";
 import { json, withUser } from "../../lib/handler";
+import { HttpError } from "../../lib/http";
 import { completeJson } from "../../lib/openrouter";
+import { enforceAiRateLimit } from "../../lib/ratelimit";
 import {
   getCheckin,
+  getCycleLog,
   getHealthProfile,
   getSettings,
   getWorkoutPlan,
@@ -15,33 +26,53 @@ import {
 } from "../../lib/store";
 
 export const onRequestGet = withUser(async ({ env, user }) => {
+  const settings = await getSettings(env.DB, user.id);
   const today = await userToday(env.DB, user.id, env.APP_TIMEZONE || "Asia/Yerevan");
   const weekStart = mondayOf(today);
-  return json({ plan: await getWorkoutPlan(env.DB, user.id, weekStart), week_start: weekStart, today });
+  if (!settings.module_workouts) {
+    return json({ plan: null, week_start: weekStart, today, disabled: true });
+  }
+  return json({ plan: await getWorkoutPlan(env.DB, user.id, weekStart, today), week_start: weekStart, today, disabled: false });
 });
 
 export const onRequestPost = withUser(async ({ env, user }) => {
+  const settings = await getSettings(env.DB, user.id);
+  // Strict server-side guard: block OpenRouter call when Workouts module is disabled
+  if (!settings.module_workouts) {
+    throw new HttpError("Модуль «Тренировки и план движения» выключен в профиле", 403);
+  }
+
   const today = await userToday(env.DB, user.id, env.APP_TIMEZONE || "Asia/Yerevan");
   const weekStart = mondayOf(today);
   const ctx = await buildContext(env.DB, user.id, user.display_name, today, weekStart);
+
   let plan = demoWorkoutPlan(ctx);
   let model = "demo-local";
   let demo = true;
+
   if (!isDemoAi(env)) {
+    await enforceAiRateLimit(env.DB, user.id, env);
     try {
-      const completion = await completeJson(env, [
-        { role: "system", content: PLAN_SYSTEM_PROMPT },
-        { role: "user", content: planUserPrompt(ctx) },
-      ]);
-      plan = parseWorkoutPlan(completion.json, weekStart);
+      const completion = await completeJson(
+        env,
+        [
+          { role: "system", content: PLAN_SYSTEM_PROMPT },
+          { role: "user", content: planUserPrompt(ctx) },
+        ],
+        { task: "text", temperature: 0.3, maxTokens: 1600 },
+      );
+      plan = parseWorkoutPlan(completion.json, weekStart, ctx);
       model = completion.model;
       demo = false;
     } catch {
-      plan = demoWorkoutPlan(ctx);
+      plan = enforcePlanConstraints(demoWorkoutPlan(ctx), ctx);
       model = "demo-fallback";
       demo = true;
     }
+  } else {
+    plan = enforcePlanConstraints(plan, ctx);
   }
+
   const saved = await saveWorkoutPlan(env.DB, user.id, plan, model);
   return json({ plan: saved, demo, model });
 });
@@ -54,29 +85,48 @@ async function buildContext(
   weekStart: string,
 ): Promise<CoachContext> {
   const settings = await getSettings(db, userId);
-  const history = await historyRange(db, userId, addDaysIso(today, -6), today);
-  const eatenDays = history.filter((d) => d.kcal > 0);
-  const avgKcal = eatenDays.length ? eatenDays.reduce((s, d) => s + d.kcal, 0) / eatenDays.length : 0;
-  const avgProtein = eatenDays.length ? eatenDays.reduce((s, d) => s + d.protein_g, 0) / eatenDays.length : 0;
-  const stepDays = history.filter((d) => d.steps != null);
+  const history = await historyRange(db, userId, addDaysIso(today, -7), today, today);
+  const kcalTarget = settings.holiday_mode ? settings.maintenance_kcal : settings.kcal_target;
+
+  // Use last 3-7 realistic completed days; exclude obviously incomplete/test days (<50% target) when >=2 normal days exist
+  const loggedDaysAll = history.filter((d) => d.has_meals && (d.kcal ?? 0) > 0 && !d.is_today);
+  const realistic = loggedDaysAll.filter((d) => (d.kcal ?? 0) >= kcalTarget * 0.5);
+  const basis = realistic.length >= 2 ? realistic : loggedDaysAll;
+
+  const avgKcal = basis.length ? basis.reduce((s, d) => s + (d.kcal ?? 0), 0) / basis.length : 0;
+  const avgProtein = basis.length ? basis.reduce((s, d) => s + (d.protein_g ?? 0), 0) / basis.length : 0;
+  const stepDays = history.filter((d) => d.steps != null && !d.is_today);
   const avgSteps = stepDays.length ? stepDays.reduce((s, d) => s + (d.steps || 0), 0) / stepDays.length : null;
   const weights = history.filter((d) => d.weight_kg != null);
   const weightTrendKg =
-    weights.length >= 2 ? Number(weights[weights.length - 1].weight_kg) - Number(weights[0].weight_kg) : null;
+    weights.length >= 2
+      ? Math.round((Number(weights[weights.length - 1].weight_kg) - Number(weights[0].weight_kg)) * 10) / 10
+      : null;
+
+  const cycle = settings.module_cycle ? await getCycleLog(db, userId, today) : null;
+  const cycleMap: Record<string, string> = {
+    menstrual: "менструальная фаза (мягкая нагрузка)",
+    follicular: "фолликулярная фаза",
+    ovulation: "овуляция",
+    luteal: "лютеиновая фаза (чуть мягче к концу)",
+  };
+
   return {
     displayName,
     weekStart,
-    kcalTarget: settings.holiday_mode ? settings.maintenance_kcal : settings.kcal_target,
+    kcalTarget,
     proteinTarget: settings.protein_g,
     avgKcal,
     avgProtein,
     weightTrendKg,
     avgSteps,
     stepsGoalMin: settings.steps_goal_min,
+    stepsGoalMax: settings.steps_goal_max,
     holidayMode: settings.holiday_mode,
     profile: await getHealthProfile(db, userId),
     checkin: await getCheckin(db, userId, today),
     recentFoods: await recentFoodNames(db, userId),
-    loggedDays: eatenDays.length,
+    loggedDays: basis.length,
+    cyclePhaseLabel: cycle ? cycleMap[cycle.phase] : undefined,
   };
 }

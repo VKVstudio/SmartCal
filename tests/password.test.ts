@@ -41,20 +41,22 @@ describe("password rules", () => {
 
 describe("login and password form markup", () => {
   const main = readFileSync(resolve("src/main.ts"), "utf8");
+  const login = readFileSync(resolve("src/views/login.ts"), "utf8");
+  const profile = readFileSync(resolve("src/views/profile.ts"), "utf8");
   const i18n = readFileSync(resolve("src/i18n/ru.ts"), "utf8");
 
   it("lets users paste long passwords on login", () => {
-    expect(main).toContain('type="password"');
-    expect(main).toContain('autocomplete="current-password"');
-    expect(main).toContain("PASSWORD_MAX_LENGTH");
-    expect(main).not.toContain('maxlength="8"');
-    expect(main).not.toContain('inputmode="numeric" autocomplete="one-time-code"');
-    expect(main).not.toContain("Локально: Валерий / 1950");
+    expect(login).toContain('type="${state.showPassword ? "text" : "password"}"');
+    expect(login).toContain('autocomplete="current-password"');
+    expect(login).toContain("PASSWORD_MAX_LENGTH");
+    expect(login).not.toContain('maxlength="8"');
+    expect(login).not.toContain('inputmode="numeric" autocomplete="one-time-code"');
+    expect(login).not.toContain("Локально: Валерий / 1950");
   });
 
   it("exposes a settings password change form", () => {
-    expect(main).toContain('id="password-form"');
-    expect(main).toContain('autocomplete="new-password"');
+    expect(profile).toContain('id="password-form"');
+    expect(profile).toContain('autocomplete="new-password"');
     expect(main).toContain("client.pinSave");
     expect(i18n).toContain('password: "Пароль"');
     expect(i18n).not.toContain('pin: "PIN"');

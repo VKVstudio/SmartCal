@@ -1,6 +1,8 @@
 import { addDaysIso } from "./nutrition";
 import { BADGE_CATALOG, type BadgeRecord, type DailyMission, type HabitsResponse } from "./types";
 
+export const PROTEIN_STREAK_THRESHOLD = 0.85;
+
 export interface HabitDayInput {
   date: string;
   meals: number;
@@ -26,9 +28,10 @@ export function streakFrom(datesWithHit: Set<string>, today: string): number {
   return streak;
 }
 
+/** Transparent protein threshold: >= 85% of daily target counts so a 3g gap never resets a streak. */
 export function proteinHit(protein: number, target: number): boolean {
   if (target <= 0) return protein > 0;
-  return protein >= target * 0.9;
+  return protein >= target * PROTEIN_STREAK_THRESHOLD;
 }
 
 export function activityHit(day: HabitDayInput): boolean {
@@ -70,11 +73,12 @@ export function computeHabits(
     workout: todayDay.workout_done,
   };
 
+  const thresholdPct = Math.round(PROTEIN_STREAK_THRESHOLD * 100);
   const missions: DailyMission[] = [
     { key: "log_meal", title: "Записать хотя бы один приём пищи", done: ring.meals },
     { key: "checkin", title: "Отметить самочувствие за 5 секунд", done: ring.checkin },
-    { key: "protein", title: "Подойти близко к белку дня", done: ring.protein },
-    { key: "move", title: "Шаги или короткая тренировка", done: ring.activity },
+    { key: "protein", title: `Набрать от ${thresholdPct}% цели по белку`, done: ring.protein },
+    { key: "move", title: "Выполнить шаги или тренировку", done: ring.activity },
   ];
 
   const earnedMap = new Map(earned.map((b) => [b.badge_key, b.earned_at]));
@@ -90,6 +94,7 @@ export function computeHabits(
     protein_streak,
     activity_streak,
     checkin_done: ring.checkin,
+    protein_threshold_pct: thresholdPct,
     ring,
     missions,
     badges,
@@ -124,9 +129,9 @@ export function newlyEarnedBadges(input: {
 
 function cheerFor(ring: HabitsResponse["ring"], streak: number): string {
   const done = [ring.meals, ring.protein, ring.activity, ring.checkin].filter(Boolean).length;
-  if (done === 4) return "День собран. Можно выдохнуть и просто жить дальше.";
-  if (streak >= 3) return `Серия ${streak} дн. Не геройство, просто ты рядом с собой.`;
-  if (!ring.meals) return "Давай отметим еду — хоть борщ, хоть перекус. Я рядом.";
-  if (!ring.checkin) return "Как ты сегодня? Один тап — и я подстрою план.";
-  return "Нормальный день, без оценок. Допишем, что осталось, когда будет удобно.";
+  if (done === 4) return "Отличный день — все четыре шага собраны.";
+  if (streak >= 3) return `Серия ${streak} дн. Спокойный и устойчивый ритм.`;
+  if (!ring.meals) return "Отметь первый приём пищи — фото, голосом или текстом.";
+  if (!ring.checkin) return "Загляни в чек-ин — это займёт пару секунд.";
+  return "Хороший темп без лишнего давления.";
 }

@@ -1,0 +1,269 @@
+import { escapeHtml } from "../format";
+import { icons } from "../icons";
+import { markerStatusLabel, ru } from "../i18n/ru";
+import { PASSWORD_MAX_LENGTH } from "../../shared/password";
+
+function opt(value: string, label: string, current: string) {
+  return `<option value="${value}" ${current === value ? "selected" : ""}>${label}</option>`;
+}
+
+function toggleRow(name: string, label: string, hint: string, checked: boolean) {
+  return `
+    <label class="toggle-row">
+      <div>
+        <strong>${label}</strong>
+        <small class="muted">${hint}</small>
+      </div>
+      <input type="checkbox" class="switch-input" name="${name}" ${checked ? "checked" : ""} />
+      <span class="switch-track"></span>
+    </label>`;
+}
+
+export function profileView(state: {
+  me: any;
+  healthProfile: any;
+  medicalMarkers: any[];
+  labDraft: any[] | null;
+}) {
+  const u = state.me.user;
+  const s = state.me.settings;
+  const p = state.healthProfile || {};
+  const today = state.me.today || new Date().toISOString().slice(0, 10);
+
+  return `
+    <div class="bento anim-in">
+      <!-- Basic Params + Mifflin-St Jeor Calculator -->
+      <form class="card span-6 stack" id="profile-form">
+        <h2>${ru.profile}</h2>
+        <label class="field-label"><span>Имя</span><input class="field" name="display_name" value="${escapeHtml(u.display_name)}" /></label>
+        <div class="row-grid-2">
+          <label class="field-label"><span>Пол</span>
+            <select class="field" name="sex">
+              ${opt("male", "Мужской", u.sex || "male")}
+              ${opt("female", "Женский", u.sex || "male")}
+            </select>
+          </label>
+          <label class="field-label"><span>Год рождения</span><input class="field tnum" name="birth_year" inputmode="numeric" value="${u.birth_year ?? ""}" /></label>
+        </div>
+        <div class="row-grid-2">
+          <label class="field-label"><span>Рост, см</span><input class="field tnum" name="height_cm" inputmode="decimal" value="${u.height_cm ?? ""}" /></label>
+          <label class="field-label"><span>Вес, кг</span><input class="field tnum" name="weight_kg" inputmode="decimal" value="${u.weight_kg ?? ""}" /></label>
+        </div>
+        <div class="row-grid-2">
+          <label class="field-label"><span>Активность</span>
+            <select class="field" name="activity_level">
+              ${opt("sedentary", "Сидячая работа", s.activity_level || "sedentary")}
+              ${opt("light", "Лёгкая (прогулки)", s.activity_level || "sedentary")}
+              ${opt("moderate", "Умеренная", s.activity_level || "sedentary")}
+              ${opt("active", "Высокая", s.activity_level || "sedentary")}
+            </select>
+          </label>
+          <label class="field-label"><span>Цель</span>
+            <select class="field" name="goal_mode">
+              ${opt("lose", "Снижение веса", s.goal_mode || "lose")}
+              ${opt("maintain", "Удержание", s.goal_mode || "lose")}
+              ${opt("gain", "Набор", s.goal_mode || "lose")}
+            </select>
+          </label>
+        </div>
+        <div class="row wrap-gap">
+          <button class="btn" type="submit">${ru.save}</button>
+          <button class="btn secondary" type="button" id="calc-mifflin-btn">${icons.sparkle(15)}<span>Рассчитать нормы</span></button>
+        </div>
+      </form>
+
+      <!-- Nutrition & Step Targets -->
+      <form class="card span-6 stack" id="settings-form">
+        <h3>Дневные нормы</h3>
+        <div class="row-grid-2">
+          <label class="field-label"><span>Калории</span><input class="field tnum" name="kcal_target" inputmode="numeric" value="${s.kcal_target}" /></label>
+          <label class="field-label"><span>Поддержка, ккал</span><input class="field tnum" name="maintenance_kcal" inputmode="numeric" value="${s.maintenance_kcal}" /></label>
+        </div>
+        <div class="row-grid-3">
+          <label class="field-label"><span>Белки, г</span><input class="field tnum" name="protein_g" inputmode="numeric" value="${s.protein_g}" /></label>
+          <label class="field-label"><span>Жиры, г</span><input class="field tnum" name="fat_g" inputmode="numeric" value="${s.fat_g}" /></label>
+          <label class="field-label"><span>Углеводы, г</span><input class="field tnum" name="carbs_g" inputmode="numeric" value="${s.carbs_g}" /></label>
+        </div>
+        <div class="row-grid-3">
+          <label class="field-label"><span>Шаги от</span><input class="field tnum" name="steps_goal_min" inputmode="numeric" value="${s.steps_goal_min}" /></label>
+          <label class="field-label"><span>Шаги до</span><input class="field tnum" name="steps_goal_max" inputmode="numeric" value="${s.steps_goal_max}" /></label>
+          ${s.module_water !== false ? `<label class="field-label"><span>Вода, мл</span><input class="field tnum" name="water_goal_ml" inputmode="numeric" value="${s.water_goal_ml ?? 2000}" /></label>` : `<input type="hidden" name="water_goal_ml" value="${s.water_goal_ml ?? 2000}" />`}
+        </div>
+        <label class="field-label"><span>Оформление</span>
+          <select class="field" name="theme">
+            ${opt("light", "Светлая тема", s.theme || "light")}
+            ${opt("dark", "Тёмная тема", s.theme || "light")}
+            ${opt("auto", "Как в системе", s.theme || "light")}
+          </select>
+        </label>
+        ${toggleRow("holiday_mode", ru.holiday, "Считает день по норме поддержки без давления", Boolean(s.holiday_mode))}
+        <button class="btn" type="submit">${ru.save}</button>
+      </form>
+
+      <!-- Switchable Modules (auto-saved on toggle) -->
+      <form class="card span-12 stack" id="modules-form">
+        <div class="spread wrap-gap">
+          <div>
+            <h3>Модули приложения</h3>
+            <p class="muted">Сохраняется сразу при переключении — оставь только то, что нужно.</p>
+          </div>
+        </div>
+        <div class="modules-grid">
+          ${toggleRow("module_workouts", "Тренировки и план движения", "Если выключить — вкладка скроется, планы не строятся", Boolean(s.module_workouts))}
+          ${toggleRow("module_coach", "Коуч", "Короткие подсказки по остаткам БЖУ и самочувствию", Boolean(s.module_coach))}
+          ${toggleRow("coach_manual_only", "Обновлять коуча только по кнопке", "Совет сохраняется на день и не меняется сам", Boolean(s.coach_manual_only))}
+          ${toggleRow("module_missions", "Миссии и серии", "Серия еды, белка, шагов и значки", Boolean(s.module_missions))}
+          ${toggleRow("module_water", "Трекер воды", "Быстрые кнопки +200 / +350 / +500 мл", Boolean(s.module_water))}
+          ${toggleRow("module_cycle", "Календарь цикла", "Учитывает аппетит, воду и энергию в разные дни", Boolean(s.module_cycle))}
+          ${toggleRow("module_medical", "Медпоказатели и анализы", "По умолчанию выключен для простоты", Boolean(s.module_medical))}
+          ${toggleRow("advice_voice", ru.voiceTips, "Если выключено — озвучка не запускается", Boolean(s.advice_voice))}
+        </div>
+      </form>
+
+      <!-- Diet, Equipment & Preferences -->
+      <form class="card span-6 stack" id="health-form">
+        <h3>${ru.healthProfile}</h3>
+        <div class="row-grid-2">
+          <label class="field-label"><span>Инвентарь</span>
+            <select class="field" name="equipment">
+              ${opt("walking_only", "Только ходьба", p.equipment || "walking_only")}
+              ${opt("home_bodyweight", "Ходьба + свой вес дома", p.equipment || "walking_only")}
+              ${opt("home_gear", "Домашний инвентарь", p.equipment || "walking_only")}
+              ${opt("gym", "Тренажёрный зал", p.equipment || "walking_only")}
+            </select>
+          </label>
+          <label class="field-label"><span>Темп</span>
+            <select class="field" name="preferred_pace">
+              ${opt("gentle", "Мягкий", p.preferred_pace || "gentle")}
+              ${opt("moderate", "Умеренный", p.preferred_pace || "gentle")}
+              ${opt("steady", "Ровный", p.preferred_pace || "gentle")}
+            </select>
+          </label>
+        </div>
+        <label class="field-label"><span>Подготовка</span>
+          <select class="field" name="fitness_level">
+            ${opt("beginner", "Новичок", p.fitness_level || "beginner")}
+            ${opt("intermediate", "Средний", p.fitness_level || "beginner")}
+            ${opt("advanced", "Опытный", p.fitness_level || "beginner")}
+          </select>
+        </label>
+        <label class="field-label"><span>Аллергии и непереносимости</span><input class="field" name="allergies" value="${escapeHtml(p.allergies || "")}" placeholder="лактоза, орехи, глютен…" /></label>
+        <label class="field-label"><span>Нелюбимые продукты</span><input class="field" name="disliked_foods" value="${escapeHtml(p.disliked_foods || "")}" placeholder="не советовать в рекомендациях" /></label>
+        <label class="field-label"><span>Любимые / базовые продукты</span><input class="field" name="favorite_foods" value="${escapeHtml(p.favorite_foods || "")}" placeholder="творог, гречка, индейка…" /></label>
+        <label class="field-label"><span>Предпочтительные кухни</span><input class="field" name="preferred_cuisines" value="${escapeHtml(p.preferred_cuisines || p.dietary_notes || "")}" placeholder="домашняя, армянская, грузинская…" /></label>
+        <label class="field-label"><span>Травмы / ограничения</span><input class="field" name="injuries" value="${escapeHtml(p.injuries || "")}" placeholder="колени, поясница…" /></label>
+        <label class="field-label"><span>Заметки к режиму</span><textarea class="field" name="constraints_notes" rows="2">${escapeHtml(p.constraints_notes || "")}</textarea></label>
+        <button class="btn" type="submit">${ru.save}</button>
+      </form>
+
+      <!-- Optional Medical Markers Block -->
+      <section class="card span-6 stack">
+        <div class="spread">
+          <h3 class="row">${icons.shield(18)}<span>${ru.medicalTitle}</span></h3>
+          <span class="status-pill ${s.module_medical ? "ok" : ""}">${s.module_medical ? "Включён" : "Выключен"}</span>
+        </div>
+        ${
+          s.module_medical
+            ? `
+              <form id="med-conditions-form" class="stack">
+                <label class="field-label">
+                  <span>Состояния, препараты и важные особенности</span>
+                  <textarea class="field" name="medical_conditions" rows="2" placeholder="Например: особенности ЖКТ, давление, дефицит железа…">${escapeHtml(p.medical_conditions || "")}</textarea>
+                </label>
+                <label class="row tiny">
+                  <input type="checkbox" name="delete_lab_source" ${p.delete_lab_source !== false ? "checked" : ""} />
+                  <span>Удалять исходное фото анализов сразу после распознавания</span>
+                </label>
+                <button class="btn sm secondary" type="submit">Сохранить заметки</button>
+              </form>
+
+              <div class="row wrap-gap">
+                <button type="button" class="btn sm" id="lab-upload-btn">${icons.gallery(16)}<span>Загрузить бланк (фото / PDF)</span></button>
+                <button type="button" class="btn sm secondary" id="lab-add-manual-btn">+ Ввести вручную</button>
+                <input id="lab-file-input" class="visually-hidden" type="file" accept="image/*,application/pdf,.pdf" />
+              </div>
+
+              ${
+                state.labDraft
+                  ? `<div class="lab-draft-box stack">
+                       <strong>Проверь показатели перед сохранением</strong>
+                       <div class="lab-table">
+                         ${state.labDraft
+                           .map(
+                             (m, idx) => `
+                             <div class="lab-row">
+                               <label class="field-label"><span>Показатель</span><input class="field sm-f" data-lab-field="name" data-lab-idx="${idx}" value="${escapeHtml(m.name || "")}" placeholder="Ферритин" /></label>
+                               <label class="field-label"><span>Значение</span><input class="field sm-f" data-lab-field="value" data-lab-idx="${idx}" value="${escapeHtml(m.value || "")}" placeholder="45" /></label>
+                               <label class="field-label"><span>Единицы</span><input class="field sm-f" data-lab-field="unit" data-lab-idx="${idx}" value="${escapeHtml(m.unit || "")}" placeholder="мкг/л" /></label>
+                               <label class="field-label"><span>Дата</span><input class="field sm-f" data-lab-field="measured_at" data-lab-idx="${idx}" value="${escapeHtml(m.measured_at || today)}" type="date" /></label>
+                               <label class="field-label"><span>Статус</span><select class="field sm-f" data-lab-field="status" data-lab-idx="${idx}">
+                                 ${opt("normal", "Норма", m.status)}${opt("low", "Ниже", m.status)}${opt("high", "Выше", m.status)}${opt("attention", "Внимание", m.status)}
+                               </select></label>
+                               <button type="button" class="icon-btn danger-ghost" data-lab-remove="${idx}" aria-label="Убрать строку">${icons.close(15)}</button>
+                             </div>`,
+                           )
+                           .join("")}
+                       </div>
+                       <div class="row wrap-gap">
+                         <button type="button" class="btn sm" id="lab-confirm-save-btn">Подтвердить и сохранить</button>
+                         <button type="button" class="btn sm ghost" id="lab-cancel-btn">Отмена</button>
+                       </div>
+                     </div>`
+                  : ""
+              }
+
+              ${
+                state.medicalMarkers.length
+                  ? `<div class="markers-list">
+                       ${state.medicalMarkers
+                         .map(
+                           (m) => `
+                           <div class="marker-row">
+                             <div>
+                               <strong>${escapeHtml(m.name)}</strong>
+                               <div class="muted tiny tnum">${escapeHtml(m.value)} ${escapeHtml(m.unit)} · ${escapeHtml(m.measured_at)}${m.reference_range ? ` · норма ${escapeHtml(m.reference_range)}` : ""}</div>
+                             </div>
+                             <div class="row">
+                               <span class="status-pill ${m.status === "normal" ? "ok" : "warn-pill"}">${escapeHtml(markerStatusLabel[m.status] || "Норма")}</span>
+                               <button type="button" class="icon-btn danger-ghost" data-del-marker="${m.id}" aria-label="Удалить">${icons.trash(15)}</button>
+                             </div>
+                           </div>`,
+                         )
+                         .join("")}
+                     </div>`
+                  : `<p class="muted tiny">Подтверждённых показателей пока нет.</p>`
+              }
+              <p class="medical-disclaimer">${ru.medicalDisclaimer}</p>
+            `
+            : `<p class="muted">Включи тумблер «Медпоказатели и анализы» в блоке модулей выше, если хочешь учитывать ферритин, витамин D, глюкозу и другие показатели.</p>`
+        }
+      </section>
+
+      <!-- Account, Cleanup & Export -->
+      <section class="card span-6 stack">
+        <h3>Удалить записи за даты</h3>
+        <p class="muted">Аккуратно удаляет записи еды, воды, шагов, веса и самочувствия только за выбранные дни.</p>
+        <form id="cleanup-form" class="stack">
+          <div class="row-grid-2">
+            <label class="field-label"><span>С даты</span><input class="field" type="date" name="from" value="${today}" max="${today}" /></label>
+            <label class="field-label"><span>По дату</span><input class="field" type="date" name="to" value="${today}" max="${today}" /></label>
+          </div>
+          <button class="btn sm danger-outline" id="cleanup-submit-btn" type="submit">${icons.trash(15)}<span>Удалить выбранные дни</span></button>
+        </form>
+      </section>
+
+      <form class="card span-6 stack" id="password-form">
+        <h3>Аккаунт (@${escapeHtml(u.username)})</h3>
+        <input class="visually-hidden" type="text" name="username" autocomplete="username" value="${escapeHtml(u.username)}" tabindex="-1" aria-hidden="true" />
+        <label class="field-label"><span>${ru.currentPassword}</span><input class="field" type="password" name="current_pin" autocomplete="current-password" maxlength="${PASSWORD_MAX_LENGTH}" spellcheck="false" /></label>
+        <label class="field-label"><span>${ru.newPassword}</span><input class="field" type="password" name="next_pin" autocomplete="new-password" maxlength="${PASSWORD_MAX_LENGTH}" spellcheck="false" /></label>
+        <button class="btn" type="submit">${ru.changePassword}</button>
+        <div class="row wrap-gap">
+          <button class="btn sm secondary" id="export-json" type="button">${icons.download(15)}<span>${ru.exportJson}</span></button>
+          <button class="btn sm secondary" id="export-csv" type="button">${icons.download(15)}<span>${ru.exportCsv}</span></button>
+          <button class="btn sm ghost" id="logout" type="button">${ru.logout}</button>
+        </div>
+      </form>
+    </div>
+  `;
+}

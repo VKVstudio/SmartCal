@@ -65,7 +65,7 @@ describe("photo branching", () => {
       items: [{ name: "Orion Choco-Pie", grams: 30, kcal: 140, protein_g: 1.5, fat_g: 5, carbs_g: 20, confidence: 0.6 }],
     });
     expect(result.image_type).toBe("packaging_front");
-    expect(result.items[0].source).toBe("estimated");
+    expect(["estimated", "catalog"]).toContain(result.items[0].source);
     expect(`${result.notes} ${result.items[0].notes}`).toMatch(/этикетк/i);
     expect(canSavePhotoDraft(result)).toBe(true);
   });

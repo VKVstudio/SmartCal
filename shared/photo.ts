@@ -7,7 +7,7 @@ export const PHOTO_REJECT_UNREADABLE =
 export const PHOTO_REJECT_NOT_FOOD =
   "На фото не видно еды. Снимите тарелку или этикетку либо выберите другое фото.";
 export const PACKAGING_NOTE =
-  "Это лицевая сторона упаковки, цифры оценочные. Если есть этикетка с таблицей пищевой ценности, сфотографируйте её или поправьте значения.";
+  "Лицевая сторона упаковки: цифры оценочные. Если есть этикетка с таблицей БЖУ, сфотографируйте её или поправьте значения.";
 
 export const IMAGE_TYPE_BADGE: Record<ImageType, string> = {
   plate: "Тарелка",
@@ -46,9 +46,9 @@ export function isDataUrlImage(value: string): boolean {
 }
 
 export function photoModePrompt(mode: PhotoModeHint): string {
-  if (mode === "plate") return "Пользователь указал режим «Блюдо»: скорее всего тарелка или готовая еда.";
-  if (mode === "label") return "Пользователь указал режим «Этикетка»: ищи таблицу пищевой ценности и читай цифры без догадок.";
-  return "Режим «Авто»: сам определи тип фото.";
+  if (mode === "plate") return "Пользователь указал режим «Блюдо»: тарелка или готовая еда.";
+  if (mode === "label") return "Пользователь указал режим «Этикетка»: читай таблицу пищевой ценности без догадок.";
+  return "Определи тип фото автоматически.";
 }
 
 function rejectResult(result: RecognitionResult, image_type: "unreadable" | "not_food"): RecognitionResult {
@@ -63,11 +63,16 @@ function rejectResult(result: RecognitionResult, image_type: "unreadable" | "not
     notes: result.notes || message,
     needs_clarification: false,
     clarification_question: "",
+    clarification_questions: [],
   };
 }
 
-export function applyPhotoOutcome(raw: unknown, mode: PhotoModeHint = "auto"): RecognitionResult {
-  const parsed = parseRecognition(raw, mode === "label" ? "label" : "estimated");
+export function applyPhotoOutcome(
+  raw: unknown,
+  mode: PhotoModeHint = "auto",
+  userComment = "",
+): RecognitionResult {
+  const parsed = parseRecognition(raw, mode === "label" ? "label" : "estimated", { userComment });
   let image_type = parsed.image_type ?? parseImageType((raw as { image_type?: unknown } | null)?.image_type) ?? null;
   if (!image_type) {
     if (mode === "label") image_type = "nutrition_label";
@@ -99,9 +104,9 @@ export function applyPhotoOutcome(raw: unknown, mode: PhotoModeHint = "auto"): R
     }
     if (image_type === "packaging_front") {
       const notes = item.notes.includes("упаковк") ? item.notes : [item.notes, PACKAGING_NOTE].filter(Boolean).join(" ");
-      return { ...item, source: "estimated" as const, notes };
+      return { ...item, notes };
     }
-    return { ...item, source: item.source === "label" ? ("label" as const) : ("estimated" as const) };
+    return item;
   });
 
   const notes =

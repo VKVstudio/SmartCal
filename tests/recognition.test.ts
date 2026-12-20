@@ -25,7 +25,7 @@ describe("nutrition math", () => {
       { kcal: 50, protein_g: 1, fat_g: 1, carbs_g: 9 },
     ]);
     expect(totals.kcal).toBe(150);
-    const scaled = scaleItem({ grams: 100, kcal: 200, protein_g: 10, fat_g: 8, carbs_g: 20 }, 50);
+    const scaled = scaleItem({ grams: 100, kcal: 200, protein_g: 10, fat_g: 8, carbs_g: 22 }, 50);
     expect(scaled.kcal).toBe(100);
     expect(remainingTotals({ kcal: 1950, protein_g: 150, fat_g: 65, carbs_g: 190 }, totals).kcal).toBe(1800);
   });

@@ -1,8 +1,8 @@
+import { buildTodayAdaptation } from "../../shared/coach";
 import { computeHabits, newlyEarnedBadges, proteinHit, type HabitDayInput } from "../../shared/habits";
 import {
   addDaysIso,
   applyPortionMath,
-  capitalizeDishName,
   derivePer100g,
   eachDate,
   remainingTotals,
@@ -10,24 +10,38 @@ import {
   sumItems,
   todayInTimeZone,
 } from "../../shared/nutrition";
+import { sanitizeDishName } from "../../shared/sanitize";
 import type {
+  ActivityLevel,
+  CycleLogRecord,
+  CyclePhase,
+  FavoriteMeal,
+  GoalMode,
   HealthCheckin,
   HealthProfile,
   HistoryDay,
+  MarkerStatus,
   MealItemRecord,
   MealRecord,
   MealSource,
   MealType,
+  MedicalMarker,
   NutritionSource,
   Per100g,
   RecognitionItem,
   SummaryResponse,
+  ThemeMode,
   UserSettings,
   WorkoutLogRecord,
   WorkoutPlanPayload,
   WorkoutPlanRecord,
 } from "../../shared/types";
 import { HttpError } from "./http";
+
+function asBool(value: unknown, fallback = false): boolean {
+  if (value == null) return fallback;
+  return Boolean(Number(value));
+}
 
 export async function getSettings(db: D1Database, userId: number): Promise<UserSettings> {
   const row = await db.prepare("SELECT * FROM settings WHERE user_id = ?").bind(userId).first<Record<string, unknown>>();
@@ -40,9 +54,20 @@ export async function getSettings(db: D1Database, userId: number): Promise<UserS
     steps_goal_min: Number(row.steps_goal_min),
     steps_goal_max: Number(row.steps_goal_max),
     maintenance_kcal: Number(row.maintenance_kcal),
-    holiday_mode: Boolean(row.holiday_mode),
-    advice_voice: Boolean(row.advice_voice),
+    holiday_mode: asBool(row.holiday_mode, false),
+    advice_voice: asBool(row.advice_voice, false),
     timezone: String(row.timezone || "Asia/Yerevan"),
+    module_workouts: asBool(row.module_workouts, true),
+    module_coach: asBool(row.module_coach, true),
+    coach_manual_only: asBool(row.coach_manual_only, true),
+    module_missions: asBool(row.module_missions, true),
+    module_medical: asBool(row.module_medical, false),
+    module_water: asBool(row.module_water, true),
+    module_cycle: asBool(row.module_cycle, false),
+    water_goal_ml: Number(row.water_goal_ml ?? 2000) || 2000,
+    activity_level: (row.activity_level as ActivityLevel) || "sedentary",
+    goal_mode: (row.goal_mode as GoalMode) || "lose",
+    theme: (row.theme as ThemeMode) || "light",
   };
 }
 
@@ -59,10 +84,10 @@ export async function listMeals(db: D1Database, userId: number, date: string): P
     .prepare(
       `SELECT meal_items.* FROM meal_items
        JOIN meals ON meals.id = meal_items.meal_id
-       WHERE meals.user_id = ? AND meals.date = ?
+       WHERE meals.user_id = ? AND meals.date = ? AND meal_items.user_id = ?
        ORDER BY meal_items.id ASC`,
     )
-    .bind(userId, date)
+    .bind(userId, date, userId)
     .all<Record<string, unknown>>();
   const byMeal = new Map<number, MealItemRecord[]>();
   for (const row of items.results ?? []) {
@@ -89,7 +114,9 @@ function mapMeal(row: Record<string, unknown>, items: MealItemRecord[]): MealRec
 }
 
 function asNutritionSource(value: unknown): NutritionSource {
-  return value === "label" ? "label" : "estimated";
+  if (value === "label") return "label";
+  if (value === "catalog") return "catalog";
+  return "estimated";
 }
 
 function per100FromRow(row: Record<string, unknown>): Per100g {
@@ -115,7 +142,7 @@ function mapItem(row: Record<string, unknown>): MealItemRecord {
   return {
     id: Number(row.id),
     meal_id: Number(row.meal_id),
-    name: String(row.name),
+    name: sanitizeDishName(String(row.name)),
     grams: Number(row.grams),
     kcal: Number(row.kcal),
     protein_g: Number(row.protein_g),
@@ -137,6 +164,7 @@ function mapItem(row: Record<string, unknown>): MealItemRecord {
 }
 
 export function prepareMealItem(item: RecognitionItem & Partial<MealItemRecord>): RecognitionItem & Partial<MealItemRecord> {
+  const source: NutritionSource = item.source === "label" ? "label" : item.source === "catalog" ? "catalog" : "estimated";
   const prepared = applyPortionMath(
     {
       grams: Number(item.grams) || 0,
@@ -146,13 +174,13 @@ export function prepareMealItem(item: RecognitionItem & Partial<MealItemRecord>)
       carbs_g: Number(item.carbs_g) || 0,
       fiber_g: Number(item.fiber_g) || 0,
       per_100g: item.per_100g,
-      source: item.source === "label" ? "label" : "estimated",
+      source,
     },
     Number(item.grams) || 0,
   );
   return {
     ...item,
-    name: capitalizeDishName(item.name || "Блюдо") || "Блюдо",
+    name: sanitizeDishName(item.name || "Блюдо") || "Блюдо",
     grams: prepared.grams,
     kcal: prepared.kcal,
     protein_g: prepared.protein_g,
@@ -160,13 +188,14 @@ export function prepareMealItem(item: RecognitionItem & Partial<MealItemRecord>)
     carbs_g: prepared.carbs_g,
     fiber_g: prepared.fiber_g ?? 0,
     per_100g: prepared.per_100g ?? derivePer100g(prepared),
-    source: prepared.source === "label" ? "label" : "estimated",
+    source: prepared.source,
     kcal_warning: Boolean(prepared.kcal_warning),
   };
 }
 
-export async function getSummary(db: D1Database, userId: number, date: string): Promise<SummaryResponse> {
+export async function getSummary(db: D1Database, userId: number, date: string, fallbackTz = "Asia/Yerevan"): Promise<SummaryResponse> {
   const settings = await getSettings(db, userId);
+  const today = todayInTimeZone(settings.timezone || fallbackTz);
   const meals = await listMeals(db, userId, date);
   const eaten = roundTotals(sumItems(meals.flatMap((meal) => meal.items)));
   const kcalTarget = activeKcalTarget(settings);
@@ -178,8 +207,18 @@ export async function getSummary(db: D1Database, userId: number, date: string): 
     .prepare("SELECT weight_kg FROM weight_logs WHERE user_id = ? AND date = ? ORDER BY id DESC LIMIT 1")
     .bind(userId, date)
     .first<{ weight_kg: number }>();
+  const water = await getWater(db, userId, date);
+  const recentDatesRows = await db
+    .prepare("SELECT DISTINCT date FROM meals WHERE user_id = ? AND date >= ? AND date <= ? ORDER BY date ASC")
+    .bind(userId, addDaysIso(date, -21), addDaysIso(today, 1))
+    .all<{ date: string }>();
+  const coachCached = await getCoachCache(db, userId, date);
+  const cycle = settings.module_cycle ? await getCycleLog(db, userId, date) : null;
+
   return {
     date,
+    today,
+    is_today: date === today,
     holiday_mode: settings.holiday_mode,
     targets: {
       kcal: kcalTarget,
@@ -188,6 +227,7 @@ export async function getSummary(db: D1Database, userId: number, date: string): 
       carbs_g: settings.carbs_g,
       steps_goal_min: settings.steps_goal_min,
       steps_goal_max: settings.steps_goal_max,
+      water_goal_ml: settings.water_goal_ml,
     },
     eaten,
     remaining: remainingTotals(
@@ -196,8 +236,11 @@ export async function getSummary(db: D1Database, userId: number, date: string): 
     ),
     steps: metrics?.steps ?? null,
     weight_kg: weight?.weight_kg ?? null,
+    water_ml: water,
     meals,
-    advice: null,
+    advice: coachCached?.advice_text ?? null,
+    days_with_meals: (recentDatesRows.results ?? []).map((r) => String(r.date)),
+    cycle,
   };
 }
 
@@ -232,6 +275,7 @@ export async function insertMeal(
       (item.ai_grams != null && Number(item.ai_grams) !== Number(item.grams))
         ? 1
         : 0;
+    const dbSource = item.source === "label" ? "label" : "estimated";
     await db
       .prepare(
         `INSERT INTO meal_items (
@@ -256,7 +300,7 @@ export async function insertMeal(
         per.fat_g,
         per.carbs_g,
         per.fiber_g,
-        item.source === "label" ? "label" : "estimated",
+        dbSource,
         item.kcal_warning ? 1 : 0,
         item.confidence ?? null,
         item.ai_name ?? item.name,
@@ -311,7 +355,7 @@ export async function updateMealItem(
           nextGrams,
         );
   const next = {
-    name: capitalizeDishName(patch.name ?? current.name) || current.name,
+    name: sanitizeDishName(patch.name ?? current.name) || current.name,
     grams: scaled.grams,
     kcal: scaled.kcal,
     protein_g: scaled.protein_g,
@@ -319,7 +363,7 @@ export async function updateMealItem(
     carbs_g: scaled.carbs_g,
     fiber_g: scaled.fiber_g ?? 0,
     per_100g: scaled.per_100g ?? current.per_100g,
-    source: scaled.source === "label" ? "label" : current.source,
+    source: current.source === "label" ? "label" : "estimated",
     kcal_warning: Boolean(scaled.kcal_warning),
   };
   await db
@@ -371,22 +415,25 @@ export async function deleteMealItem(db: D1Database, userId: number, itemId: num
   }
 }
 
-export async function historyRange(db: D1Database, userId: number, from: string, to: string): Promise<HistoryDay[]> {
+export async function historyRange(db: D1Database, userId: number, from: string, to: string, today?: string): Promise<HistoryDay[]> {
   const settings = await getSettings(db, userId);
+  const actualToday = today || todayInTimeZone(settings.timezone || "Asia/Yerevan");
   const kcalTarget = activeKcalTarget(settings);
   const days = eachDate(from, to);
+
   const meals = await db
     .prepare(
       `SELECT meals.date as date,
+              COUNT(DISTINCT meals.id) as meal_count,
               SUM(meal_items.kcal) as kcal,
               SUM(meal_items.protein_g) as protein_g,
               SUM(meal_items.fat_g) as fat_g,
               SUM(meal_items.carbs_g) as carbs_g
        FROM meals JOIN meal_items ON meal_items.meal_id = meals.id
-       WHERE meals.user_id = ? AND meals.date >= ? AND meals.date <= ?
+       WHERE meals.user_id = ? AND meal_items.user_id = ? AND meals.date >= ? AND meals.date <= ?
        GROUP BY meals.date`,
     )
-    .bind(userId, from, to)
+    .bind(userId, userId, from, to)
     .all<Record<string, number | string>>();
   const metrics = await db
     .prepare("SELECT date, steps FROM daily_metrics WHERE user_id = ? AND date >= ? AND date <= ?")
@@ -396,22 +443,47 @@ export async function historyRange(db: D1Database, userId: number, from: string,
     .prepare("SELECT date, weight_kg FROM weight_logs WHERE user_id = ? AND date >= ? AND date <= ? ORDER BY id ASC")
     .bind(userId, from, to)
     .all<{ date: string; weight_kg: number }>();
+  const checkins = await db
+    .prepare("SELECT date, sleep_hours, energy, mood FROM health_checkins WHERE user_id = ? AND date >= ? AND date <= ?")
+    .bind(userId, from, to)
+    .all<{ date: string; sleep_hours: number | null; energy: number | null; mood: number | null }>();
+  const waters = await db
+    .prepare("SELECT date, ml FROM water_logs WHERE user_id = ? AND date >= ? AND date <= ?")
+    .bind(userId, from, to)
+    .all<{ date: string; ml: number }>()
+    .catch(() => ({ results: [] as Array<{ date: string; ml: number }> }));
+
   const mealMap = new Map((meals.results ?? []).map((row) => [String(row.date), row]));
   const stepMap = new Map((metrics.results ?? []).map((row) => [row.date, row.steps]));
   const weightMap = new Map<string, number>();
   for (const row of weights.results ?? []) weightMap.set(row.date, row.weight_kg);
+  const checkinMap = new Map((checkins.results ?? []).map((row) => [row.date, row]));
+  const waterMap = new Map((waters.results ?? []).map((row) => [row.date, row.ml]));
+
   return days.map((date) => {
     const meal = mealMap.get(date);
+    const hasMeals = Boolean(meal && Number(meal.meal_count || 0) > 0);
+    const ci = checkinMap.get(date);
     return {
       date,
-      kcal: Number(meal?.kcal || 0),
-      protein_g: Number(meal?.protein_g || 0),
-      fat_g: Number(meal?.fat_g || 0),
-      carbs_g: Number(meal?.carbs_g || 0),
+      has_meals: hasMeals,
+      is_today: date === actualToday,
+      kcal: hasMeals ? Math.round(Number(meal?.kcal || 0)) : null,
+      protein_g: hasMeals ? Math.round(Number(meal?.protein_g || 0) * 10) / 10 : null,
+      fat_g: hasMeals ? Math.round(Number(meal?.fat_g || 0) * 10) / 10 : null,
+      carbs_g: hasMeals ? Math.round(Number(meal?.carbs_g || 0) * 10) / 10 : null,
       steps: stepMap.get(date) ?? null,
       weight_kg: weightMap.get(date) ?? null,
+      sleep_hours: ci?.sleep_hours ?? null,
+      energy: ci?.energy ?? null,
+      mood: ci?.mood ?? null,
+      water_ml: waterMap.has(date) ? Number(waterMap.get(date)) : null,
       kcal_target: kcalTarget,
       protein_target: settings.protein_g,
+      fat_target: settings.fat_g,
+      carbs_target: settings.carbs_g,
+      steps_goal_min: settings.steps_goal_min,
+      water_goal_ml: settings.water_goal_ml,
     };
   });
 }
@@ -427,6 +499,12 @@ export async function getHealthProfile(db: D1Database, userId: number): Promise<
       preferred_pace: "gentle",
       medical_notes: "",
       dietary_notes: "",
+      allergies: "",
+      disliked_foods: "",
+      favorite_foods: "",
+      preferred_cuisines: "",
+      medical_conditions: "",
+      delete_lab_source: true,
       updated_at: null,
     };
   }
@@ -438,6 +516,12 @@ export async function getHealthProfile(db: D1Database, userId: number): Promise<
     preferred_pace: (row.preferred_pace as HealthProfile["preferred_pace"]) || "gentle",
     medical_notes: String(row.medical_notes || ""),
     dietary_notes: String(row.dietary_notes || ""),
+    allergies: String(row.allergies || ""),
+    disliked_foods: String(row.disliked_foods || ""),
+    favorite_foods: String(row.favorite_foods || ""),
+    preferred_cuisines: String(row.preferred_cuisines || ""),
+    medical_conditions: String(row.medical_conditions || ""),
+    delete_lab_source: asBool(row.delete_lab_source, true),
     updated_at: String(row.updated_at || ""),
   };
 }
@@ -447,8 +531,10 @@ export async function saveHealthProfile(db: D1Database, userId: number, profile:
   await db
     .prepare(
       `INSERT INTO user_health_profile (
-        user_id, fitness_level, injuries, constraints_notes, equipment, preferred_pace, medical_notes, dietary_notes, updated_at
-      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+        user_id, fitness_level, injuries, constraints_notes, equipment, preferred_pace,
+        medical_notes, dietary_notes, allergies, disliked_foods, favorite_foods, preferred_cuisines,
+        medical_conditions, delete_lab_source, updated_at
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
       ON CONFLICT(user_id) DO UPDATE SET
         fitness_level = excluded.fitness_level,
         injuries = excluded.injuries,
@@ -457,6 +543,12 @@ export async function saveHealthProfile(db: D1Database, userId: number, profile:
         preferred_pace = excluded.preferred_pace,
         medical_notes = excluded.medical_notes,
         dietary_notes = excluded.dietary_notes,
+        allergies = excluded.allergies,
+        disliked_foods = excluded.disliked_foods,
+        favorite_foods = excluded.favorite_foods,
+        preferred_cuisines = excluded.preferred_cuisines,
+        medical_conditions = excluded.medical_conditions,
+        delete_lab_source = excluded.delete_lab_source,
         updated_at = excluded.updated_at`,
     )
     .bind(
@@ -468,6 +560,12 @@ export async function saveHealthProfile(db: D1Database, userId: number, profile:
       profile.preferred_pace,
       profile.medical_notes,
       profile.dietary_notes,
+      profile.allergies,
+      profile.disliked_foods,
+      profile.favorite_foods,
+      profile.preferred_cuisines,
+      profile.medical_conditions,
+      profile.delete_lab_source ? 1 : 0,
       now,
     )
     .run();
@@ -567,7 +665,12 @@ export async function saveWorkoutPlan(
   return (await getWorkoutPlan(db, userId, plan.week_start))!;
 }
 
-export async function getWorkoutPlan(db: D1Database, userId: number, weekStart: string): Promise<WorkoutPlanRecord | null> {
+export async function getWorkoutPlan(
+  db: D1Database,
+  userId: number,
+  weekStart: string,
+  today?: string,
+): Promise<WorkoutPlanRecord | null> {
   const row = await db
     .prepare("SELECT * FROM workout_plans WHERE user_id = ? AND week_start = ?")
     .bind(userId, weekStart)
@@ -578,12 +681,17 @@ export async function getWorkoutPlan(db: D1Database, userId: number, weekStart: 
     .prepare("SELECT * FROM workout_logs WHERE user_id = ? AND plan_id = ? ORDER BY date ASC, id ASC")
     .bind(userId, Number(row.id))
     .all<Record<string, unknown>>();
+  const settings = await getSettings(db, userId);
+  const actualToday = today || todayInTimeZone(settings.timezone || "Asia/Yerevan");
+  const todayCheckin = await getCheckin(db, userId, actualToday);
+  const today_adaptation = buildTodayAdaptation(todayCheckin, settings.steps_goal_min);
   return {
     id: Number(row.id),
     model: (row.model as string) ?? null,
     created_at: String(row.created_at),
     ...payload,
     logs: (logs.results ?? []).map(mapLog),
+    today_adaptation,
   };
 }
 
@@ -627,7 +735,7 @@ export async function completeWorkout(
 export async function refreshHabits(db: D1Database, userId: number, today: string) {
   const settings = await getSettings(db, userId);
   const from = addDaysIso(today, -40);
-  const history = await historyRange(db, userId, from, today);
+  const history = await historyRange(db, userId, from, today, today);
   const checkins = await db
     .prepare("SELECT date FROM health_checkins WHERE user_id = ? AND date >= ? AND date <= ?")
     .bind(userId, from, today)
@@ -640,8 +748,8 @@ export async function refreshHabits(db: D1Database, userId: number, today: strin
   const workoutSet = new Set((workouts.results ?? []).map((r) => r.date));
   const days: HabitDayInput[] = history.map((day) => ({
     date: day.date,
-    meals: day.kcal > 0 ? 1 : 0,
-    protein_g: day.protein_g,
+    meals: day.has_meals ? 1 : 0,
+    protein_g: day.protein_g ?? 0,
     protein_target: settings.protein_g,
     steps: day.steps,
     steps_goal_min: settings.steps_goal_min,
@@ -673,7 +781,7 @@ export async function refreshHabits(db: D1Database, userId: number, today: strin
     checkins: checkinCount?.n ?? 0,
     workoutsDone: workoutCount?.n ?? 0,
     loggingStreak: preview.logging_streak,
-    proteinHitEver: history.some((d) => proteinHit(d.protein_g, settings.protein_g)),
+    proteinHitEver: history.some((d) => d.has_meals && proteinHit(d.protein_g ?? 0, settings.protein_g)),
     stepsHitEver: history.some((d) => (d.steps ?? 0) >= settings.steps_goal_min),
     already,
   });
@@ -702,7 +810,207 @@ export async function recentFoodNames(db: D1Database, userId: number): Promise<s
     )
     .bind(userId)
     .all<{ name: string }>();
-  return (rows.results ?? []).map((r) => r.name);
+  return (rows.results ?? []).map((r) => sanitizeDishName(r.name));
+}
+
+// --- Water ---
+export async function getWater(db: D1Database, userId: number, date: string): Promise<number> {
+  const row = await db
+    .prepare("SELECT ml FROM water_logs WHERE user_id = ? AND date = ?")
+    .bind(userId, date)
+    .first<{ ml: number }>()
+    .catch(() => null);
+  return row ? Number(row.ml) : 0;
+}
+
+export async function setWater(db: D1Database, userId: number, date: string, ml: number): Promise<number> {
+  const clamped = Math.max(0, Math.min(8000, Math.round(ml)));
+  const now = new Date().toISOString();
+  await db
+    .prepare(
+      `INSERT INTO water_logs (user_id, date, ml, updated_at)
+       VALUES (?, ?, ?, ?)
+       ON CONFLICT(user_id, date) DO UPDATE SET ml = excluded.ml, updated_at = excluded.updated_at`,
+    )
+    .bind(userId, date, clamped, now)
+    .run();
+  return clamped;
+}
+
+// --- Cycle ---
+export async function getCycleLog(db: D1Database, userId: number, date: string): Promise<CycleLogRecord | null> {
+  const row = await db
+    .prepare("SELECT date, phase, symptoms, notes FROM cycle_logs WHERE user_id = ? AND date = ?")
+    .bind(userId, date)
+    .first<{ date: string; phase: CyclePhase; symptoms: string; notes: string }>()
+    .catch(() => null);
+  return row ?? null;
+}
+
+export async function saveCycleLog(db: D1Database, userId: number, log: CycleLogRecord): Promise<CycleLogRecord> {
+  const now = new Date().toISOString();
+  await db
+    .prepare(
+      `INSERT INTO cycle_logs (user_id, date, phase, symptoms, notes, created_at)
+       VALUES (?, ?, ?, ?, ?, ?)
+       ON CONFLICT(user_id, date) DO UPDATE SET
+         phase = excluded.phase,
+         symptoms = excluded.symptoms,
+         notes = excluded.notes`,
+    )
+    .bind(userId, log.date, log.phase, log.symptoms, log.notes, now)
+    .run();
+  return (await getCycleLog(db, userId, log.date))!;
+}
+
+// --- Medical markers ---
+export async function getMedicalMarkers(db: D1Database, userId: number): Promise<MedicalMarker[]> {
+  const rows = await db
+    .prepare("SELECT id, name, value, unit, measured_at, reference_range, status, confirmed, created_at FROM medical_markers WHERE user_id = ? ORDER BY measured_at DESC, id DESC")
+    .bind(userId)
+    .all<Record<string, unknown>>()
+    .catch(() => ({ results: [] as Record<string, unknown>[] }));
+  return (rows.results ?? []).map((r) => ({
+    id: Number(r.id),
+    name: String(r.name),
+    value: String(r.value),
+    unit: String(r.unit || ""),
+    measured_at: String(r.measured_at || ""),
+    reference_range: String(r.reference_range || ""),
+    status: (["normal", "low", "high", "attention"].includes(String(r.status)) ? String(r.status) : "normal") as MarkerStatus,
+    confirmed: Boolean(r.confirmed),
+    created_at: String(r.created_at || ""),
+  }));
+}
+
+export async function saveMedicalMarkers(db: D1Database, userId: number, markers: MedicalMarker[]): Promise<MedicalMarker[]> {
+  const now = new Date().toISOString();
+  for (const m of markers) {
+    if (!m.name.trim() || !m.value.trim()) continue;
+    await db
+      .prepare(
+        `INSERT INTO medical_markers (user_id, name, value, unit, measured_at, reference_range, status, confirmed, created_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, 1, ?)`,
+      )
+      .bind(userId, m.name.trim().slice(0, 80), m.value.trim().slice(0, 40), (m.unit || "").trim().slice(0, 24), m.measured_at || now.slice(0, 10), (m.reference_range || "").trim().slice(0, 40), m.status || "normal", now)
+      .run();
+  }
+  return getMedicalMarkers(db, userId);
+}
+
+export async function deleteMedicalMarker(db: D1Database, userId: number, id: number): Promise<void> {
+  const row = await db.prepare("SELECT id FROM medical_markers WHERE id = ? AND user_id = ?").bind(id, userId).first();
+  if (!row) throw new HttpError("Показатель не найден", 404);
+  await db.prepare("DELETE FROM medical_markers WHERE id = ? AND user_id = ?").bind(id, userId).run();
+}
+
+export async function medicalFlagsSummary(db: D1Database, userId: number): Promise<string> {
+  const profile = await getHealthProfile(db, userId);
+  const markers = await getMedicalMarkers(db, userId);
+  const flagged = markers
+    .filter((m) => m.confirmed !== false && m.status !== "normal")
+    .slice(0, 6)
+    .map((m) => `${m.name}: ${m.value} ${m.unit} (${m.status === "low" ? "ниже нормы" : m.status === "high" ? "выше нормы" : "внимание"})`);
+  const parts = [profile.medical_conditions, profile.medical_notes, ...flagged].filter(Boolean);
+  return parts.join("; ").slice(0, 320);
+}
+
+// --- Coach cache ---
+export async function getCoachCache(db: D1Database, userId: number, date: string) {
+  return db
+    .prepare("SELECT state_hash, advice_text, model, created_at FROM coach_cache WHERE user_id = ? AND date = ?")
+    .bind(userId, date)
+    .first<{ state_hash: string; advice_text: string; model: string; created_at: string }>()
+    .catch(() => null);
+}
+
+export async function saveCoachCache(
+  db: D1Database,
+  userId: number,
+  date: string,
+  stateHash: string,
+  adviceText: string,
+  model: string,
+): Promise<void> {
+  const now = new Date().toISOString();
+  await db
+    .prepare(
+      `INSERT INTO coach_cache (user_id, date, state_hash, advice_text, model, created_at)
+       VALUES (?, ?, ?, ?, ?, ?)
+       ON CONFLICT(user_id, date) DO UPDATE SET
+         state_hash = excluded.state_hash,
+         advice_text = excluded.advice_text,
+         model = excluded.model,
+         created_at = excluded.created_at`,
+    )
+    .bind(userId, date, stateHash, adviceText, model, now)
+    .run();
+}
+
+// --- Favorites ---
+export async function listFavorites(db: D1Database, userId: number): Promise<FavoriteMeal[]> {
+  const rows = await db
+    .prepare("SELECT id, title, meal_type, items_json, uses_count, updated_at FROM favorite_meals WHERE user_id = ? ORDER BY uses_count DESC, updated_at DESC LIMIT 30")
+    .bind(userId)
+    .all<Record<string, unknown>>()
+    .catch(() => ({ results: [] as Record<string, unknown>[] }));
+  return (rows.results ?? []).map((r) => ({
+    id: Number(r.id),
+    title: sanitizeDishName(String(r.title)),
+    meal_type: (r.meal_type as MealType) || "snack",
+    items: JSON.parse(String(r.items_json || "[]")) as RecognitionItem[],
+    uses_count: Number(r.uses_count || 1),
+    updated_at: String(r.updated_at || ""),
+  }));
+}
+
+export async function saveFavorite(
+  db: D1Database,
+  userId: number,
+  title: string,
+  mealType: MealType,
+  items: RecognitionItem[],
+): Promise<FavoriteMeal[]> {
+  const now = new Date().toISOString();
+  const cleanTitle = sanitizeDishName(title).slice(0, 80) || "Любимое блюдо";
+  await db
+    .prepare(
+      `INSERT INTO favorite_meals (user_id, title, meal_type, items_json, uses_count, updated_at)
+       VALUES (?, ?, ?, ?, 1, ?)`,
+    )
+    .bind(userId, cleanTitle, mealType, JSON.stringify(items), now)
+    .run();
+  return listFavorites(db, userId);
+}
+
+export async function deleteFavorite(db: D1Database, userId: number, id: number): Promise<void> {
+  const row = await db.prepare("SELECT id FROM favorite_meals WHERE id = ? AND user_id = ?").bind(id, userId).first();
+  if (!row) throw new HttpError("Избранное блюдо не найдено", 404);
+  await db.prepare("DELETE FROM favorite_meals WHERE id = ? AND user_id = ?").bind(id, userId).run();
+}
+
+// --- Cleanup test days strictly scoped by user_id ---
+export async function deleteDataInRange(db: D1Database, userId: number, from: string, to: string): Promise<{ deleted_meals: number }> {
+  const mealRows = await db
+    .prepare("SELECT id FROM meals WHERE user_id = ? AND date >= ? AND date <= ?")
+    .bind(userId, from, to)
+    .all<{ id: number }>();
+  const mealIds = (mealRows.results ?? []).map((r) => Number(r.id));
+  if (mealIds.length > 0) {
+    const placeholders = mealIds.map(() => "?").join(",");
+    await db
+      .prepare(`DELETE FROM meal_items WHERE user_id = ? AND meal_id IN (${placeholders})`)
+      .bind(userId, ...mealIds)
+      .run();
+  }
+  await db.prepare("DELETE FROM meals WHERE user_id = ? AND date >= ? AND date <= ?").bind(userId, from, to).run();
+  await db.prepare("DELETE FROM weight_logs WHERE user_id = ? AND date >= ? AND date <= ?").bind(userId, from, to).run();
+  await db.prepare("DELETE FROM daily_metrics WHERE user_id = ? AND date >= ? AND date <= ?").bind(userId, from, to).run();
+  await db.prepare("DELETE FROM health_checkins WHERE user_id = ? AND date >= ? AND date <= ?").bind(userId, from, to).run();
+  await db.prepare("DELETE FROM water_logs WHERE user_id = ? AND date >= ? AND date <= ?").bind(userId, from, to).run().catch(() => {});
+  await db.prepare("DELETE FROM cycle_logs WHERE user_id = ? AND date >= ? AND date <= ?").bind(userId, from, to).run().catch(() => {});
+  await db.prepare("DELETE FROM coach_cache WHERE user_id = ? AND date >= ? AND date <= ?").bind(userId, from, to).run().catch(() => {});
+  return { deleted_meals: mealIds.length };
 }
 
 export async function exportUserData(db: D1Database, userId: number) {
@@ -712,6 +1020,10 @@ export async function exportUserData(db: D1Database, userId: number) {
   const metrics = await db.prepare("SELECT * FROM daily_metrics WHERE user_id = ? ORDER BY date").bind(userId).all();
   const checkins = await db.prepare("SELECT * FROM health_checkins WHERE user_id = ? ORDER BY date").bind(userId).all();
   const workouts = await db.prepare("SELECT * FROM workout_logs WHERE user_id = ? ORDER BY date, id").bind(userId).all();
+  const markers = await getMedicalMarkers(db, userId);
+  const favorites = await listFavorites(db, userId);
+  const water = await db.prepare("SELECT * FROM water_logs WHERE user_id = ? ORDER BY date").bind(userId).all().catch(() => ({ results: [] }));
+  const cycle = await db.prepare("SELECT * FROM cycle_logs WHERE user_id = ? ORDER BY date").bind(userId).all().catch(() => ({ results: [] }));
   const settings = await getSettings(db, userId);
   const profile = await getHealthProfile(db, userId);
   return {
@@ -723,5 +1035,9 @@ export async function exportUserData(db: D1Database, userId: number) {
     metrics: metrics.results ?? [],
     checkins: checkins.results ?? [],
     workouts: workouts.results ?? [],
+    medical_markers: markers,
+    favorite_meals: favorites,
+    water_logs: water.results ?? [],
+    cycle_logs: cycle.results ?? [],
   };
 }

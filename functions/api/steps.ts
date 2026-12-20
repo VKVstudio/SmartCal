@@ -5,8 +5,10 @@ import { requireDate } from "../lib/validate";
 
 export const onRequestGet = withUser(async ({ request, env, user }) => {
   const url = new URL(request.url);
-  const from = url.searchParams.get("from");
-  const to = url.searchParams.get("to");
+  const fromParam = url.searchParams.get("from");
+  const toParam = url.searchParams.get("to");
+  const from = fromParam ? requireDate(fromParam, "") : null;
+  const to = toParam ? requireDate(toParam, "") : null;
   let query = "SELECT date, steps FROM daily_metrics WHERE user_id = ?";
   const binds: Array<string | number> = [user.id];
   if (from) {

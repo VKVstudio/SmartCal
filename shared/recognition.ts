@@ -1,6 +1,7 @@
+import { foodKcal100, matchCatalogFood } from "./foods";
 import {
   applyCaloriePolicy,
-  capitalizeDishName,
+  atwaterKcal,
   derivePer100g,
   emptyTotals,
   normalizePer100g,
@@ -10,6 +11,7 @@ import {
   roundTotals,
   sumItems,
 } from "./nutrition";
+import { sanitizeDishName, sanitizeNotes, sanitizeRussianText } from "./sanitize";
 import {
   IMAGE_TYPES,
   type ImageType,
@@ -35,6 +37,7 @@ function asBool(value: unknown): boolean {
 function asSource(value: unknown, fallback: NutritionSource): NutritionSource {
   const raw = asString(value).toLowerCase();
   if (raw === "label" || raw === "этикетка") return "label";
+  if (raw === "catalog" || raw === "справочник") return "catalog";
   if (raw === "estimated" || raw === "оценка") return "estimated";
   return fallback;
 }
@@ -85,13 +88,17 @@ export function extractJsonObject(raw: string): unknown {
   }
 }
 
-function readPer100g(row: Record<string, unknown>, grams: number, portion: {
-  kcal: number;
-  protein_g: number;
-  fat_g: number;
-  carbs_g: number;
-  fiber_g: number;
-}): Per100g {
+function readPer100g(
+  row: Record<string, unknown>,
+  grams: number,
+  portion: {
+    kcal: number;
+    protein_g: number;
+    fat_g: number;
+    carbs_g: number;
+    fiber_g: number;
+  },
+): Per100g {
   const nested = row.per_100g ?? row.per100g ?? row.per100;
   if (nested && typeof nested === "object") {
     const parsed = normalizePer100g(nested);
@@ -119,7 +126,7 @@ function readPer100g(row: Record<string, unknown>, grams: number, portion: {
 export function normalizeItem(input: unknown, defaultSource: NutritionSource = "estimated"): RecognitionItem | null {
   if (!input || typeof input !== "object") return null;
   const row = input as Record<string, unknown>;
-  const name = capitalizeDishName(asString(row.name));
+  const name = sanitizeDishName(asString(row.name));
   if (!name) return null;
   const grams = Math.max(0, asNumber(row.grams ?? row.weight_g ?? row.weight));
   const fiberPortion = Math.max(0, asNumber(row.fiber_g ?? row.fiber));
@@ -137,25 +144,27 @@ export function normalizeItem(input: unknown, defaultSource: NutritionSource = "
   const weight = grams > 0 ? grams : 100;
   const portion = portionFromPer100g(per, weight);
   const source = asSource(row.source, defaultSource);
-  const modelKcal = portionGuess.kcal > 0 ? portionGuess.kcal : portion.kcal;
-  const policy = applyCaloriePolicy({
-    source,
-    kcal: source === "label" ? (portionGuess.kcal > 0 ? portionGuess.kcal : portion.kcal) : modelKcal,
-    protein_g: portion.protein_g || portionGuess.protein_g,
-    fat_g: portion.fat_g || portionGuess.fat_g,
-    carbs_g: portion.carbs_g || portionGuess.carbs_g,
-    fiber_g: portion.fiber_g || portionGuess.fiber_g,
-  });
   const protein_g = portion.protein_g || round1(portionGuess.protein_g);
   const fat_g = portion.fat_g || round1(portionGuess.fat_g);
   const carbs_g = portion.carbs_g || round1(portionGuess.carbs_g);
   const fiber_g = portion.fiber_g || round1(portionGuess.fiber_g);
-  let nextPer = { ...per };
+  const modelKcal = portionGuess.kcal > 0 ? portionGuess.kcal : portion.kcal;
+
+  const policy = applyCaloriePolicy({
+    source,
+    kcal: modelKcal,
+    protein_g,
+    fat_g,
+    carbs_g,
+    fiber_g,
+  });
+
+  const nextPer: Per100g = { ...per };
   if (source === "label") {
     if (portionGuess.kcal > 0 && weight > 0) nextPer.kcal = round2((portionGuess.kcal * 100) / weight);
     else if (portion.kcal > 0 && weight > 0) nextPer.kcal = round2((portion.kcal * 100) / weight);
-  } else if (weight > 0) {
-    nextPer.kcal = round2((policy.kcal * 100) / weight);
+  } else {
+    nextPer.kcal = atwaterKcal(nextPer.protein_g, nextPer.fat_g, nextPer.carbs_g, 0);
   }
   if (!nextPer.protein_g && protein_g && weight) nextPer.protein_g = round2((protein_g * 100) / weight);
   if (!nextPer.fat_g && fat_g && weight) nextPer.fat_g = round2((fat_g * 100) / weight);
@@ -165,6 +174,7 @@ export function normalizeItem(input: unknown, defaultSource: NutritionSource = "
   let confidence = asNumber(row.confidence, 0.5);
   if (confidence > 1 && confidence <= 100) confidence = confidence / 100;
   confidence = Math.min(1, Math.max(0, confidence));
+
   return {
     name,
     grams: round1(weight),
@@ -177,11 +187,116 @@ export function normalizeItem(input: unknown, defaultSource: NutritionSource = "
     source,
     kcal_warning: policy.kcal_warning,
     confidence: Math.round(confidence * 100) / 100,
-    notes: asString(row.notes),
+    notes: sanitizeNotes(asString(row.notes)),
+    catalog_key: typeof row.catalog_key === "string" ? row.catalog_key : null,
+    piece_grams: row.piece_grams != null ? asNumber(row.piece_grams) || null : null,
+    variant: typeof row.variant === "string" ? row.variant : null,
   };
 }
 
-export function parseRecognition(raw: unknown, defaultSource: NutritionSource = "estimated"): RecognitionResult {
+/**
+ * Stage 2 of the hybrid KBJU pipeline:
+ * Cross-checks LLM estimates against the curated catalog for packaged items & common staples,
+ * prevents inflated weights (e.g. Choco-Pie 45g -> 30g, 2 light crispbreads 24g -> 15g),
+ * enforces strict 4-9-4 kcal math, and sanitizes Russian spelling.
+ */
+export function reconcileWithCatalog(
+  item: RecognitionItem,
+  options: { userSpecifiedGrams?: boolean; userComment?: string } = {},
+): RecognitionItem {
+  const cleanName = sanitizeDishName(item.name);
+  // Respect exact label readings directly from nutrition table
+  if (item.source === "label") {
+    return { ...item, name: cleanName, notes: sanitizeNotes(item.notes) };
+  }
+
+  const ref = matchCatalogFood(cleanName);
+  if (!ref) {
+    // Still enforce exact 4-9-4 math on LLM fallback items
+    const strictKcal = atwaterKcal(item.protein_g, item.fat_g, item.carbs_g, 0);
+    const per = {
+      ...item.per_100g,
+      kcal: atwaterKcal(item.per_100g.protein_g, item.per_100g.fat_g, item.per_100g.carbs_g, 0),
+    };
+    return { ...item, name: cleanName, kcal: strictKcal, per_100g: per, notes: sanitizeNotes(item.notes) };
+  }
+
+  const lowerComment = (options.userComment || "").toLowerCase();
+  const explicitGrams =
+    Boolean(options.userSpecifiedGrams) ||
+    /\d+(?:[.,]\d+)?\s*(?:г|гр|грамм|шт|штук|штуки|хлеб[ец])/iu.test(lowerComment) ||
+    /(?:^|[^\p{L}])(?:полтора|полторы|два|две|три|четыре|пять|шесть)(?=$|[^\p{L}])/iu.test(lowerComment);
+
+  let nextGrams = item.grams;
+  if (!explicitGrams) {
+    // Guard against inflated single Orion Choco-Pie (often misread as 40-50g instead of 30g)
+    if (ref.key === "choco_pie" && item.grams > 34 && item.grams <= 55) {
+      nextGrams = 30;
+    }
+    // Guard against inflated round crispbreads (2 pcs often misread as 22-28g instead of 15g)
+    if (ref.key === "crispbread" && item.grams >= 20 && item.grams <= 30) {
+      nextGrams = 15;
+    } else if (ref.key === "crispbread" && item.grams > 10 && item.grams < 14) {
+      nextGrams = 7.5;
+    }
+  }
+
+  // Respect explicit user variant edits (lean/fatty/cottage fat %) — never revert them!
+  const hasExplicitVariant =
+    Boolean(item.variant) || /без\s+жир|постн|жирн|0%|1[.,]5%|9%|с\s+кожей/.test(lowerComment);
+
+  const per: Per100g = {
+    kcal: foodKcal100(ref),
+    protein_g: ref.protein100,
+    fat_g: ref.fat100,
+    carbs_g: ref.carbs100,
+    fiber_g: item.per_100g.fiber_g || 0,
+  };
+
+  const useCatalog =
+    !hasExplicitVariant &&
+    (item.source === "catalog" ||
+      ref.key === "choco_pie" ||
+      ref.key === "crispbread" ||
+      ref.key === "tea_plain" ||
+      ref.key === "oil" ||
+      (ref.key === "ham_sliced" && item.per_100g.fat_g >= 20 && !lowerComment.includes("жирн")) ||
+      (ref.key === "pork_lean" && item.per_100g.fat_g >= 15 && !lowerComment.includes("жирн")) ||
+      (ref.key === "mozzarella" && item.per_100g.fat_g >= 26));
+
+  const chosenPer = useCatalog
+    ? per
+    : {
+        ...item.per_100g,
+        kcal: atwaterKcal(item.per_100g.protein_g, item.per_100g.fat_g, item.per_100g.carbs_g, 0),
+      };
+
+  const portion = portionFromPer100g(chosenPer, nextGrams);
+  const kcal = atwaterKcal(portion.protein_g, portion.fat_g, portion.carbs_g, 0);
+
+  return {
+    ...item,
+    name: cleanName,
+    grams: portion.grams,
+    kcal,
+    protein_g: portion.protein_g,
+    fat_g: portion.fat_g,
+    carbs_g: portion.carbs_g,
+    fiber_g: portion.fiber_g,
+    per_100g: chosenPer,
+    source: useCatalog ? "catalog" : item.source,
+    kcal_warning: false,
+    catalog_key: ref.key,
+    piece_grams: ref.pieceGrams ?? null,
+    notes: sanitizeNotes(item.notes || ref.note || ""),
+  };
+}
+
+export function parseRecognition(
+  raw: unknown,
+  defaultSource: NutritionSource = "estimated",
+  options: { userComment?: string; userSpecifiedGrams?: boolean } = {},
+): RecognitionResult {
   const data = typeof raw === "string" ? extractJsonObject(raw) : raw;
   if (!data || typeof data !== "object") {
     throw new Error("invalid_recognition");
@@ -192,18 +307,26 @@ export function parseRecognition(raw: unknown, defaultSource: NutritionSource = 
   const itemsRaw = Array.isArray(obj.items) ? obj.items : [];
   const items = itemsRaw
     .map((item) => normalizeItem(item, sourceDefault))
-    .filter((item): item is RecognitionItem => item !== null);
+    .filter((item): item is RecognitionItem => item !== null)
+    .map((item) => reconcileWithCatalog(item, options));
   const totals = roundTotals(sumItems(items));
+  const qList = Array.isArray(obj.clarification_questions)
+    ? obj.clarification_questions.map((q) => sanitizeRussianText(asString(q))).filter(Boolean).slice(0, 3)
+    : [];
+  const mainQ = sanitizeRussianText(asString(obj.clarification_question)) || qList[0] || "";
+  if (mainQ && !qList.includes(mainQ)) qList.unshift(mainQ);
+
   return {
     items,
     total: totals,
-    meal_guess: asString(obj.meal_guess),
-    needs_clarification: asBool(obj.needs_clarification),
-    clarification_question: asString(obj.clarification_question),
-    notes: asString(obj.notes),
+    meal_guess: sanitizeRussianText(asString(obj.meal_guess)),
+    needs_clarification: asBool(obj.needs_clarification) || qList.length > 0,
+    clarification_question: mainQ,
+    clarification_questions: qList.slice(0, 3),
+    notes: sanitizeNotes(asString(obj.notes)),
     image_type,
     reject: asBool(obj.reject),
-    reject_message: asString(obj.reject_message),
+    reject_message: sanitizeRussianText(asString(obj.reject_message)),
   };
 }
 
@@ -230,6 +353,7 @@ export function emptyRecognition(partial: Partial<RecognitionResult> = {}): Reco
     meal_guess: "",
     needs_clarification: false,
     clarification_question: "",
+    clarification_questions: [],
     notes: "",
     image_type: null,
     reject: false,
