@@ -1,4 +1,5 @@
 import { demoCoachAdvice, mondayOf, needsRecovery, type CoachContext } from "../../../shared/coach";
+import { analyzeMedicalProfile, formatMedicalGuidanceForPrompt } from "../../../shared/medical-rules";
 import { ADVICE_SYSTEM_PROMPT, adviceUserPrompt } from "../../../shared/prompts";
 import { sanitizeRussianText } from "../../../shared/sanitize";
 import { isDemoAi } from "../../lib/env";
@@ -63,7 +64,12 @@ export const onRequestPost = withUser(async ({ request, env, user }) => {
     : todayPlan
       ? `${todayPlan.focus}: ${todayPlan.sessions.map((s) => s.title).join(", ")}`
       : "план ещё не собран";
-  const medicalFlags = settings.module_medical ? await medicalFlagsSummary(env.DB, user.id) : "";
+  const medicalFlagsRaw = settings.module_medical ? await medicalFlagsSummary(env.DB, user.id) : "";
+  const medicalGuidance = settings.module_medical
+    ? analyzeMedicalProfile(profile.medical_conditions, profile.medical_notes, medicalFlagsRaw)
+    : undefined;
+  const medicalPromptBlock = formatMedicalGuidanceForPrompt(medicalGuidance, "advice");
+  const medicalFlags = [medicalFlagsRaw, medicalPromptBlock].filter(Boolean).join("\n");
   const cycle = settings.module_cycle ? await getCycleLog(env.DB, user.id, date) : null;
   const cycleNote = cycle && CYCLE_LABEL[cycle.phase] ? CYCLE_LABEL[cycle.phase] : "";
 
@@ -96,6 +102,7 @@ export const onRequestPost = withUser(async ({ request, env, user }) => {
       profile.preferred_cuisines,
       workoutToday,
       medicalFlags,
+      medicalGuidance?.profiles.map((p) => `${p.id}:${p.flare ? 1 : 0}`).join(",") || "",
       cycleNote,
       question,
     ]),
@@ -153,6 +160,8 @@ export const onRequestPost = withUser(async ({ request, env, user }) => {
     remainingCarbs: summary.remaining.carbs_g,
     eatenList,
     allergies: profile.allergies,
+    medicalFlags: medicalFlagsRaw,
+    medicalGuidance,
   };
 
   if (isDemoAi(env)) {

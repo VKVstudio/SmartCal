@@ -25,13 +25,13 @@ export const onRequestPut = withUser(async ({ request, env, user }) => {
     preferred_pace: PACES.includes(body.preferred_pace as PreferredPace)
       ? (body.preferred_pace as PreferredPace)
       : current.preferred_pace,
-    medical_notes: sanitizeText(body.medical_notes ?? current.medical_notes, 400),
+    medical_notes: sanitizeText(body.medical_notes ?? current.medical_notes, 1500),
     dietary_notes: sanitizeText(body.dietary_notes ?? current.dietary_notes, 400),
     allergies: sanitizeText(body.allergies ?? current.allergies, 300),
     disliked_foods: sanitizeText(body.disliked_foods ?? current.disliked_foods, 300),
     favorite_foods: sanitizeText(body.favorite_foods ?? current.favorite_foods, 300),
     preferred_cuisines: sanitizeText(body.preferred_cuisines ?? current.preferred_cuisines, 240),
-    medical_conditions: sanitizeText(body.medical_conditions ?? current.medical_conditions, 400),
+    medical_conditions: sanitizeText(body.medical_conditions ?? current.medical_conditions, 1500),
     delete_lab_source: body.delete_lab_source == null ? current.delete_lab_source : Boolean(body.delete_lab_source),
     updated_at: current.updated_at,
   });

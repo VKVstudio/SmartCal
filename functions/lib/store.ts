@@ -912,7 +912,7 @@ export async function medicalFlagsSummary(db: D1Database, userId: number): Promi
     .slice(0, 6)
     .map((m) => `${m.name}: ${m.value} ${m.unit} (${m.status === "low" ? "ниже нормы" : m.status === "high" ? "выше нормы" : "внимание"})`);
   const parts = [profile.medical_conditions, profile.medical_notes, ...flagged].filter(Boolean);
-  return parts.join("; ").slice(0, 320);
+  return parts.join("; ").slice(0, 900);
 }
 
 // --- Coach cache ---

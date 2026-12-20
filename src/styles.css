@@ -906,6 +906,13 @@ body.sheet-open { overflow: hidden; }
   border: 1px solid var(--line);
   background: var(--card-tint);
 }
+.med-rules-box {
+  padding: 12px;
+  border-radius: 16px;
+  background: var(--accent-soft);
+  border: 1px solid var(--accent-soft-2);
+}
+
 .medical-disclaimer {
   font-size: 0.74rem;
   color: var(--muted);

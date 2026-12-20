@@ -1,4 +1,5 @@
 import { addDaysIso } from "./nutrition";
+import { analyzeMedicalProfile, formatMedicalGuidanceForPrompt, type MedicalGuidance } from "./medical-rules";
 import { extractJsonObject } from "./recognition";
 import { sanitizeRussianText } from "./sanitize";
 import type {
@@ -31,6 +32,7 @@ export interface CoachContext {
   loggedDays: number;
   cyclePhaseLabel?: string;
   medicalFlags?: string;
+  medicalGuidance?: MedicalGuidance;
 }
 
 export function normalizeEquipment(eq: Equipment): "walking_only" | "home_bodyweight" | "home_gear" | "gym" {
@@ -125,11 +127,17 @@ export function buildTodayAdaptation(checkin: HealthCheckin | null, stepsGoalMin
 export function demoWorkoutPlan(ctx: CoachContext): WorkoutPlanPayload {
   const eq = normalizeEquipment(ctx.profile.equipment);
   const walkingOnly = eq === "walking_only";
+  const med = ctx.medicalGuidance ?? analyzeMedicalProfile(ctx.profile.medical_conditions, ctx.profile.medical_notes, ctx.medicalFlags || "");
   const constraintsText = `${ctx.profile.injuries} ${ctx.profile.constraints_notes} ${ctx.medicalFlags || ""}`;
-  const kneeOrBack = /колен|спин|поясниц|грыж|протруз|сустав|артроз/i.test(constraintsText);
-  const gentleMedical = /гипертон|давлен|сердц|аритм|анем|ферритин|астм|диабет|варикоз|головокруж/i.test(constraintsText);
+  const kneeOrBack = med.flags.protectJoints || /колен|спин|поясниц|грыж|протруз|сустав|артроз/i.test(constraintsText);
+  const gentleMedical =
+    med.flags.noOverheating ||
+    med.flags.noValsalva ||
+    /гипертон|давлен|сердц|аритм|анем|ферритин|астм|диабет|варикоз|головокруж/i.test(constraintsText);
   const gentle = gentleMedical || ctx.profile.preferred_pace === "gentle" || ctx.profile.fitness_level === "beginner";
   const walkMin = gentleMedical ? 30 : gentle ? 35 : 45;
+  const pauseNote = med.flags.postMealPause ? " Пауза после еды ≥1,5–2 ч." : "";
+  const coolNote = med.flags.noOverheating ? " В прохладном темпе, с водой и паузами отдыха, без перегрева." : "";
   const stepsMin = ctx.stepsGoalMin;
   const stepsMax = ctx.stepsGoalMax;
   const stepsLabel = `${stepsMin.toLocaleString("ru-RU")}–${stepsMax.toLocaleString("ru-RU")} шагов`;
@@ -200,25 +208,31 @@ export function demoWorkoutPlan(ctx: CoachContext): WorkoutPlanPayload {
             ? i === 1
               ? "Сила с гантелями и резинкой: низ тела"
               : "Сила с гантелями и резинкой: верх и кор"
-            : i === 1
-              ? "Круг со своим весом: присед к стулу, отжимания от стены, планка"
-              : "Круг со своим весом: выпады на месте, ягодичный мост, тяга полотенца";
+            : med.flags.noValsalva || med.flags.protectJoints
+              ? i === 1
+                ? "Стабилизация и верх тела: отжимания от стены, тяга полотенца, лёгкий баланс"
+                : "Спокойная опора и осанка: ягодичный мост без задержки дыхания, сведение лопаток, баланс на одной ноге"
+              : i === 1
+                ? "Круг со своим весом: присед к стулу, отжимания от стены, планка"
+                : "Круг со своим весом: выпады на месте, ягодичный мост, тяга полотенца";
       days.push({
         date,
         weekday,
-        focus: eq === "gym" ? "Силовая в зале" : "Сила дома",
+        focus: eq === "gym" ? "Силовая в зале" : med.flags.noValsalva || med.flags.protectJoints ? "Мягкая стабилизация" : "Сила дома",
         sessions: [
-          session("walk", `Прогулка ${walkMin} мин`, "walk", walkMin, `Ориентир дня: ${stepsLabel}.`),
+          session("walk", `Прогулка ${walkMin} мин`, "walk", walkMin, `Ориентир дня: ${stepsLabel}.${pauseNote}${coolNote}`),
           session(
             "strength",
             strengthTitle,
             "strength",
             gentle ? 20 : 30,
-            gentleMedical
-              ? "Спокойный пульс, без задержки дыхания и натуживания, ориентир на самочувствие."
-              : kneeOrBack
-                ? "Без прыжков, плавная амплитуда, колени и спина в приоритете."
-                : "2–3 спокойных подхода, следи за дыханием.",
+            (med.flags.noValsalva
+              ? "Ровный выдох на усилии, без задержки дыхания и натуживания, в обострении — только прогулка."
+              : gentleMedical
+                ? "Спокойный пульс, без задержки дыхания и натуживания, ориентир на самочувствие."
+                : kneeOrBack
+                  ? "Без прыжков, плавная амплитуда, суставы и спина в приоритете."
+                  : "2–3 спокойных подхода, следи за дыханием.") + coolNote,
           ),
         ],
       });
@@ -269,6 +283,7 @@ export function demoWorkoutPlan(ctx: CoachContext): WorkoutPlanPayload {
 
 export function enforcePlanConstraints(plan: WorkoutPlanPayload, ctx: CoachContext): WorkoutPlanPayload {
   const walkingOnly = normalizeEquipment(ctx.profile.equipment) === "walking_only";
+  const med = ctx.medicalGuidance ?? analyzeMedicalProfile(ctx.profile.medical_conditions, ctx.profile.medical_notes, ctx.medicalFlags || "");
   const days = plan.days.map((day) => {
     let sessions = day.sessions.map((s) => ({
       ...s,
@@ -288,19 +303,79 @@ export function enforcePlanConstraints(plan: WorkoutPlanPayload, ctx: CoachConte
       );
       stripped = filtered.length < sessions.length;
       sessions = filtered;
-      if (!sessions.length) {
-        sessions = [
-          session(
-            "walk",
-            "Прогулка в ровном темпе",
-            "walk",
-            35,
-            `Ориентир: ${ctx.stepsGoalMin.toLocaleString("ru-RU")}–${ctx.stepsGoalMax.toLocaleString("ru-RU")} шагов.`,
-          ),
-        ];
-      }
     }
-    const cleanFocus = stripped ? "Шаги" : sanitizeRussianText(day.focus || "Шаги");
+
+    // Hard deterministic medical safety post-filter (never trusts compact LLM output blindly)
+    if (med.flags.noValsalva) {
+      sessions = sessions.map((s) => {
+        if (/присед|станов|штанга|пресс|скручиван|планк|вело|выпад|тяж[её]л\p{L}*\s+вес|натуж/iu.test(`${s.title} ${s.notes}`)) {
+          stripped = true;
+          return session(
+            s.key,
+            "Спокойная прогулка и лёгкая разминка верха тела",
+            "walk",
+            Math.min(35, Math.max(20, s.duration_min)),
+            "Заменено ради безопасности: без натуживания, задержки дыхания, приседаний с весом и нагрузки на пресс.",
+          );
+        }
+        return s;
+      });
+    }
+
+    if (med.flags.noOverheating) {
+      sessions = sessions.map((s) => {
+        if (/виит|hiit|табат|интервал|спринт|бег|до отказа|берпи|бёрпи|скакалк/iu.test(`${s.title} ${s.notes}`)) {
+          stripped = true;
+          return session(
+            s.key,
+            "Прогулка в прохладном темпе и упражнения на баланс",
+            "walk",
+            Math.min(30, Math.max(15, s.duration_min)),
+            "Заменено ради безопасности: короткие блоки с паузами отдыха и водой, строго без перегрева.",
+          );
+        }
+        return s;
+      });
+    }
+
+    if (med.flags.protectJoints) {
+      sessions = sessions.map((s) => {
+        if (/прыжк|берпи|бёрпи|скакалк|бег|глубок\p{L}*\s+растяж|шпагат|баллист|выпад/iu.test(`${s.title} ${s.notes}`)) {
+          stripped = true;
+          return session(
+            s.key,
+            "Спокойная стабилизация суставов и ходьба",
+            "mobility",
+            Math.min(30, Math.max(15, s.duration_min)),
+            "Заменено ради безопасности: контролируемая средняя амплитуда без прыжков и переразгибания суставов.",
+          );
+        }
+        return s;
+      });
+    }
+
+    if (med.flags.postMealPause) {
+      sessions = sessions.map((s) => {
+        if (s.kind === "mobility" && !/после еды/i.test(s.notes)) {
+          return { ...s, notes: `${s.notes ? `${s.notes} ` : ""}Пауза после еды ≥1,5–2 ч.`.trim() };
+        }
+        return s;
+      });
+    }
+
+    if (!sessions.length) {
+      sessions = [
+        session(
+          "walk",
+          "Прогулка в ровном темпе",
+          "walk",
+          30,
+          `Ориентир: ${ctx.stepsGoalMin.toLocaleString("ru-RU")}–${ctx.stepsGoalMax.toLocaleString("ru-RU")} шагов.`,
+        ),
+      ];
+    }
+
+    const cleanFocus = stripped ? "Щадящее движение" : sanitizeRussianText(day.focus || "Шаги");
     return {
       ...day,
       weekday: sanitizeRussianText(day.weekday || weekdayLabel(day.date)),
@@ -373,8 +448,9 @@ export function demoCoachAdvice(
   },
 ): string {
   const name = ctx.displayName || "друг";
+  const med = ctx.medicalGuidance ?? analyzeMedicalProfile(ctx.profile.medical_conditions, ctx.profile.medical_notes, ctx.medicalFlags || "");
   const alreadyHasEggs = /яйц|омлет|яичниц/i.test(ctx.eatenList || "");
-  const allergyDairy = /молок|лактоз|творог/i.test(ctx.allergies || "");
+  const allergyDairy = med.flags.avoidHighFodmapDairy || med.flags.gentleGi || /молок|лактоз|творог/i.test(ctx.allergies || "");
 
   if (needsRecovery(ctx)) {
     return `${name}, сегодня лучше бережно: сон или энергия просят спокойного темпа. Подойдут тёплый ужин без спешки и короткая прогулка.`;
@@ -385,15 +461,17 @@ export function demoCoachAdvice(
   if (ctx.remainingProtein > 20) {
     const idea = allergyDairy
       ? alreadyHasEggs
-        ? "индейка, куриная грудка или рыба"
-        : "варёные яйца, индейка или рыба"
+        ? "индейка, куриная грудка или белая рыба на пару"
+        : "варёные яйца, индейка или белая рыба на пару"
       : alreadyHasEggs
         ? "творог, греческий йогурт или куриная грудка"
         : "творог, яйца или запечённая курица";
-    return `До цели по белку осталось около ${Math.round(ctx.remainingProtein)} г (ещё ${Math.max(0, Math.round(ctx.remainingKcal))} ккал и ${Math.max(0, Math.round(ctx.remainingFat))} г жиров). Хорошо подойдут ${idea}.`;
+    const gentleNote = med.flags.gentleGi ? " Лучше небольшой тёплой порцией без острого и жареного." : "";
+    return `До цели по белку осталось около ${Math.round(ctx.remainingProtein)} г (ещё ${Math.max(0, Math.round(ctx.remainingKcal))} ккал и ${Math.max(0, Math.round(ctx.remainingFat))} г жиров). Хорошо подойдут ${idea}.${gentleNote}`;
   }
   if (ctx.remainingKcal > 220) {
-    return `По белку почти порядок, осталось около ${Math.round(ctx.remainingKcal)} ккал (жиры ${Math.max(0, Math.round(ctx.remainingFat))} г, углеводы ${Math.max(0, Math.round(ctx.remainingCarbs))} г). Подойдёт лёгкий гарнир с овощами или фрукт.`;
+    const garnish = med.flags.gentleGi ? "тушёные овощи (кабачок, морковь) с рисом или овсянкой" : "лёгкий гарнир с овощами или фрукт";
+    return `По белку почти порядок, осталось около ${Math.round(ctx.remainingKcal)} ккал (жиры ${Math.max(0, Math.round(ctx.remainingFat))} г, углеводы ${Math.max(0, Math.round(ctx.remainingCarbs))} г). Подойдёт ${garnish}.`;
   }
   if (ctx.remainingKcal < -100) {
     return `Сегодня получилось чуть выше цели (${Math.round(ctx.avgKcal)} ккал) — это нормально, просто продолжай в своём спокойном ритме.`;
@@ -431,6 +509,8 @@ export const PLAN_SYSTEM_PROMPT = `Ты — внимательный трене�
 }`;
 
 export function planUserPrompt(ctx: CoachContext): string {
+  const med = ctx.medicalGuidance ?? analyzeMedicalProfile(ctx.profile.medical_conditions, ctx.profile.medical_notes, ctx.medicalFlags || "");
+  const medBlock = formatMedicalGuidanceForPrompt(med, "workout");
   return `Имя: ${ctx.displayName}
 Неделя с: ${ctx.weekStart}
 Цели: ${Math.round(ctx.kcalTarget)} ккал, белок ${Math.round(ctx.proteinTarget)} г, шаги строго ${ctx.stepsGoalMin}–${ctx.stepsGoalMax}
@@ -442,5 +522,6 @@ export function planUserPrompt(ctx: CoachContext): string {
 Темп: ${ctx.profile.preferred_pace === "steady" ? "ровный" : ctx.profile.preferred_pace === "moderate" ? "умеренный" : "мягкий"}
 Ограничения и травмы: ${ctx.profile.injuries || "нет"}; ${ctx.profile.constraints_notes || ""}
 Заболевания, состояния и медпоказатели (строго учитывать при подборе нагрузки): ${ctx.medicalFlags || "не указаны"}
+${medBlock ? `\n${medBlock}` : ""}
 ${ctx.cyclePhaseLabel ? `Контекст цикла: ${ctx.cyclePhaseLabel}` : ""}`.trim();
 }

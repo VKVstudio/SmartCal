@@ -582,22 +582,26 @@ export function createOilItem(tsp: 0.5 | 1): RecognitionItem {
   return catalogItemFromRef(oilRef, grams, label);
 }
 
-/** Zero-token protein booster suggestions strictly respecting user allergies and dislikes. */
+import { analyzeMedicalProfile } from "./medical-rules";
+
+/** Zero-token protein booster suggestions strictly respecting user allergies, dislikes, and medical guidance. */
 export function suggestProteinBoosters(
   remainingProtein: number,
   profile?: Partial<HealthProfile> | null,
 ): Array<{ name: string; portion: string; grams: number; protein_g: number; fat_g: number; carbs_g: number; kcal: number }> {
   const banned = `${profile?.allergies || ""} ${profile?.disliked_foods || ""}`.toLowerCase();
+  const med = analyzeMedicalProfile(profile?.medical_conditions || "", profile?.medical_notes || "");
+  const avoidLactoseDairy = med.flags.avoidHighFodmapDairy || med.flags.gentleGi;
   const options = [
-    { name: "Творог 1,5%", portion: "150 г", grams: 150, protein_g: 26.3, fat_g: 2.3, carbs_g: 3.8, kcal: 141, tags: ["молок", "лактоз", "молочк", "бкм", "казеин", "творог"] },
-    { name: "2 варёных яйца С1", portion: "104 г", grams: 104, protein_g: 13.2, fat_g: 12.0, carbs_g: 0.7, kcal: 164, tags: ["яйц", "яиц"] },
-    { name: "Запечённая куриная грудка", portion: "120 г", grams: 120, protein_g: 35.4, fat_g: 4.3, carbs_g: 0, kcal: 180, tags: ["куриц", "курятин", "куру", "птиц"] },
-    { name: "Йогурт натуральный", portion: "180 г", grams: 180, protein_g: 11.7, fat_g: 4.5, carbs_g: 8.1, kcal: 120, tags: ["молок", "лактоз", "молочк", "бкм", "казеин", "йогурт"] },
-    { name: "Белая рыба / тунец", portion: "120 г", grams: 120, protein_g: 24.0, fat_g: 2.4, carbs_g: 0, kcal: 118, tags: ["рыб", "тунец", "морепрод"] },
-    { name: "Филе индейки", portion: "120 г", grams: 120, protein_g: 32.4, fat_g: 3.6, carbs_g: 0, kcal: 162, tags: ["индейк", "птиц"] },
+    { name: "Творог 1,5%", portion: "150 г", grams: 150, protein_g: 26.3, fat_g: 2.3, carbs_g: 3.8, kcal: 141, tags: ["молок", "лактоз", "молочк", "бкм", "казеин", "творог"], dairy: true },
+    { name: "2 варёных яйца С1", portion: "104 г", grams: 104, protein_g: 13.2, fat_g: 12.0, carbs_g: 0.7, kcal: 164, tags: ["яйц", "яиц"], dairy: false },
+    { name: "Запечённая куриная грудка", portion: "120 г", grams: 120, protein_g: 35.4, fat_g: 4.3, carbs_g: 0, kcal: 180, tags: ["куриц", "курятин", "куру", "птиц"], dairy: false },
+    { name: "Йогурт натуральный", portion: "180 г", grams: 180, protein_g: 11.7, fat_g: 4.5, carbs_g: 8.1, kcal: 120, tags: ["молок", "лактоз", "молочк", "бкм", "казеин", "йогурт"], dairy: true },
+    { name: "Белая рыба / тунец", portion: "120 г", grams: 120, protein_g: 24.0, fat_g: 2.4, carbs_g: 0, kcal: 118, tags: ["рыб", "тунец", "морепрод"], dairy: false },
+    { name: "Филе индейки", portion: "120 г", grams: 120, protein_g: 32.4, fat_g: 3.6, carbs_g: 0, kcal: 162, tags: ["индейк", "птиц"], dairy: false },
   ];
-  const filtered = options.filter((o) => !o.tags.some((t) => banned.includes(t)));
+  const filtered = options.filter((o) => !o.tags.some((t) => banned.includes(t)) && !(avoidLactoseDairy && o.dairy));
   if (!filtered.length) return [];
   const chosen = remainingProtein <= 18 ? filtered.filter((o) => o.protein_g <= 28) : filtered;
-  return (chosen.length ? chosen : filtered).slice(0, 3).map(({ tags: _t, ...pub }) => pub);
+  return (chosen.length ? chosen : filtered).slice(0, 3).map(({ tags: _t, dairy: _d, ...pub }) => pub);
 }

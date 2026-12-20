@@ -7,6 +7,7 @@ import {
   planUserPrompt,
   type CoachContext,
 } from "../../../shared/coach";
+import { analyzeMedicalProfile } from "../../../shared/medical-rules";
 import { addDaysIso } from "../../../shared/nutrition";
 import { isDemoAi } from "../../lib/env";
 import { json, withUser } from "../../lib/handler";
@@ -112,7 +113,11 @@ async function buildContext(
     luteal: "лютеиновая фаза (чуть мягче к концу)",
   };
 
+  const profile = await getHealthProfile(db, userId);
   const medicalFlags = settings.module_medical ? await medicalFlagsSummary(db, userId) : "";
+  const medicalGuidance = settings.module_medical
+    ? analyzeMedicalProfile(profile.medical_conditions, profile.medical_notes, medicalFlags)
+    : undefined;
 
   return {
     displayName,
@@ -126,11 +131,12 @@ async function buildContext(
     stepsGoalMin: settings.steps_goal_min,
     stepsGoalMax: settings.steps_goal_max,
     holidayMode: settings.holiday_mode,
-    profile: await getHealthProfile(db, userId),
+    profile,
     checkin: await getCheckin(db, userId, today),
     recentFoods: await recentFoodNames(db, userId),
     loggedDays: basis.length,
     cyclePhaseLabel: cycle ? cycleMap[cycle.phase] : undefined,
     medicalFlags,
+    medicalGuidance,
   };
 }

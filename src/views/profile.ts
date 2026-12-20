@@ -2,6 +2,7 @@ import { escapeHtml } from "../format";
 import { icons } from "../icons";
 import { markerStatusLabel, ru } from "../i18n/ru";
 import { PASSWORD_MAX_LENGTH } from "../../shared/password";
+import { analyzeMedicalProfile } from "../../shared/medical-rules";
 
 function opt(value: string, label: string, current: string) {
   return `<option value="${value}" ${current === value ? "selected" : ""}>${label}</option>`;
@@ -30,6 +31,7 @@ export function profileView(state: {
   const s = state.me.settings;
   const p = state.healthProfile || {};
   const today = state.me.today || new Date().toISOString().slice(0, 10);
+  const medGuidance = s.module_medical ? analyzeMedicalProfile(p.medical_conditions || "", p.medical_notes || "") : null;
 
   return `
     <div class="bento anim-in">
@@ -169,7 +171,7 @@ export function profileView(state: {
               <form id="med-conditions-form" class="stack">
                 <label class="field-label">
                   <span>Состояния, препараты и важные особенности</span>
-                  <textarea class="field" name="medical_conditions" rows="2" placeholder="Например: особенности ЖКТ, давление, дефицит железа…">${escapeHtml(p.medical_conditions || "")}</textarea>
+                  <textarea class="field" name="medical_conditions" rows="4" placeholder="Например: особенности ЖКТ, давление, дефицит железа…">${escapeHtml(p.medical_conditions || "")}</textarea>
                 </label>
                 <label class="row tiny">
                   <input type="checkbox" name="delete_lab_source" ${p.delete_lab_source !== false ? "checked" : ""} />
@@ -177,6 +179,23 @@ export function profileView(state: {
                 </label>
                 <button class="btn sm secondary" type="submit">Сохранить заметки</button>
               </form>
+
+              ${
+                medGuidance && medGuidance.profiles.length
+                  ? `<div class="med-rules-box stack">
+                       <strong class="tiny">Активные защитные правила SmartCal</strong>
+                       <div class="row wrap-gap">
+                         ${medGuidance.profiles
+                           .map(
+                             (r) =>
+                               `<span class="status-pill ${r.flare ? "warn-pill" : "ok"}" title="${escapeHtml(r.summary)}">${escapeHtml(r.label)}${r.flare ? " · обострение" : ""}</span>`,
+                           )
+                           .join("")}
+                       </div>
+                       <p class="muted tiny">Эти правила автоматически учитываются в советах коуча, бустерах белка и фильтре тренировок — независимо от модели ИИ.</p>
+                     </div>`
+                  : ""
+              }
 
               <div class="row wrap-gap">
                 <button type="button" class="btn sm" id="lab-upload-btn">${icons.gallery(16)}<span>Загрузить бланк (фото / PDF)</span></button>
