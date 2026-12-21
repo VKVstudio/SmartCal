@@ -125,10 +125,10 @@ export function onboardingView(user: any) {
         <label class="field-label"><span>Особенности здоровья или анализов (по желанию)</span><textarea class="field" name="health_story" rows="2" placeholder="Например: низкий ферритин, чувствительный ЖКТ, усталость, колени..."></textarea></label>
         <label class="field-label"><span>Активность</span>
           <select class="field" name="activity_level">
-            <option value="sedentary">Сидячая работа</option>
-            <option value="light" selected>Лёгкая (прогулки)</option>
-            <option value="moderate">Умеренная (2–3 тренировки)</option>
-            <option value="active">Высокая</option>
+            <option value="sedentary">Сидячая работа (до 4 000 бытовых шагов)</option>
+            <option value="light" selected>Лёгкая (прогулки 5 000–8 000 шагов)</option>
+            <option value="moderate">Умеренная (8 000+ шагов / 2–3 тренировки)</option>
+            <option value="active">Высокая (физическая работа / спорт)</option>
           </select>
         </label>
         <button class="btn block" type="submit">Начать</button>

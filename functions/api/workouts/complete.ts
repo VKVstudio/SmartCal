@@ -8,5 +8,6 @@ export const onRequestPost = withUser(async ({ request, env, user }) => {
   if (!Number.isInteger(id) || id <= 0) throw new HttpError("Некорректная тренировка", 400);
   const log = await completeWorkout(env.DB, user.id, id, body.completed !== false);
   await refreshHabits(env.DB, user.id, log.date);
+  await env.DB.prepare("DELETE FROM coach_cache WHERE user_id = ?").bind(user.id).run().catch(() => {});
   return json({ log });
 });

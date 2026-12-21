@@ -24,6 +24,13 @@ export const onRequestPost = withUser(async ({ request, env, user }) => {
   await env.DB.prepare("INSERT INTO weight_logs (user_id, measured_at, date, weight_kg) VALUES (?, ?, ?, ?)")
     .bind(user.id, now, date, weight)
     .run();
-  await env.DB.prepare("UPDATE users SET weight_kg = ? WHERE id = ?").bind(weight, user.id).run();
-  return json({ ok: true, date, weight_kg: weight });
+  const latest = await env.DB.prepare(
+    "SELECT weight_kg FROM weight_logs WHERE user_id = ? ORDER BY date DESC, id DESC LIMIT 1",
+  )
+    .bind(user.id)
+    .first<{ weight_kg: number }>();
+  await env.DB.prepare("UPDATE users SET weight_kg = ? WHERE id = ?")
+    .bind(latest?.weight_kg ?? weight, user.id)
+    .run();
+  return json({ ok: true, date, weight_kg: weight, profile_weight_kg: latest?.weight_kg ?? weight });
 });

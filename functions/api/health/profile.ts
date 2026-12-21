@@ -35,5 +35,6 @@ export const onRequestPut = withUser(async ({ request, env, user }) => {
     delete_lab_source: body.delete_lab_source == null ? current.delete_lab_source : Boolean(body.delete_lab_source),
     updated_at: current.updated_at,
   });
+  await env.DB.prepare("DELETE FROM coach_cache WHERE user_id = ?").bind(user.id).run().catch(() => {});
   return json({ profile });
 });

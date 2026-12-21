@@ -6,6 +6,7 @@ import { rollingAvg7 } from "../../shared/nutrition";
 export function progressView(state: { history: any; historyDays: 7 | 30; me: any }) {
   const days = state.history?.days || [];
   const profileWeight = state.history?.profile_weight_kg ?? state.me?.user?.weight_kg ?? null;
+  const latestWeight = [...days].reverse().find((d: any) => d.weight_kg != null)?.weight_kg ?? profileWeight;
   const s = state.me?.settings || {};
   const loggedDays = days.filter((d: any) => d.has_meals);
   const avgKcal7 = rollingAvg7(loggedDays.map((d: any) => d.kcal));
@@ -24,8 +25,8 @@ export function progressView(state: { history: any; historyDays: 7 | 30; me: any
                 : ""
             }
             ${
-              s.target_weight_kg != null && profileWeight != null
-                ? `<p class="tiny tnum"><strong>Ориентир веса:</strong> ${n1(profileWeight)} → ${n1(s.target_weight_kg)} кг (осталось ${n1(Math.abs(profileWeight - s.target_weight_kg))} кг${s.target_months ? ` · план ${s.target_months} мес.` : ""})</p>`
+              s.target_weight_kg != null && latestWeight != null
+                ? `<p class="tiny tnum"><strong>Ориентир веса:</strong> ${n1(latestWeight)} → ${n1(s.target_weight_kg)} кг (осталось ${n1(Math.abs(latestWeight - s.target_weight_kg))} кг${s.target_months ? ` · план ${s.target_months} мес.` : ""})</p>`
                 : ""
             }
           </div>

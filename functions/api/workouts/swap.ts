@@ -49,5 +49,24 @@ export const onRequestPost = withUser(async ({ request, env, user }) => {
     .bind(JSON.stringify(plan), row.id, user.id)
     .run();
 
+  const updatedSession = day.sessions[idx];
+  if (day.date && updatedSession.key) {
+    await env.DB.prepare(
+      "UPDATE workout_logs SET title = ?, kind = ?, duration_min = ?, notes = ? WHERE user_id = ? AND date = ? AND session_key = ?",
+    )
+      .bind(
+        updatedSession.title,
+        updatedSession.kind,
+        updatedSession.duration_min,
+        updatedSession.notes,
+        user.id,
+        day.date,
+        updatedSession.key,
+      )
+      .run()
+      .catch(() => {});
+  }
+  await env.DB.prepare("DELETE FROM coach_cache WHERE user_id = ?").bind(user.id).run().catch(() => {});
+
   return json({ ok: true, plan: await getWorkoutPlan(env.DB, user.id, body.week_start) });
 });

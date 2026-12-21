@@ -39,6 +39,7 @@ const state: {
   habits: any;
   checkin: any;
   plan: any;
+  planToday: string | null;
   weather: any;
   dayOverride: any;
   exerciseRef: { exerciseId?: string; title?: string; weekStart?: string; dayIndex?: number; itemId?: string } | null;
@@ -85,6 +86,7 @@ const state: {
   habits: null,
   checkin: null,
   plan: null,
+  planToday: null,
   weather: null,
   dayOverride: null,
   exerciseRef: null,
@@ -717,6 +719,7 @@ function bindShell() {
             client.weather().catch(() => null),
           ]);
           state.plan = planRes.plan;
+          state.planToday = planRes.today ?? state.me?.today ?? null;
           state.dayOverride = planRes.day_override ?? null;
           state.weather = weatherRes;
         }
@@ -1062,6 +1065,9 @@ function bindShell() {
         state.me.settings = res.settings;
         toast(next === "flare" ? "Включён щадящий режим (обострение)" : "Режим: спокойно");
         state.advice = "";
+        if (state.summary) state.summary.advice = null;
+        state.plan = null;
+        state.history = null;
         render();
         if (state.me?.settings?.module_coach !== false && !state.me?.settings?.coach_manual_only) {
           void fetchCoachAdvice(true);
@@ -1312,6 +1318,8 @@ function bindShell() {
     if (!raw || !Number.isFinite(value) || value < 30 || value > 300) return toast("Укажи вес в кг (30–300).");
     try {
       await client.saveWeight(value, state.selectedDate);
+      state.me = await client.me();
+      state.history = null;
       await refreshDay();
       toast(`Вес ${value} кг записан`);
     } catch {
@@ -1510,6 +1518,8 @@ function bindShell() {
         source: "screenshot",
       });
       state.activityDraft = null;
+      state.history = null;
+      state.advice = "";
       await refreshDay();
       toast("Активность и сон сохранены");
       render();
@@ -1652,6 +1662,8 @@ function bindShell() {
           await client.completeWorkout(workoutId, nextDone);
         }
         if (state.me?.settings?.module_missions !== false) state.habits = await client.habits(state.selectedDate);
+        state.advice = "";
+        if (state.summary) state.summary.advice = null;
         render();
       } catch (err) {
         if (state.plan) {
@@ -1707,6 +1719,10 @@ function bindShell() {
         goal_note: String(fd.get("goal_note") || "").trim() || null,
       });
       state.me = await client.me();
+      state.advice = "";
+      state.history = null;
+      state.plan = null;
+      await refreshDay();
       toast("Профиль сохранён");
       render();
     } catch (err) {
@@ -1790,6 +1806,9 @@ function bindShell() {
       state.me = await client.me();
       applyTheme(state.me.settings?.theme || "light");
       state.selectedDate = state.me.today || state.selectedDate;
+      state.advice = "";
+      state.history = null;
+      state.plan = null;
       await refreshDay();
       toast("Нормы сохранены");
       render();
@@ -1847,7 +1866,11 @@ function bindShell() {
         preferred_cuisines: fd.get("preferred_cuisines"),
       });
       state.healthProfile = saved.profile;
+      state.advice = "";
+      state.plan = null;
+      await refreshDay();
       toast("Питание и ограничения сохранены");
+      render();
     } catch (err) {
       toast(err instanceof Error ? err.message : ru.errorGeneric);
     }
@@ -1863,7 +1886,11 @@ function bindShell() {
       delete_lab_source: Boolean(form.querySelector<HTMLInputElement>("[name=delete_lab_source]")?.checked),
     });
     state.healthProfile = saved.profile;
+    state.advice = "";
+    state.plan = null;
+    await refreshDay();
     toast("Медзаметки сохранены");
+    render();
   });
   app.querySelector("#lab-upload-btn")?.addEventListener("click", () => app.querySelector<HTMLInputElement>("#lab-file-input")?.click());
   app.querySelector<HTMLInputElement>("#lab-file-input")?.addEventListener("change", async (e) => {
@@ -1915,6 +1942,9 @@ function bindShell() {
       const res = await client.saveMedicalMarkers(state.labDraft);
       state.medicalMarkers = res.markers || [];
       state.labDraft = null;
+      state.advice = "";
+      state.plan = null;
+      await refreshDay();
       toast("Показатели подтверждены и сохранены");
       render();
     } catch (err) {
@@ -1925,6 +1955,9 @@ function bindShell() {
     btn.onclick = async () => {
       const res = await client.deleteMedicalMarker(Number(btn.dataset.delMarker));
       state.medicalMarkers = res.markers || [];
+      state.advice = "";
+      state.plan = null;
+      await refreshDay();
       render();
     };
   });

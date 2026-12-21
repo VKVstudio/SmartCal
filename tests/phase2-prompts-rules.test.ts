@@ -142,6 +142,9 @@ describe("phase 2 prompts, health states, goals, nutrition metrics", () => {
       medical_flags: { heatSensitive: true, noValsalva: true },
       health_state: "calm",
     });
+    expect(valeriiPlan.maintenance_kcal).toBeGreaterThanOrEqual(2500);
+    expect(valeriiPlan.kcal_target).toBeGreaterThanOrEqual(1950);
+    expect(valeriiPlan.kcal_target).toBeLessThanOrEqual(2060);
     expect(valeriiPlan.daily_delta_kcal).toBeLessThanOrEqual(-500);
     expect(valeriiPlan.daily_delta_kcal).toBeGreaterThanOrEqual(-600);
     expect(valeriiPlan.pace_warning).toBeNull();

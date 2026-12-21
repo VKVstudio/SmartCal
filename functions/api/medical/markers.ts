@@ -30,11 +30,14 @@ export const onRequestPost = withUser(async ({ request, env, user }) => {
     .filter((m) => m.name && m.value);
 
   if (!rows.length) throw new HttpError("Добавьте хотя бы один показатель", 400);
-  return json({ markers: await saveMedicalMarkers(env.DB, user.id, rows) });
+  const saved = await saveMedicalMarkers(env.DB, user.id, rows);
+  await env.DB.prepare("DELETE FROM coach_cache WHERE user_id = ?").bind(user.id).run().catch(() => {});
+  return json({ markers: saved });
 });
 
 export const onRequestDelete = withUser(async ({ request, env, user }) => {
   const id = asPositiveId(new URL(request.url).searchParams.get("id") ?? undefined);
   await deleteMedicalMarker(env.DB, user.id, id);
+  await env.DB.prepare("DELETE FROM coach_cache WHERE user_id = ?").bind(user.id).run().catch(() => {});
   return json({ ok: true, markers: await getMedicalMarkers(env.DB, user.id) });
 });

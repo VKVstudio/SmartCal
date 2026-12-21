@@ -3,6 +3,7 @@ import { icons } from "../icons";
 import { cyclePhaseLabel, mealTypeLabel, ru } from "../i18n/ru";
 import { addDaysIso, capitalizeDishName, energyDensity, proteinDensity, roundTotals, sumItems } from "../../shared/nutrition";
 import { computeCycleStatus } from "../../shared/cycle";
+import { effectiveStepGoal } from "../../shared/exercises";
 import { suggestTopUps } from "../../shared/foods";
 
 const SHORT_WD = ["вс", "пн", "вт", "ср", "чт", "пт", "сб"];
@@ -201,7 +202,10 @@ export function todayView(state: {
       <section class="card span-4 stack">
         <div class="spread">
           <h3 class="row">${icons.steps(18)}<span>${ru.weight} и шаги</span></h3>
-          <span class="muted tnum">цель ${n0(s.targets.steps_goal_min)}–${n0(s.targets.steps_goal_max)}</span>
+          ${(() => {
+            const eff = effectiveStepGoal(s.targets.steps_goal_min, s.targets.steps_goal_max, state.me?.settings?.health_state);
+            return `<span class="muted tnum">${eff.isFlare ? "щадящая цель" : "цель"} ${eff.label}</span>`;
+          })()}
         </div>
         <form id="weight-form" class="unit-form">
           <div class="unit-input">

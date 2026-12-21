@@ -30,5 +30,6 @@ export const onRequestPost = withUser(async ({ request, env, user }) => {
   if (body.date && isIsoDate(body.date)) {
     await refreshHabits(env.DB, user.id, body.date);
   }
+  await env.DB.prepare("DELETE FROM coach_cache WHERE user_id = ?").bind(user.id).run().catch(() => {});
   return json({ ok: true, checks });
 });

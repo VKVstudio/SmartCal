@@ -473,9 +473,15 @@ export async function historyRange(db: D1Database, userId: number, from: string,
     .bind(userId, userId, from, to)
     .all<Record<string, number | string>>();
   const metrics = await db
-    .prepare("SELECT date, steps FROM daily_metrics WHERE user_id = ? AND date >= ? AND date <= ?")
+    .prepare("SELECT date, steps, sleep_minutes FROM daily_metrics WHERE user_id = ? AND date >= ? AND date <= ?")
     .bind(userId, from, to)
-    .all<{ date: string; steps: number | null }>();
+    .all<{ date: string; steps: number | null; sleep_minutes: number | null }>()
+    .catch(() =>
+      db
+        .prepare("SELECT date, steps, NULL as sleep_minutes FROM daily_metrics WHERE user_id = ? AND date >= ? AND date <= ?")
+        .bind(userId, from, to)
+        .all<{ date: string; steps: number | null; sleep_minutes: number | null }>(),
+    );
   const weights = await db
     .prepare("SELECT date, weight_kg FROM weight_logs WHERE user_id = ? AND date >= ? AND date <= ? ORDER BY id ASC")
     .bind(userId, from, to)
@@ -492,6 +498,12 @@ export async function historyRange(db: D1Database, userId: number, from: string,
 
   const mealMap = new Map((meals.results ?? []).map((row) => [String(row.date), row]));
   const stepMap = new Map((metrics.results ?? []).map((row) => [row.date, row.steps]));
+  const sleepMetricMap = new Map<string, number>();
+  for (const row of metrics.results ?? []) {
+    if (row.sleep_minutes != null && Number(row.sleep_minutes) > 0) {
+      sleepMetricMap.set(row.date, Math.round((Number(row.sleep_minutes) / 60) * 10) / 10);
+    }
+  }
   const weightMap = new Map<string, number>();
   for (const row of weights.results ?? []) weightMap.set(row.date, row.weight_kg);
   const checkinMap = new Map((checkins.results ?? []).map((row) => [row.date, row]));
@@ -511,7 +523,7 @@ export async function historyRange(db: D1Database, userId: number, from: string,
       carbs_g: hasMeals ? Math.round(Number(meal?.carbs_g || 0) * 10) / 10 : null,
       steps: stepMap.get(date) ?? null,
       weight_kg: weightMap.get(date) ?? null,
-      sleep_hours: ci?.sleep_hours ?? null,
+      sleep_hours: ci?.sleep_hours ?? sleepMetricMap.get(date) ?? null,
       energy: ci?.energy ?? null,
       mood: ci?.mood ?? null,
       water_ml: waterMap.has(date) ? Number(waterMap.get(date)) : null,
@@ -842,8 +854,17 @@ export async function refreshHabits(db: D1Database, userId: number, today: strin
     .prepare("SELECT date FROM workout_logs WHERE user_id = ? AND completed = 1 AND date >= ? AND date <= ?")
     .bind(userId, from, today)
     .all<{ date: string }>();
+  const checkedRows = await db
+    .prepare("SELECT week_start, day_index FROM workout_checks WHERE user_id = ? AND done = 1")
+    .bind(userId)
+    .all<{ week_start: string; day_index: number }>()
+    .catch(() => ({ results: [] as Array<{ week_start: string; day_index: number }> }));
   const checkinSet = new Set((checkins.results ?? []).map((r) => r.date));
   const workoutSet = new Set((workouts.results ?? []).map((r) => r.date));
+  for (const r of checkedRows.results ?? []) {
+    const dt = addDaysIso(r.week_start, Number(r.day_index));
+    if (dt >= from && dt <= today) workoutSet.add(dt);
+  }
   const days: HabitDayInput[] = history.map((day) => ({
     date: day.date,
     meals: day.has_meals ? 1 : 0,
@@ -1126,6 +1147,13 @@ export async function deleteDataInRange(db: D1Database, userId: number, from: st
   await db.prepare("DELETE FROM water_logs WHERE user_id = ? AND date >= ? AND date <= ?").bind(userId, from, to).run().catch(() => {});
   await db.prepare("DELETE FROM cycle_logs WHERE user_id = ? AND date >= ? AND date <= ?").bind(userId, from, to).run().catch(() => {});
   await db.prepare("DELETE FROM coach_cache WHERE user_id = ? AND date >= ? AND date <= ?").bind(userId, from, to).run().catch(() => {});
+  const latestWeight = await db
+    .prepare("SELECT weight_kg FROM weight_logs WHERE user_id = ? ORDER BY date DESC, id DESC LIMIT 1")
+    .bind(userId)
+    .first<{ weight_kg: number }>();
+  if (latestWeight?.weight_kg != null) {
+    await db.prepare("UPDATE users SET weight_kg = ? WHERE id = ?").bind(latestWeight.weight_kg, userId).run();
+  }
   return { deleted_meals: mealIds.length };
 }
 

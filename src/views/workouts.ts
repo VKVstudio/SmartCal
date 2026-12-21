@@ -1,7 +1,7 @@
 import { escapeHtml, n0, ruDate } from "../format";
 import { icons } from "../icons";
 import { ru } from "../i18n/ru";
-import { formatRuRange, walkStepsRange } from "../../shared/exercises";
+import { effectiveStepGoal, formatRuNumber, formatRuRange, walkStepsRange } from "../../shared/exercises";
 
 const KIND_LABELS: Record<string, string> = {
   walk: "Ходьба",
@@ -13,6 +13,7 @@ const KIND_LABELS: Record<string, string> = {
 
 export function workoutsView(state: {
   plan: any;
+  planToday?: string | null;
   me: any;
   summary: any;
   weather?: any;
@@ -31,8 +32,9 @@ export function workoutsView(state: {
   }
 
   const plan = state.plan;
-  const today = state.summary?.today || new Date().toISOString().slice(0, 10);
-  const stepsRange = formatRuRange(s?.steps_goal_min ?? 8000, s?.steps_goal_max ?? 12000);
+  const today = state.planToday || state.me?.today || state.summary?.today || new Date().toISOString().slice(0, 10);
+  const effSteps = effectiveStepGoal(s?.steps_goal_min ?? 7000, s?.steps_goal_max ?? 10000, s?.health_state);
+  const stepsRange = effSteps.label;
   const rulesSeen = Boolean(s?.week_rules_seen);
   const weather = state.weather?.available ? state.weather : null;
   const dayOverride = state.dayOverride;
@@ -40,10 +42,13 @@ export function workoutsView(state: {
   const venueLabel = venueLabelMap[s?.training_venue || "mixed"] || "Смешанно";
   const venueKey = ["home", "gym", "outdoor"].includes(s?.training_venue) ? s.training_venue : "outdoor";
   const venueImg = dayOverride ? "/visuals/workout-home.webp" : `/visuals/workout-${venueKey}.webp`;
-  const isFlare = s?.health_state === "flare";
-  const flareMin = Math.min(4500, Math.max(2500, Math.round(((s?.steps_goal_min ?? 7000) * 0.5) / 500) * 500));
-  const flareMax = Math.min(6500, Math.max(flareMin + 1500, Math.round(((s?.steps_goal_max ?? 10000) * 0.55) / 500) * 500));
-  const flareStepsRange = formatRuRange(flareMin, flareMax);
+  const isFlare = effSteps.isFlare;
+  const planSummaryNorm = String(plan?.summary || "").replace(/\u00A0/g, " ");
+  const rangeNorm = formatRuRange(s?.steps_goal_min ?? 7000, s?.steps_goal_max ?? 10000).replace(/\u00A0/g, " ");
+  const planStale =
+    Boolean(plan) &&
+    ((isFlare && !/щадящ/i.test(String(plan.title || ""))) ||
+      (planSummaryNorm.includes("шагов") && !planSummaryNorm.includes(rangeNorm) && !isFlare));
 
   return `
     <div class="bento anim-in">
@@ -55,11 +60,12 @@ export function workoutsView(state: {
           <div class="workouts-hero-body stack">
             <h2>${plan ? escapeHtml(plan.title) : ru.workouts}</h2>
             <p class="muted">${plan ? escapeHtml(plan.summary) : `Плана на эту неделю ещё нет. Дневная цель шагов: ${stepsRange}.`}</p>
+            ${planStale ? `<p class="tiny goal-pace-warn">Цели обновились: нажми «${ru.rebuildPlan}», чтобы пересобрать неделю под новые шаги и режим.</p>` : ""}
             <div class="row wrap-gap tiny muted" style="column-gap:12px">
               <span>Площадка: <strong>${venueLabel}</strong></span>
               ${
                 isFlare
-                  ? `<span>Щадящий ориентир сегодня: <strong>${flareStepsRange}</strong> шагов</span>`
+                  ? `<span>Щадящая цель сегодня: <strong>${stepsRange}</strong> шагов</span>`
                   : `<span>Дневная цель: <strong>${stepsRange}</strong> шагов (вместе с бытовыми)</span>`
               }
             </div>
@@ -95,7 +101,7 @@ export function workoutsView(state: {
         <details class="rules-accordion" id="week-rules-accordion" ${rulesSeen ? "" : "open"}>
           <summary>Правила недели</summary>
           <ul class="tiny muted" style="margin:6px 0 0;padding-left:18px;display:grid;gap:4px">
-            <li>Прогулки разбиты на комфортные блоки по 15–30 мин (75–90 шагов/мин): они складываются с обычными бытовыми шагами за день в общую цель (${stepsRange}).</li>
+            <li>Прогулки можно проходить за один вечерний выход (с короткими паузами) или делить на 2–3 блока по 20–30 мин (75–90 шагов/мин): вместе с бытовыми шагами они складываются в дневную цель (${stepsRange}).</li>
             <li>При усталости, недосыпе или обострении снижай темп и делай короткие паузы.</li>
             <li>Нажми на любое упражнение, чтобы открыть технику, дыхание, ошибки и более простой вариант.</li>
           </ul>
@@ -123,6 +129,8 @@ export function workoutsView(state: {
                 const walkMin = sessions
                   .filter((x: any) => x.session.kind === "walk")
                   .reduce((acc: number, x: any) => acc + Number(x.session.duration_min || x.log?.duration_min || 0), 0);
+                const everydayEst = s?.activity_level === "sedentary" ? 1200 : 1800;
+                const walkEst = walkMin > 0 ? walkStepsRange(walkMin) : null;
                 return `
                   <section class="card span-6 day-plan-card ${isToday ? "is-today" : ""}" ${isToday ? `id="today-workout-card"` : ""}>
                     <div class="spread">
@@ -132,7 +140,7 @@ export function workoutsView(state: {
                       </div>
                       <span class="muted">${isToday ? "Сегодня · " : ""}${ruDate(day.date)}</span>
                     </div>
-                    <div class="day-totals tiny muted tnum">Всего ${n0(totalMin)} мин${walkMin > 0 ? ` · прогулки ~${escapeHtml(walkStepsRange(walkMin).label)} (+ бытовые за день)` : ""}</div>
+                    <div class="day-totals tiny muted tnum">Всего ${n0(totalMin)} мин${walkEst ? ` · прогулка ~${escapeHtml(walkEst.label)} + ~${formatRuNumber(everydayEst)} бытовых ≈ ${escapeHtml(formatRuRange(walkEst.min + everydayEst, walkEst.max + everydayEst))} шагов` : ""}</div>
                     <div class="session-list">
                       ${sessions
                         .map(
@@ -140,8 +148,8 @@ export function workoutsView(state: {
                           <div class="session ${done ? "done" : ""}">
                             <div class="session-body">
                               <div class="session-title-row">
-                                <button type="button" class="exercise-link" data-open-exercise="${escapeHtml(session.exercise_id || "")}" data-exercise-title="${escapeHtml(log?.title || session.title)}" data-week-start="${escapeHtml(plan.week_start)}" data-day-index="${dayIndex}" data-item-id="${escapeHtml(itemId)}">
-                                  <strong>${done ? "✓ " : ""}${escapeHtml(log?.title || session.title)}</strong>
+                                <button type="button" class="exercise-link" data-open-exercise="${escapeHtml(session.exercise_id || "")}" data-exercise-title="${escapeHtml(session.title || log?.title)}" data-week-start="${escapeHtml(plan.week_start)}" data-day-index="${dayIndex}" data-item-id="${escapeHtml(itemId)}">
+                                  <strong>${done ? "✓ " : ""}${escapeHtml(session.title || log?.title)}</strong>
                                 </button>
                                 <span class="kind-chip kind-chip-fixed">${escapeHtml(KIND_LABELS[session.kind] || "Движение")}</span>
                               </div>

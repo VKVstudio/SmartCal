@@ -86,10 +86,10 @@ export function profileView(state: {
         <div class="row-grid-2">
           <label class="field-label"><span>Активность</span>
             <select class="field" name="activity_level">
-              ${opt("sedentary", "Сидячая работа", s.activity_level || "sedentary")}
-              ${opt("light", "Лёгкая (прогулки)", s.activity_level || "sedentary")}
-              ${opt("moderate", "Умеренная", s.activity_level || "sedentary")}
-              ${opt("active", "Высокая", s.activity_level || "sedentary")}
+              ${opt("sedentary", "Сидячая работа (до 4 000 бытовых шагов)", s.activity_level || "sedentary")}
+              ${opt("light", "Лёгкая (прогулки 5 000–8 000 шагов)", s.activity_level || "sedentary")}
+              ${opt("moderate", "Умеренная (8 000+ шагов / 2–3 тренировки)", s.activity_level || "sedentary")}
+              ${opt("active", "Высокая (физическая работа / спорт)", s.activity_level || "sedentary")}
             </select>
           </label>
           <label class="field-label"><span>Цель</span>
@@ -127,7 +127,15 @@ export function profileView(state: {
             }
             ${
               goalPreview
-                ? `<p class="tiny muted tnum">Расчётный ориентир: <strong>${goalPreview.kcal_target} ккал</strong> · Б ${goalPreview.protein_g} г · Ж ${goalPreview.fat_g} г · вода ${goalPreview.water_goal_ml} мл · шаги ${goalPreview.recommended_steps_min}–${goalPreview.recommended_steps_max}</p>`
+                ? (() => {
+                    const diffKcal = Math.abs(Number(s.kcal_target || 0) - goalPreview.kcal_target) > 20;
+                    const diffSteps =
+                      Number(s.steps_goal_min || 0) !== goalPreview.recommended_steps_min ||
+                      Number(s.steps_goal_max || 0) !== goalPreview.recommended_steps_max;
+                    const diffWater = Math.abs(Number(s.water_goal_ml || 0) - goalPreview.water_goal_ml) > 100;
+                    const isUnapplied = diffKcal || diffSteps || diffWater;
+                    return `<p class="tiny ${isUnapplied ? "goal-pace-warn" : "muted"} tnum"><strong>${isUnapplied ? "Предлагаемый расчёт (ещё не применён):" : "Расчёт совпадает с текущими нормами:"}</strong> ${goalPreview.kcal_target} ккал · Б ${goalPreview.protein_g} г · Ж ${goalPreview.fat_g} г · вода ${goalPreview.water_goal_ml} мл · шаги ${goalPreview.recommended_steps_min}–${goalPreview.recommended_steps_max}</p>${isUnapplied ? `<p class="tiny muted">Нажми «Рассчитать нормы» и «Сохранить» ниже, чтобы обновить дневные нормы во всём приложении.</p>` : ""}`;
+                  })()
                 : ""
             }
             ${goalPreview?.pace_warning ? `<p class="tiny goal-pace-warn">${escapeHtml(goalPreview.pace_warning)}</p>` : ""}

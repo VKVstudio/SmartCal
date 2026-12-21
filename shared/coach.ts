@@ -125,15 +125,16 @@ function buildDayWalkSessions(
   if (blocks.length <= 1) {
     return [sessionFromExercise(walkEx, `walk-${dayIndex}`, dayIndex, baseNote, blocks[0])];
   }
-  const slots = blocks.length === 2 ? ["днём", "вечером"] : ["утром", "днём", "вечером"];
+  const flexCue = "Можно пройти за 1 вечерний выход или разбить на части с паузой.";
+  const splitNote = baseNote.includes(flexCue) ? baseNote : `${baseNote} ${flexCue}`.trim();
   return blocks.map((minutes, idx) =>
     sessionFromExercise(
       walkEx,
       `walk-${dayIndex}-${idx + 1}`,
       dayIndex,
-      baseNote,
+      splitNote,
       minutes,
-      `Прогулка, часть ${idx + 1} (${slots[idx] || "по настроению"})`,
+      `Прогулка, блок ${idx + 1} из ${blocks.length}`,
     ),
   );
 }

@@ -32,6 +32,8 @@ export interface DayCoachContextInput {
   remainingFat: number;
   remainingCarbs: number;
   eatenGrams?: number;
+  eatenFiberG?: number;
+  fastCarbsMeals?: number;
   avgKcal7d?: number | null;
   avgProtein7d?: number | null;
   eatenList: string;
@@ -83,6 +85,12 @@ export function buildDayCoachPrompt(input: DayCoachContextInput): string {
   }
   if (eatenProteinDens != null && eatenProteinDens > 0) {
     lines.push(`Белковая плотность сегодня: ${eatenProteinDens} г белка/100 ккал.`);
+  }
+  if (input.eatenFiberG != null && input.eatenFiberG > 0) {
+    lines.push(`Клетчатка за день (ориентировочно): ${Math.round(input.eatenFiberG)} г.`);
+  }
+  if (input.fastCarbsMeals != null && input.fastCarbsMeals > 0) {
+    lines.push(`Приёмы с быстрыми углеводами соло (риск скачка голода): ${input.fastCarbsMeals}.`);
   }
   if (input.avgKcal7d != null && input.avgProtein7d != null) {
     lines.push(`Среднее за 7 дней: ${Math.round(input.avgKcal7d)} ккал и ${Math.round(input.avgProtein7d)} г белка.`);

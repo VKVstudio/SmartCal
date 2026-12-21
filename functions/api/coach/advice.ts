@@ -239,7 +239,12 @@ export const onRequestPost = withUser(async ({ request, env, user }) => {
       minute: "2-digit",
     }).format(new Date());
 
-    const eatenGrams = summary.meals.flatMap((m) => m.items).reduce((sum, it) => sum + (Number(it.grams) || 0), 0);
+    const eatenItems = summary.meals.flatMap((m) => m.items);
+    const eatenGrams = eatenItems.reduce((sum, it) => sum + (Number(it.grams) || 0), 0);
+    const eatenFiberG = eatenItems.reduce((sum, it) => sum + (Number((it as any).fiber_g) || 0), 0);
+    const fastCarbsMeals = summary.meals.filter((m) =>
+      m.items.some((it) => (it as any).satiety_profile === "fast_carbs_solo"),
+    ).length;
     const hist = await historyRange(env.DB, user.id, addDaysIso(date, -7), addDaysIso(date, -1), today);
     const avgKcal7d = rollingAvg7(hist.filter((d) => d.has_meals).map((d) => d.kcal));
     const avgProtein7d = rollingAvg7(hist.filter((d) => d.has_meals).map((d) => d.protein_g));
@@ -283,6 +288,8 @@ export const onRequestPost = withUser(async ({ request, env, user }) => {
             remainingFat: summary.remaining.fat_g,
             remainingCarbs: summary.remaining.carbs_g,
             eatenGrams,
+            eatenFiberG,
+            fastCarbsMeals,
             avgKcal7d,
             avgProtein7d,
             eatenList,

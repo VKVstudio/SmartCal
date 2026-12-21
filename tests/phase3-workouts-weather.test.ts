@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { demoWorkoutPlan, enforcePlanConstraints, type CoachContext } from "../shared/coach";
-import { buildBreathingPlan, EXERCISES, filterSafeExercises, formatRuRange, splitWalkBlocks, walkStepsRange } from "../shared/exercises";
+import { buildBreathingPlan, effectiveStepGoal, EXERCISES, filterSafeExercises, formatRuRange, splitWalkBlocks, walkStepsRange } from "../shared/exercises";
 import { analyzeMedicalProfile } from "../shared/medical-rules";
 import { isColdOrIcy, isHeatWarningTemp, summarizeWeather, weatherCacheKey } from "../shared/weather";
 
@@ -124,14 +124,20 @@ describe("phase 3 deterministic safe workouts and weather", () => {
 
   it("splits daily walking into realistic blocks and keeps steps_hint synced with duration_min", () => {
     const gentle6000 = splitWalkBlocks(6000, { gentle: true });
-    expect(gentle6000).toEqual([25, 20]);
-
-    const gentle7000 = splitWalkBlocks(7000, { gentle: true });
-    expect(gentle7000).toEqual([20, 20, 20]);
-    expect(gentle7000.every((m) => m <= 25 && m >= 15)).toBe(true);
+    expect(gentle6000).toEqual([30, 30]);
 
     const flareBlocks = splitWalkBlocks(7000, { flare: true });
     expect(flareBlocks).toEqual([15, 15]);
+
+    const flareGoal = effectiveStepGoal(6000, 9000, "flare");
+    expect(flareGoal.isFlare).toBe(true);
+    expect(flareGoal.min).toBe(3000);
+    expect(flareGoal.max).toBe(5000);
+
+    const calmGoal = effectiveStepGoal(6000, 9000, "calm");
+    expect(calmGoal.isFlare).toBe(false);
+    expect(calmGoal.min).toBe(6000);
+    expect(calmGoal.max).toBe(9000);
 
     const ctx = { ...makeCtx("рассеянный склероз", "calm"), stepsGoalMin: 6000, stepsGoalMax: 9000 };
     const plan = demoWorkoutPlan(ctx);
@@ -142,6 +148,8 @@ describe("phase 3 deterministic safe workouts and weather", () => {
     }
     const splitWalkDay = plan.days[2].sessions.filter((s) => s.kind === "walk");
     expect(splitWalkDay.length).toBe(2);
+    expect(splitWalkDay[0].title).toBe("Прогулка, блок 1 из 2");
+    expect(splitWalkDay[1].title).toBe("Прогулка, блок 2 из 2");
     expect(new Set(splitWalkDay.map((s) => s.id)).size).toBe(2);
   });
 });

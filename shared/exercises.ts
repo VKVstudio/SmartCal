@@ -56,6 +56,25 @@ export function formatRuRange(min: number, max: number): string {
 }
 
 /**
+ * Single source of truth for effective daily step target across Today, Workouts, and rules.
+ * Softens target in flare mode so pages never contradict each other.
+ */
+export function effectiveStepGoal(
+  stepsMin: number,
+  stepsMax: number,
+  healthState?: "calm" | "flare" | null,
+): { min: number; max: number; isFlare: boolean; label: string } {
+  const safeMin = Math.max(1000, Math.round(stepsMin));
+  const safeMax = Math.max(safeMin, Math.round(stepsMax));
+  if (healthState === "flare") {
+    const flareMin = Math.min(4500, Math.max(2500, Math.round((safeMin * 0.5) / 500) * 500));
+    const flareMax = Math.min(6500, Math.max(flareMin + 1500, Math.round((safeMax * 0.55) / 500) * 500));
+    return { min: flareMin, max: flareMax, isFlare: true, label: formatRuRange(flareMin, flareMax) };
+  }
+  return { min: safeMin, max: safeMax, isFlare: false, label: formatRuRange(safeMin, safeMax) };
+}
+
+/**
  * Calm walking step estimate: ~75-90 steps/min.
  * 20 min -> 1 500–1 800, 40 min -> 3 000–3 600.
  */
@@ -73,12 +92,12 @@ export function walkStepsRange(minutes: number, pace: "calm" | "steady" = "calm"
 }
 
 /**
- * Splits daily targeted walk duration into comfortable blocks (15–35 min),
- * separating everyday baseline steps (~2 200) from intentional walks.
+ * Splits daily targeted walk duration into comfortable blocks (15–40 min),
+ * separating everyday baseline steps (~1 200 sedentary/WFH) from intentional walks.
  */
 export function splitWalkBlocks(
   dailyStepsMin: number,
-  opts: { gentle?: boolean; flare?: boolean; hasOtherWorkout?: boolean } = {},
+  opts: { gentle?: boolean; flare?: boolean; hasOtherWorkout?: boolean; everydayBaseline?: number } = {},
 ): number[] {
   const gentle = Boolean(opts.gentle);
   const flare = Boolean(opts.flare);
@@ -86,11 +105,11 @@ export function splitWalkBlocks(
   if (flare) {
     return dailyStepsMin >= 6000 ? [15, 15] : [15];
   }
-  const everydayBaseline = 2200;
-  const neededWalkSteps = Math.max(1500, Math.min(7500, Math.max(0, dailyStepsMin - everydayBaseline)));
+  const everyday = opts.everydayBaseline ?? 1200;
+  const neededWalkSteps = Math.max(1500, Math.min(7500, Math.max(0, dailyStepsMin - everyday)));
   const rawMin = Math.round(neededWalkSteps / 82.5 / 5) * 5;
-  const totalMin = Math.max(15, Math.min(hasOther ? 55 : 85, rawMin));
-  const maxSingle = gentle ? 25 : 35;
+  const totalMin = Math.max(15, Math.min(hasOther ? 60 : 85, rawMin));
+  const maxSingle = gentle ? 30 : 40;
   if (totalMin <= maxSingle) return [totalMin];
   if (totalMin <= maxSingle * 2) {
     const first = Math.ceil(totalMin / 2 / 5) * 5;

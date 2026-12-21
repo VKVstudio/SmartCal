@@ -136,7 +136,17 @@ export const onRequestPut = withUser(async ({ request, env, user }) => {
     next.health_state !== current.health_state ||
     next.goal_mode !== current.goal_mode ||
     next.target_weight_kg !== (current.target_weight_kg ?? null) ||
-    next.target_months !== (current.target_months ?? null)
+    next.target_months !== (current.target_months ?? null) ||
+    next.kcal_target !== current.kcal_target ||
+    next.maintenance_kcal !== current.maintenance_kcal ||
+    next.protein_g !== current.protein_g ||
+    next.fat_g !== current.fat_g ||
+    next.carbs_g !== current.carbs_g ||
+    next.steps_goal_min !== current.steps_goal_min ||
+    next.steps_goal_max !== current.steps_goal_max ||
+    next.water_goal_ml !== current.water_goal_ml ||
+    next.holiday_mode !== current.holiday_mode ||
+    next.activity_level !== current.activity_level
   ) {
     await env.DB.prepare("DELETE FROM coach_cache WHERE user_id = ?").bind(user.id).run().catch(() => {});
   }

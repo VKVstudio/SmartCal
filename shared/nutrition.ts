@@ -490,6 +490,7 @@ export function calculateMifflinTargets(input: {
   has_gentle_medical?: boolean;
   medical_flags?: Partial<MedicalFlags> | null;
   health_state?: HealthState | null;
+  steps_goal_min?: number | null;
 }): MifflinTargetsResult {
   const weight = clamp(Number(input.weight_kg) || 70, 35, 250);
   const height = clamp(Number(input.height_cm) || 170, 130, 225);
@@ -497,7 +498,6 @@ export function calculateMifflinTargets(input: {
   const sexOffset = input.sex === "female" ? -161 : input.sex === "male" ? 5 : -78;
   const bmr = 10 * weight + 6.25 * height - 5 * age + sexOffset;
   const factor = ACTIVITY_FACTORS[input.activity_level] ?? 1.2;
-  const maintenance = Math.round((bmr * factor) / 10) * 10;
 
   const isFlare = input.health_state === "flare" || Boolean(input.medical_flags?.flareMode);
   const hasIron = Boolean(input.medical_flags?.ironDeficiency);
@@ -509,6 +509,26 @@ export function calculateMifflinTargets(input: {
       input.medical_flags?.gentleGi,
   );
   const health_adjustments: string[] = [];
+
+  let steps = recommendStepsRange(input.activity_level, input.goal_mode, hasGentle || hasIron || isFlare);
+  if (isFlare) {
+    steps = { min: Math.min(steps.min, 3500), max: Math.min(steps.max, 6000) };
+  } else if (hasIron) {
+    steps = { min: Math.min(steps.min, 6000), max: Math.min(steps.max, 8500) };
+  }
+
+  let walkBonusKcal = 0;
+  if (input.activity_level === "sedentary" && !isFlare) {
+    const recMid = Math.round((steps.min + steps.max) / 2);
+    const plannedStepsMid =
+      input.steps_goal_min != null && Number.isFinite(Number(input.steps_goal_min)) && Number(input.steps_goal_min) > recMid
+        ? Number(input.steps_goal_min)
+        : recMid;
+    const extraSteps = Math.max(0, Math.min(5000, plannedStepsMid - 3000));
+    walkBonusKcal = extraSteps > 0 ? Math.round(((extraSteps / 1000) * weight * 0.45) / 10) * 10 : 0;
+  }
+
+  const maintenance = Math.round((bmr * factor + walkBonusKcal) / 10) * 10;
 
   const baseMinSafe = input.sex === "female" ? 1250 : input.sex === "male" ? 1500 : 1400;
   const minSafeKcal =
@@ -634,13 +654,6 @@ export function calculateMifflinTargets(input: {
   }
   if (input.medical_flags?.gentleGi || input.medical_flags?.postMealPause) {
     health_adjustments.push("Воду лучше пить тёплой небольшими глотками между приёмами пищи.");
-  }
-
-  let steps = recommendStepsRange(input.activity_level, input.goal_mode, hasGentle || hasIron || isFlare);
-  if (isFlare) {
-    steps = { min: Math.min(steps.min, 3500), max: Math.min(steps.max, 6000) };
-  } else if (hasIron) {
-    steps = { min: Math.min(steps.min, 6000), max: Math.min(steps.max, 8500) };
   }
 
   const rateText =
