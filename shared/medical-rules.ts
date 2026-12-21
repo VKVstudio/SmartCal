@@ -7,7 +7,8 @@ export type MedicalProfileId =
   | "ctd_joints"
   | "ms_neuro"
   | "hemorrhoids"
-  | "iron_deficiency";
+  | "iron_deficiency"
+  | "shoulder_injury";
 
 export interface ActiveMedicalRule {
   id: MedicalProfileId;
@@ -39,6 +40,8 @@ export interface MedicalFlags {
   gentleFiber: boolean;
   avoidHighFodmapDairy: boolean;
   ironDeficiency: boolean;
+  protectShoulder: boolean;
+  noOverhead: boolean;
   flareMode: boolean;
 }
 
@@ -101,6 +104,8 @@ export function analyzeMedicalProfile(
     gentleFiber: false,
     avoidHighFodmapDairy: false,
     ironDeficiency: false,
+    protectShoulder: false,
+    noOverhead: false,
     flareMode: explicitFlare || FLARE_RE.test(combined),
   };
 
@@ -350,6 +355,31 @@ export function analyzeMedicalProfile(
     ]);
     pushUnique(workoutRules, [
       "При низком ферритине избегай изматывающего кардио и работы до отказа: спокойная ходьба и умеренные силовые с паузами отдыха.",
+    ]);
+  }
+
+  // 8. Shoulder injury / fracture / rotator cuff / dislocation
+  if (/плеч\p{L}*|ключ\p{L}*|вращательн\p{L}*\s+манжет|ротаторн|вывих\p{L}*\s+плеч|перелом\p{L}*\s+плеч|shoulder/iu.test(combined)) {
+    const flare = explicitFlare || /слом|перелом|остр|болит|недавн|вывих|надрыв|разрыв/iu.test(combined);
+    flags.protectShoulder = true;
+    flags.noOverhead = true;
+    profiles.push({
+      id: "shoulder_injury",
+      label: "Бережный режим для плеч",
+      flare,
+      summary: "Акцент на ноги, кор и стабильность лопатки без лишней нагрузки на плечи.",
+    });
+    pushUnique(workoutRules, [
+      flare
+        ? "Плечо в активном восстановлении: упор на ноги, кор, спокойную ходьбу и мягкую стабилизацию лопатки без боли."
+        : "Бережный режим для плеча: средняя комфортная амплитуда, контроль лопаток, без рывков и дискомфорта.",
+      "Перед увеличением нагрузки на плечевой пояс обязательно ориентируйся на отсутствие боли и рекомендации врача или реабилитолога.",
+      "В заголовках и заметках плана не упоминай травму и запреты: подавай программу спокойно и позитивно как сильную работу на ноги, кор и стабильность.",
+    ]);
+    pushUnique(workoutForbidden, [
+      "жимы над головой и армейский жим",
+      "отжимания от пола, брусья, подтягивания и жим лёжа",
+      "тяжёлые тяги верхнего блока и тяжёлые тяги в наклоне",
     ]);
   }
 

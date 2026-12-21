@@ -37,9 +37,16 @@ export function profileView(state: {
   const markersText = (state.medicalMarkers || [])
     .map((m) => `${m.name}: ${m.value} ${m.unit || ""} (${m.status || ""})`)
     .join("\n");
-  const medGuidance = s.module_medical
-    ? analyzeMedicalProfile(p.medical_conditions || "", p.medical_notes || "", markersText, s.health_state || "calm")
-    : null;
+  const injuriesText = p.injuries || "";
+  const medGuidance =
+    s.module_medical || injuriesText.trim()
+      ? analyzeMedicalProfile(
+          s.module_medical ? p.medical_conditions || "" : "",
+          [s.module_medical ? p.medical_notes || "" : "", injuriesText].filter(Boolean).join("\n"),
+          s.module_medical ? markersText : "",
+          s.health_state || "calm",
+        )
+      : null;
   const ageNow = u.birth_year ? Math.max(16, new Date().getFullYear() - Number(u.birth_year)) : 35;
   const goalPreview =
     u.height_cm && u.weight_kg
@@ -273,7 +280,19 @@ export function profileView(state: {
         <label class="field-label"><span>Нелюбимые продукты</span><input class="field" name="disliked_foods" value="${escapeHtml(p.disliked_foods || "")}" placeholder="не советовать в рекомендациях" /></label>
         <label class="field-label"><span>Любимые / базовые продукты</span><input class="field" name="favorite_foods" value="${escapeHtml(p.favorite_foods || "")}" placeholder="творог, гречка, индейка…" /></label>
         <label class="field-label"><span>Предпочтительные кухни</span><input class="field" name="preferred_cuisines" value="${escapeHtml(p.preferred_cuisines || p.dietary_notes || "")}" placeholder="домашняя, армянская, грузинская…" /></label>
-        <label class="field-label"><span>Травмы / ограничения</span><input class="field" name="injuries" value="${escapeHtml(p.injuries || "")}" placeholder="колени, поясница…" /></label>
+        <label class="field-label"><span>Травмы / ограничения</span><input class="field" name="injuries" value="${escapeHtml(p.injuries || "")}" placeholder="колени, поясница, плечо…" /></label>
+        ${
+          !s.module_medical && medGuidance && medGuidance.profiles.length
+            ? `<div class="row wrap-gap" style="margin-top:-4px">
+                 ${medGuidance.profiles
+                   .map(
+                     (r) =>
+                       `<span class="status-pill ok" title="${escapeHtml(r.summary)}">Учтено в плане: ${escapeHtml(r.label.toLowerCase())}</span>`,
+                   )
+                   .join("")}
+               </div>`
+            : ""
+        }
         <label class="field-label"><span>Заметки к режиму</span><textarea class="field" name="constraints_notes" rows="2">${escapeHtml(p.constraints_notes || "")}</textarea></label>
         <button class="btn" type="submit">${ru.save}</button>
       </form>

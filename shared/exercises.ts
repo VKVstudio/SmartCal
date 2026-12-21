@@ -13,7 +13,9 @@ export type ContraFlag =
   | "noEndRangeStretch"
   | "noHeadDown"
   | "noAbdominalCompression"
-  | "noHeavyAxial";
+  | "noHeavyAxial"
+  | "protectShoulder"
+  | "noOverhead";
 
 export interface BreathingPlan {
   inhale_sec: number;
@@ -44,6 +46,7 @@ export interface ExerciseItem {
   contraFlags: ContraFlag[];
   breathingPlan?: BreathingPlan;
   image?: string;
+  level?: "gentle" | "athletic";
 }
 
 /** Formats numbers with non-breaking space thousands separator (e.g. 10 000). */
@@ -584,7 +587,7 @@ export const EXERCISES: ExerciseItem[] = [
     ],
     easierId: "towel_row_standing",
     saferId: "towel_row_standing",
-    contraFlags: ["noAxialLoad", "noHeavyAxial", "noStraining", "noValsalva"],
+    contraFlags: ["noAxialLoad", "noHeavyAxial", "noStraining", "noValsalva", "protectShoulder"],
   },
   {
     id: "gym_seated_row_machine",
@@ -602,7 +605,7 @@ export const EXERCISES: ExerciseItem[] = [
     ],
     easierId: "towel_row_standing",
     saferId: "scapula_squeeze",
-    contraFlags: ["noStraining", "noValsalva"],
+    contraFlags: ["noStraining", "noValsalva", "protectShoulder"],
   },
   {
     id: "gym_chest_press_machine",
@@ -620,7 +623,7 @@ export const EXERCISES: ExerciseItem[] = [
     ],
     easierId: "wall_pushup",
     saferId: "wall_pushup",
-    contraFlags: ["noStraining", "noValsalva", "noHyperextension"],
+    contraFlags: ["noStraining", "noValsalva", "noHyperextension", "protectShoulder"],
   },
   {
     id: "gym_leg_curl_seated",
@@ -691,6 +694,350 @@ export const EXERCISES: ExerciseItem[] = [
     easierId: "breath_exhale_long",
     contraFlags: [],
   },
+  // --- Athletic Strength Split (Upper / Compound — shoulder-protected) ---
+  {
+    id: "gym_goblet_squat",
+    title: "Присед кубком с гантелью",
+    venues: ["gym", "home", "mixed"],
+    kind: "strength",
+    category: "Ноги (сила)",
+    level: "athletic",
+    defaultDurationMin: 14,
+    params: { sets: "3-4 подхода", reps: "8-12 повторов", tempo: "3-1-1", rest: "90 с" },
+    start: "Стопы чуть шире плеч, носки немного врозь, гантель плотно у груди, лопатки собраны.",
+    breathing: "Спокойный вдох при опускании таза, уверенный выдох на подъёме без задержки.",
+    mistakes: [
+      "Отрыв пяток - перенеси опору на всю стопу и слегка раскрой таз.",
+      "Завал коленей внутрь - направляй колени по линии носков.",
+    ],
+    easierId: "chair_squat_controlled",
+    saferId: "gym_leg_extension_machine",
+    contraFlags: ["protectShoulder", "noValsalva", "noStraining", "noDeepSquatDeadlift", "noHeavyAxial", "noAxialLoad"],
+  },
+  {
+    id: "gym_rdl_dumbbell",
+    title: "Румынская тяга с гантелями",
+    venues: ["gym", "home", "mixed"],
+    kind: "strength",
+    category: "Задняя цепь (сила)",
+    level: "athletic",
+    defaultDurationMin: 14,
+    params: { sets: "3-4 подхода", reps: "8-10 повторов", tempo: "3-1-1", rest: "90 с" },
+    start: "Стопы на ширине таза, колени чуть мягкие, гантели у бёдер, спина нейтральная.",
+    breathing: "Вдох при отведении таза назад, ровный выдох на возврате в стойку.",
+    mistakes: [
+      "Округление поясницы - останавливайся, когда таз перестаёт уходить назад.",
+      "Уход гантелей вперёд - веди их близко к голеням и бёдрам.",
+    ],
+    easierId: "glute_bridge_gentle",
+    saferId: "gym_leg_curl_seated",
+    contraFlags: ["protectShoulder", "noValsalva", "noStraining", "noDeepSquatDeadlift", "noHeavyAxial", "noAxialLoad", "noHeadDown"],
+  },
+  {
+    id: "gym_incline_db_press",
+    title: "Жим гантелей на наклонной скамье",
+    venues: ["gym", "mixed"],
+    kind: "strength",
+    category: "Грудь (сила)",
+    level: "athletic",
+    defaultDurationMin: 14,
+    params: { sets: "3-4 подхода", reps: "8-12 повторов", tempo: "2-1-2", rest: "90 с" },
+    start: "Скамья под углом 30 градусов, стопы жёстко на полу, лопатки сведены и опущены.",
+    breathing: "Вдох на контролируемом опускании гантелей, выдох на жиме вверх.",
+    mistakes: [
+      "Локти под 90 градусов - держи угол около 45-60 градусов к корпусу.",
+      "Сильный прогиб в пояснице - сохраняй контакт таза и верха спины со скамьёй.",
+    ],
+    easierId: "gym_chest_press_machine",
+    saferId: "wall_pushup",
+    contraFlags: ["protectShoulder", "noValsalva", "noStraining", "noHyperextension"],
+  },
+  {
+    id: "gym_lat_pulldown",
+    title: "Тяга верхнего блока к груди",
+    venues: ["gym", "mixed"],
+    kind: "strength",
+    category: "Спина (сила)",
+    level: "athletic",
+    defaultDurationMin: 14,
+    params: { sets: "3-4 подхода", reps: "10-12 повторов", tempo: "2-1-2", rest: "75-90 с" },
+    start: "Бёдра зафиксированы валиками, хват чуть шире плеч, грудь слегка приподнята.",
+    breathing: "Выдох на тяге рукояти к верхней части груди, плавный вдох на возврате.",
+    mistakes: [
+      "Сильный отклонение корпуса назад - держи угол корпуса стабильным.",
+      "Тяга за голову - тяни строго перед собой к груди.",
+    ],
+    easierId: "gym_seated_row_machine",
+    saferId: "scapula_squeeze",
+    contraFlags: ["protectShoulder", "noOverhead", "noValsalva", "noStraining"],
+  },
+  {
+    id: "gym_overhead_db_press",
+    title: "Жим гантелей сидя над головой",
+    venues: ["gym", "mixed"],
+    kind: "strength",
+    category: "Плечи (сила)",
+    level: "athletic",
+    defaultDurationMin: 12,
+    params: { sets: "3 подхода", reps: "8-12 повторов", tempo: "2-1-2", rest: "90 с" },
+    start: "Сидя со спинкой, гантели на уровне ушей, локти слегка выведены вперёд.",
+    breathing: "Выдох на жиме вверх, спокойный вдох на опускании до линии подбородка.",
+    mistakes: [
+      "Переразгибание в пояснице - прижми корпус к спинке и подтяни пресс.",
+      "Резкое сближение гантелей со стуком - веди их по ровной дуге.",
+    ],
+    easierId: "band_external_rotation",
+    saferId: "scapula_squeeze",
+    contraFlags: ["protectShoulder", "noOverhead", "noValsalva", "noStraining", "noHeavyAxial", "noAxialLoad"],
+  },
+  {
+    id: "gym_bulgarian_split_squat",
+    title: "Болгарский сплит-присед",
+    venues: ["gym", "home", "mixed"],
+    kind: "strength",
+    category: "Ноги (сила)",
+    level: "athletic",
+    defaultDurationMin: 14,
+    params: { sets: "3 подхода", reps: "8-10 на ногу", tempo: "3-1-1", rest: "90 с" },
+    start: "Передняя стопа устойчиво на полу, подъём задней ноги на невысокой скамье, таз ровный.",
+    breathing: "Вдох на опускании заднего колена, выдох на подъёме через переднюю стопу.",
+    mistakes: [
+      "Слишком узкая стойка - ставь стопы на ширине таза для устойчивости.",
+      "Завал переднего колена внутрь - держи его над центром стопы.",
+    ],
+    easierId: "chair_squat_controlled",
+    saferId: "gym_leg_extension_machine",
+    contraFlags: ["protectShoulder", "noValsalva", "noStraining", "noDeepSquatDeadlift", "noHeavyAxial", "noAxialLoad", "noHyperextension"],
+  },
+  {
+    id: "gym_face_pull",
+    title: "Тяга каната к лицу (задняя дельта)",
+    venues: ["gym", "mixed"],
+    kind: "strength",
+    category: "Плечи и осанка",
+    level: "athletic",
+    defaultDurationMin: 10,
+    params: { sets: "3 подхода", reps: "12-15 повторов", tempo: "2-1-2", rest: "60 с" },
+    start: "Блок на уровне лба, мягкая стойка, корпус ровный, лопатки свободны.",
+    breathing: "Выдох на тяге каната к вискам с разведением кистей, вдох при возврате.",
+    mistakes: [
+      "Рывок поясницей - возьми умеренный вес и зафиксируй рёбра.",
+      "Подъём плеч к ушам - держи шею длинной.",
+    ],
+    easierId: "scapula_squeeze",
+    saferId: "band_external_rotation",
+    contraFlags: ["protectShoulder", "noStraining"],
+  },
+  {
+    id: "gym_arms_superset",
+    title: "Суперсет на руки (бицепс + трицепс в блоке)",
+    venues: ["gym", "mixed"],
+    kind: "strength",
+    category: "Руки (зал)",
+    level: "athletic",
+    defaultDurationMin: 12,
+    params: { sets: "3 подхода", reps: "10-12 на каждое", tempo: "2-1-2", rest: "60 с" },
+    start: "Локти прижаты к корпусу, стойка устойчивая, спина без раскачки.",
+    breathing: "Ровный выдох на усилии каждого движения, спокойный вдох на возврате.",
+    mistakes: [
+      "Раскачка спиной - уменьши вес и фиксируй плечи.",
+      "Недоразгибание в блоке на трицепс - сохраняй плавный контроль внизу.",
+    ],
+    easierId: "wall_pushup",
+    saferId: "scapula_squeeze",
+    contraFlags: ["protectShoulder", "noStraining", "noValsalva"],
+  },
+  {
+    id: "home_pushup_full",
+    title: "Отжимания от пола в полном корпусе",
+    venues: ["home", "outdoor", "mixed"],
+    kind: "strength",
+    category: "Грудь и кор (дом)",
+    level: "athletic",
+    defaultDurationMin: 12,
+    params: { sets: "3-4 подхода", reps: "8-15 повторов", tempo: "2-1-1", rest: "75 с" },
+    start: "Ладони чуть шире плеч, тело в прямой линии от макушки до пяток, живот собран.",
+    breathing: "Вдох при опускании груди к полу, ровный выдох на отталкивании.",
+    mistakes: [
+      "Провисание таза - напряги ягодицы и держи корпус цельным.",
+      "Локти в стороны под 90 градусов - держи их ближе к 45 градусам.",
+    ],
+    easierId: "wall_pushup",
+    saferId: "scapula_squeeze",
+    contraFlags: ["protectShoulder", "noValsalva", "noStraining", "noHyperextension"],
+  },
+  {
+    id: "home_pullup_or_inv_row",
+    title: "Подтягивания или австралийская тяга",
+    venues: ["home", "outdoor", "gym", "mixed"],
+    kind: "strength",
+    category: "Спина (сила)",
+    level: "athletic",
+    defaultDurationMin: 12,
+    params: { sets: "3-4 подхода", reps: "6-12 повторов", tempo: "2-1-2", rest: "90 с" },
+    start: "Надёжный турник или низкая перекладина, хват чуть шире плеч, плечи опущены.",
+    breathing: "Выдох на подъёме груди к перекладине, вдох на плавном опускании.",
+    mistakes: [
+      "Рывки ногами - начинай движение со сведения и опускания лопаток.",
+      "Запрокидывание подбородка - тянись к перекладине верхней частью груди.",
+    ],
+    easierId: "towel_row_standing",
+    saferId: "scapula_squeeze",
+    contraFlags: ["protectShoulder", "noOverhead", "noValsalva", "noStraining"],
+  },
+  {
+    id: "home_pike_pushup",
+    title: "Отжимания уголком (плечи)",
+    venues: ["home", "outdoor", "mixed"],
+    kind: "strength",
+    category: "Плечи (дом)",
+    level: "athletic",
+    defaultDurationMin: 10,
+    params: { sets: "3 подхода", reps: "6-10 повторов", tempo: "2-1-2", rest: "75 с" },
+    start: "Таз поднят вверх, корпус и ноги образуют мягкий угол, ладони на ширине плеч.",
+    breathing: "Вдох при опускании головы к линии перед ладонями, выдох на подъёме.",
+    mistakes: [
+      "Движение головой строго между ладонями - уводи макушку чуть вперёд.",
+      "Чрезмерное скругление спины - слегка согни колени для ровного корпуса.",
+    ],
+    easierId: "wall_pushup",
+    saferId: "scapula_squeeze",
+    contraFlags: ["protectShoulder", "noOverhead", "noValsalva", "noStraining", "noHeadDown", "noHyperextension"],
+  },
+  {
+    id: "home_bench_dips",
+    title: "Обратные отжимания от скамьи или опоры",
+    venues: ["home", "outdoor", "gym", "mixed"],
+    kind: "strength",
+    category: "Трицепс (дом)",
+    level: "athletic",
+    defaultDurationMin: 10,
+    params: { sets: "3 подхода", reps: "10-12 повторов", tempo: "2-1-2", rest: "75 с" },
+    start: "Ладони на краю устойчивой скамьи или стула, спина близко к опоре, плечи вниз.",
+    breathing: "Вдох при плавном сгибании локтей, выдох на выпрямлении рук.",
+    mistakes: [
+      "Уход таза далеко от опоры - держи спину рядом со скамьёй.",
+      "Слишком глубокий спуск - останавливайся, когда плечо параллельно полу.",
+    ],
+    easierId: "wall_pushup",
+    saferId: "scapula_squeeze",
+    contraFlags: ["protectShoulder", "noValsalva", "noStraining", "noHyperextension"],
+  },
+  // --- Athletic Shoulder-Safe Lower / Core / Cardio ---
+  {
+    id: "gym_leg_press",
+    title: "Жим ногами в тренажёре",
+    venues: ["gym", "mixed"],
+    kind: "strength",
+    category: "Ноги (сила)",
+    level: "athletic",
+    defaultDurationMin: 14,
+    params: { sets: "3-4 подхода", reps: "10-12 повторов", tempo: "3-1-1", rest: "90 с" },
+    start: "Спина и таз плотно прижаты к спинке, стопы на середине платформы на ширине таза.",
+    breathing: "Вдох на контролируемом сгибании ног, ровный выдох на жиме без задержки.",
+    mistakes: [
+      "Отрыв поясницы внизу - не опускай платформу ниже, чем позволяет гибкость таза.",
+      "Полное выпрямление коленей в замок - оставляй колени слегка мягкими.",
+    ],
+    easierId: "gym_leg_extension_machine",
+    saferId: "seated_leg_ext_iso",
+    contraFlags: ["noValsalva", "noStraining", "noDeepSquatDeadlift", "noHeavyAxial", "noHyperextension"],
+  },
+  {
+    id: "gym_leg_extension_machine",
+    title: "Разгибание ног в тренажёре",
+    venues: ["gym", "mixed"],
+    kind: "strength",
+    category: "Квадрицепс (зал)",
+    level: "athletic",
+    defaultDurationMin: 12,
+    params: { sets: "3 подхода", reps: "12-15 повторов", tempo: "2-1-2", rest: "60-75 с" },
+    start: "Валик над подъёмом стопы, спина ровно прижата к спинке тренажёра.",
+    breathing: "Выдох на подъёме голеней, спокойный вдох на плавном опускании.",
+    mistakes: [
+      "Резкий мах с инерцией - поднимай вес ровно с секундной паузой наверху.",
+      "Переразгибание колена - работай в комфортной амплитуде без щелчков.",
+    ],
+    easierId: "seated_leg_ext_iso",
+    saferId: "seated_leg_ext_iso",
+    contraFlags: ["noValsalva", "noStraining", "noHyperextension"],
+  },
+  {
+    id: "home_reverse_lunge",
+    title: "Обратные выпады без веса",
+    venues: ["home", "outdoor", "gym", "mixed"],
+    kind: "strength",
+    category: "Ноги (дом и зал)",
+    level: "athletic",
+    defaultDurationMin: 12,
+    params: { sets: "3 подхода", reps: "10 на ногу", tempo: "2-1-1", rest: "75 с" },
+    start: "Стопы на ширине таза, корпус ровный, руки спокойно на поясе или у груди.",
+    breathing: "Вдох на шаге назад, выдох на подъёме через переднюю стопу.",
+    mistakes: [
+      "Удар задним коленом о пол - останавливайся в паре сантиметров от пола.",
+      "Завал переднего колена внутрь - держи колено над стопой.",
+    ],
+    easierId: "chair_squat_controlled",
+    saferId: "heel_raise_support",
+    contraFlags: ["noDeepSquatDeadlift", "noValsalva", "noStraining", "noHeavyAxial", "noHyperextension"],
+  },
+  {
+    id: "home_split_squat_bw",
+    title: "Сплит-присед на месте без веса",
+    venues: ["home", "outdoor", "gym", "mixed"],
+    kind: "strength",
+    category: "Ноги (устойчивость)",
+    level: "athletic",
+    defaultDurationMin: 12,
+    params: { sets: "3 подхода", reps: "10-12 на ногу", tempo: "3-1-1", rest: "75 с" },
+    start: "Длинный устойчивый шаг вперёд, обе стопы смотрят вперёд, корпус прямой.",
+    breathing: "Вдох при плавном опускании вниз, выдох при возврате вверх.",
+    mistakes: [
+      "Наклон вперёд с округлением спины - держи грудь раскрытой.",
+      "Слишком короткий шаг - расставь стопы так, чтобы переднее колено было комфортным.",
+    ],
+    easierId: "chair_squat_controlled",
+    saferId: "seated_leg_ext_iso",
+    contraFlags: ["noDeepSquatDeadlift", "noValsalva", "noStraining", "noHeavyAxial", "noHyperextension"],
+  },
+  {
+    id: "core_deadbug_controlled",
+    title: "Мёртвый жук под контролем",
+    venues: ["home", "gym", "mixed"],
+    kind: "strength",
+    category: "Кор и стабилизация",
+    level: "athletic",
+    defaultDurationMin: 10,
+    params: { sets: "3 подхода", reps: "8-10 на сторону", tempo: "3-1-2", rest: "60 с" },
+    start: "Лёжа на спине, поясница мягко прижата к полу, колени над тазом под 90 градусов.",
+    breathing: "Длинный выдох при плавном вытягивании ноги, спокойный вдох на возврате.",
+    mistakes: [
+      "Прогиб в пояснице - уменьши амплитуду ноги и держи контакт с ковриком.",
+      "Спешка - медленный контроль даёт гораздо больше пользы для кора.",
+    ],
+    easierId: "breath_exhale_long",
+    saferId: "seated_march_calm",
+    contraFlags: ["noValsalva", "noStraining", "noAbdominalCompression"],
+  },
+  {
+    id: "cardio_brisk_intervals",
+    title: "Интервалы бодрой ходьбы 2+1 мин",
+    venues: ["outdoor", "gym", "mixed"],
+    kind: "cardio",
+    category: "Кардио и выносливость",
+    level: "athletic",
+    defaultDurationMin: 24,
+    params: { sets: "8 кругов", reps: "2 мин бодро / 1 мин спокойно", tempo: "уверенный шаг", rest: "в спокойном шаге" },
+    start: "Разомнись 3 минуты обычным шагом, корпус прямой, плечи расслаблены.",
+    breathing: "Ровное ритмичное дыхание, в бодрой фазе можно говорить короткими фразами.",
+    mistakes: [
+      "Срыв в бег на первых кругах - держи именно бодрый управляемый шаг.",
+      "Пропуск заминки - заверши последние 3 минуты спокойной прогулкой.",
+    ],
+    easierId: "walk_calm_30",
+    saferId: "walk_calm_20",
+    contraFlags: ["noOverheating", "noImpact", "noStraining", "noValsalva"],
+  },
 ];
 
 const EXERCISE_IMAGE_MAP: Record<string, string> = {
@@ -725,6 +1072,24 @@ const EXERCISE_IMAGE_MAP: Record<string, string> = {
   gym_leg_curl_seated: "/visuals/workout-gym.webp",
   cool_calf_stretch: "/visuals/workout-recovery.webp",
   posture_chin_tuck: "/visuals/workout-recovery.webp",
+  gym_goblet_squat: "/visuals/workout-gym.webp",
+  gym_rdl_dumbbell: "/visuals/workout-gym.webp",
+  gym_incline_db_press: "/visuals/workout-gym.webp",
+  gym_lat_pulldown: "/visuals/workout-gym.webp",
+  gym_overhead_db_press: "/visuals/workout-gym.webp",
+  gym_bulgarian_split_squat: "/visuals/workout-gym.webp",
+  gym_face_pull: "/visuals/ex-scapula-squeeze.webp",
+  gym_arms_superset: "/visuals/workout-gym.webp",
+  home_pushup_full: "/visuals/ex-wall-pushup.webp",
+  home_pullup_or_inv_row: "/visuals/ex-scapula-squeeze.webp",
+  home_pike_pushup: "/visuals/ex-wall-pushup.webp",
+  home_bench_dips: "/visuals/workout-home.webp",
+  gym_leg_press: "/visuals/workout-gym.webp",
+  gym_leg_extension_machine: "/visuals/ex-seated-leg-ext.webp",
+  home_reverse_lunge: "/visuals/workout-home.webp",
+  home_split_squat_bw: "/visuals/workout-home.webp",
+  core_deadbug_controlled: "/visuals/ex-glute-bridge.webp",
+  cardio_brisk_intervals: "/visuals/workout-outdoor.webp",
 };
 
 for (const ex of EXERCISES) {
@@ -768,14 +1133,19 @@ export function pickSafeReplacement(
   flags?: Partial<MedicalFlags> | null,
   venue: TrainingVenue = "mixed",
   preferredKind?: WorkoutKind,
+  preferAthletic = false,
 ): ExerciseItem {
-  const primary = filterSafeExercises(flags, venue, preferredKind).filter((e) => !usedIds.has(e.id));
+  const sortPreferred = (list: ExerciseItem[]): ExerciseItem[] => {
+    if (!preferAthletic) return list;
+    return [...list].sort((a, b) => Number(b.level === "athletic") - Number(a.level === "athletic"));
+  };
+  const primary = sortPreferred(filterSafeExercises(flags, venue, preferredKind).filter((e) => !usedIds.has(e.id)));
   if (primary.length) return primary[0];
-  const anyVenueKind = filterSafeExercises(flags, "mixed", preferredKind).filter((e) => !usedIds.has(e.id));
+  const anyVenueKind = sortPreferred(filterSafeExercises(flags, "mixed", preferredKind).filter((e) => !usedIds.has(e.id)));
   if (anyVenueKind.length) return anyVenueKind[0];
-  const anySafe = filterSafeExercises(flags, venue).filter((e) => !usedIds.has(e.id));
+  const anySafe = sortPreferred(filterSafeExercises(flags, venue).filter((e) => !usedIds.has(e.id)));
   if (anySafe.length) return anySafe[0];
-  const fallback = filterSafeExercises(flags, "mixed").filter((e) => !usedIds.has(e.id));
+  const fallback = sortPreferred(filterSafeExercises(flags, "mixed").filter((e) => !usedIds.has(e.id)));
   if (fallback.length) return fallback[0];
   return EXERCISES[0];
 }

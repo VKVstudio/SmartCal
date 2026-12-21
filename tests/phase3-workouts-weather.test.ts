@@ -152,4 +152,115 @@ describe("phase 3 deterministic safe workouts and weather", () => {
     expect(splitWalkDay[1].title).toBe("Прогулка, блок 2 из 2");
     expect(new Set(splitWalkDay.map((s) => s.id)).size).toBe(2);
   });
+
+  it("builds 3-day athletic strength split for healthy gym/gain users", () => {
+    const ctx: CoachContext = {
+      ...makeCtx("", "calm"),
+      goalMode: "gain",
+      venue: "gym",
+      stepsGoalMin: 7000,
+      stepsGoalMax: 9000,
+      profile: {
+        ...baseProfile,
+        equipment: "gym",
+        fitness_level: "intermediate",
+        preferred_pace: "moderate",
+      },
+    };
+    const plan = demoWorkoutPlan(ctx);
+    expect(plan.title).toBe("Силовая неделя и прогрессия");
+    expect(plan.days).toHaveLength(7);
+    expect(plan.days[0].sessions.filter((s) => s.kind === "strength")).toHaveLength(3);
+    expect(plan.days[2].sessions.filter((s) => s.kind === "strength")).toHaveLength(3);
+    expect(plan.days[4].sessions.filter((s) => s.kind === "strength")).toHaveLength(3);
+    const allIds = plan.days.flatMap((d) => d.sessions).map((s) => s.exercise_id).filter(Boolean);
+    expect(allIds.some((id) => EXERCISES.find((e) => e.id === id)?.level === "athletic")).toBe(true);
+  });
+
+  it("enforces shoulder-injury protection even when medical_conditions is empty and healthState is calm", () => {
+    const injuryText = "недавно травмировал плечо на карате, возможно перелом";
+    const ctx: CoachContext = {
+      ...makeCtx("", "calm"),
+      venue: "gym",
+      stepsGoalMin: 7000,
+      stepsGoalMax: 9000,
+      medicalGuidance: undefined,
+      profile: {
+        ...baseProfile,
+        equipment: "gym",
+        fitness_level: "intermediate",
+        preferred_pace: "moderate",
+        injuries: injuryText,
+      },
+    };
+    const plan = demoWorkoutPlan(ctx);
+    expect(plan.title).toBe("Силовая неделя: ноги, кор и баланс");
+    const allText = `${plan.title} ${plan.summary} ${plan.days.map((d) => d.focus).join(" ")} ${plan.days.flatMap((d) => d.sessions).map((s) => `${s.title} ${s.notes}`).join(" ")}`;
+    expect(allText).not.toMatch(/травм|защита плеча/iu);
+    expect(allText).not.toMatch(/жим\p{L}*\s+над\s+голов|армейск|брусь|отжиман\p{L}*\s+(?:от\s+пола|уголком)|подтягиван|жим\s+л[её]жа|тяга\s+верхн/iu);
+    const allIds = new Set(plan.days.flatMap((d) => d.sessions).map((s) => s.exercise_id));
+    expect(allIds.has("band_external_rotation")).toBe(true);
+    expect(allIds.has("scapula_squeeze")).toBe(true);
+    expect(allIds.has("core_deadbug_controlled")).toBe(true);
+    expect(allIds.has("gym_overhead_db_press")).toBe(false);
+    expect(allIds.has("gym_lat_pulldown")).toBe(false);
+    expect(allIds.has("home_bench_dips")).toBe(false);
+    expect(allIds.has("home_pushup_full")).toBe(false);
+
+    const unsafe = {
+      week_start: "2026-12-21",
+      title: "План",
+      summary: "",
+      days: [
+        {
+          date: "2026-12-21",
+          weekday: "пн",
+          focus: "Верх",
+          sessions: [
+            { key: "s1", exercise_id: "gym_overhead_db_press", title: "Жим гантелей сидя над головой", kind: "strength" as const, duration_min: 15, notes: "" },
+            { key: "s2", exercise_id: "home_bench_dips", title: "Обратные отжимания от скамьи", kind: "strength" as const, duration_min: 12, notes: "" },
+            { key: "s3", title: "Отжимания от пола", kind: "strength" as const, duration_min: 10, notes: "" },
+          ],
+        },
+      ],
+    };
+    const safe = enforcePlanConstraints(unsafe, ctx);
+    const safeText = safe.days.flatMap((d) => d.sessions).map((s) => `${s.title} ${s.notes}`).join(" ");
+    expect(safeText).not.toMatch(/над головой|брусь|отжимания от пола|обратные отжимания/iu);
+    expect(safe.days[0].sessions.every((s) => s.exercise_id !== "gym_overhead_db_press" && s.exercise_id !== "home_bench_dips")).toBe(true);
+  });
+
+  it("never gives athletic or unsafe exercises to medical profiles even with gym/intermediate settings", () => {
+    const valeriiCtx: CoachContext = {
+      ...makeCtx("рассеянный склероз; геморрой III стадии", "calm"),
+      venue: "gym",
+      profile: {
+        ...baseProfile,
+        medical_conditions: "рассеянный склероз; геморрой III стадии",
+        equipment: "gym",
+        fitness_level: "intermediate",
+        preferred_pace: "steady",
+      },
+    };
+    const annaCtx: CoachContext = {
+      ...makeCtx("гастродуоденит, дгр, дсо, сдст", "calm"),
+      venue: "gym",
+      profile: {
+        ...baseProfile,
+        medical_conditions: "гастродуоденит, дгр, дсо, сдст",
+        equipment: "gym",
+        fitness_level: "intermediate",
+        preferred_pace: "steady",
+      },
+    };
+    for (const ctx of [valeriiCtx, annaCtx]) {
+      const plan = demoWorkoutPlan(ctx);
+      expect(plan.title).not.toBe("Силовая неделя и прогрессия");
+      expect(plan.title).not.toBe("Силовая неделя: ноги, кор и баланс");
+      for (const s of plan.days.flatMap((d) => d.sessions)) {
+        const ex = EXERCISES.find((e) => e.id === s.exercise_id);
+        expect(ex?.level).not.toBe("athletic");
+      }
+    }
+  });
 });

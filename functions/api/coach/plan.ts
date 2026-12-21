@@ -163,9 +163,13 @@ async function buildContext(
 
   const profile = await getHealthProfile(db, userId);
   const medicalFlags = settings.module_medical ? await medicalFlagsSummary(db, userId) : "";
-  const medicalGuidance = settings.module_medical
-    ? analyzeMedicalProfile(profile.medical_conditions, profile.medical_notes, medicalFlags, settings.health_state)
-    : undefined;
+  const injuriesText = profile.injuries || "";
+  const condText = settings.module_medical ? profile.medical_conditions : "";
+  const notesText = [settings.module_medical ? profile.medical_notes : "", injuriesText].filter(Boolean).join("\n");
+  const medicalGuidance =
+    settings.module_medical || injuriesText.trim()
+      ? analyzeMedicalProfile(condText, notesText, medicalFlags, settings.health_state)
+      : undefined;
 
   return {
     displayName,

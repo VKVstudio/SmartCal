@@ -194,13 +194,22 @@ export function buildTodayAdaptation(checkin: HealthCheckin | null, stepsGoalMin
   return null;
 }
 
+function combineNotesWithInjuries(profile: Pick<HealthProfile, "medical_notes" | "injuries">): string {
+  return [profile.medical_notes || "", profile.injuries || ""].filter((s) => s.trim()).join("\n");
+}
+
 export function demoWorkoutPlan(ctx: CoachContext): WorkoutPlanPayload {
   const eq = normalizeEquipment(ctx.profile.equipment);
   const walkingOnly = eq === "walking_only";
   const venue = effectiveVenue(ctx);
   const med =
     ctx.medicalGuidance ??
-    analyzeMedicalProfile(ctx.profile.medical_conditions, ctx.profile.medical_notes, ctx.medicalFlags || "", ctx.healthState || "calm");
+    analyzeMedicalProfile(
+      ctx.profile.medical_conditions,
+      combineNotesWithInjuries(ctx.profile),
+      ctx.medicalFlags || "",
+      ctx.healthState || "calm",
+    );
   const constraintsText = `${ctx.profile.injuries} ${ctx.profile.constraints_notes} ${ctx.medicalFlags || ""}`;
   const gentleMedical =
     med.flags.noOverheating ||
@@ -212,13 +221,265 @@ export function demoWorkoutPlan(ctx: CoachContext): WorkoutPlanPayload {
     med.flags.noValsalva || gentleMedical ? "Ровный выдох, без задержки дыхания и натуживания." : "";
   const stepsLabel = `${formatRuRange(ctx.stepsGoalMin, ctx.stepsGoalMax)} шагов`;
   const recoveryMode = steepDeficit(ctx) || ctx.healthState === "flare";
+  const athleticMode =
+    !gentleMedical &&
+    !recoveryMode &&
+    !walkingOnly &&
+    !med.flags.protectJoints &&
+    !med.flags.ironDeficiency &&
+    (ctx.profile.fitness_level === "intermediate" ||
+      ctx.profile.fitness_level === "advanced" ||
+      eq === "gym" ||
+      eq === "home_gear" ||
+      venue === "gym" ||
+      ctx.goalMode === "gain" ||
+      ctx.profile.preferred_pace === "steady");
 
   const usedIds = new Set<string>();
-  const pick = (kind: WorkoutKind, preferredVenue: TrainingVenue = venue): ExerciseItem => {
-    const chosen = pickSafeReplacement(usedIds, med.flags, preferredVenue, kind);
+  const pick = (kind: WorkoutKind, preferredVenue: TrainingVenue = venue, preferAthletic = false): ExerciseItem => {
+    const chosen = pickSafeReplacement(usedIds, med.flags, preferredVenue, kind, preferAthletic);
     usedIds.add(chosen.id);
     return chosen;
   };
+  const pickPreferred = (ids: string[], fallbackKind: WorkoutKind, preferredVenue: TrainingVenue = venue): ExerciseItem => {
+    for (const id of ids) {
+      const ex = findExerciseById(id);
+      if (!ex || usedIds.has(ex.id)) continue;
+      if (preferredVenue !== "mixed" && !ex.venues.includes(preferredVenue)) continue;
+      if (!isExerciseSafe(ex, med.flags)) continue;
+      usedIds.add(ex.id);
+      return ex;
+    }
+    return pick(fallbackKind, preferredVenue, true);
+  };
+
+  if (athleticMode) {
+    const walkExForBlocks = pick("walk", venue);
+    const buildWalks = (dayIndex: number, hasOtherWorkout: boolean, note = "Спокойный темп, ровное дыхание.") => {
+      const blocks = splitWalkBlocks(ctx.stepsGoalMin, { gentle: false, flare: false, hasOtherWorkout });
+      return buildDayWalkSessions(walkExForBlocks, dayIndex, blocks, note);
+    };
+    const isHomeOnly = venue === "home";
+    const days: WorkoutDayPlan[] = [];
+
+    if (med.flags.protectShoulder) {
+      const shoulderNote = "Уверенный рабочий темп, контроль техники и ровное дыхание.";
+      for (let i = 0; i < 7; i++) {
+        const date = addDaysIso(ctx.weekStart, i);
+        const weekday = weekdayLabel(date);
+        if (i === 0) {
+          const ex1 = pickPreferred(
+            ["gym_leg_press", "gym_leg_curl_seated", "gym_leg_extension_machine", "home_reverse_lunge", "home_split_squat_bw", "chair_squat_controlled"],
+            "strength",
+            venue,
+          );
+          const ex2 = pickPreferred(
+            ["gym_leg_curl_seated", "gym_leg_extension_machine", "home_split_squat_bw", "home_reverse_lunge", "chair_squat_controlled"],
+            "strength",
+            venue,
+          );
+          const ex3 = pickPreferred(
+            ["gym_leg_extension_machine", "home_reverse_lunge", "home_split_squat_bw", "chair_squat_controlled", "glute_bridge_gentle"],
+            "strength",
+            venue,
+          );
+          days.push({
+            date,
+            weekday,
+            focus: "Сила ног",
+            sessions: [
+              sessionFromExercise(ex1, "ath-leg-1", i, shoulderNote),
+              sessionFromExercise(ex2, "ath-leg-2", i, "Ровный выдох на усилии, отдых 75-90 с."),
+              sessionFromExercise(ex3, "ath-leg-3", i, "Контроль колена и плавная негативная фаза."),
+            ],
+          });
+        } else if (i === 1) {
+          const mobEx = pickPreferred(["mobility_ankle_hip"], "mobility", venue);
+          days.push({
+            date,
+            weekday,
+            focus: "Шаги и подвижность",
+            sessions: [
+              ...buildWalks(i, true, "Разгоняем восстановление ног спокойным шагом."),
+              sessionFromExercise(mobEx, "mob-tue", i, "Без резких рывков."),
+            ],
+          });
+        } else if (i === 2) {
+          const coreEx = pickPreferred(["core_deadbug_controlled"], "strength", venue);
+          const rotEx = pickPreferred(["band_external_rotation"], "strength", venue);
+          const scapEx = pickPreferred(["scapula_squeeze"], "mobility", venue);
+          days.push({
+            date,
+            weekday,
+            focus: "Кор и стабилизация лопатки",
+            sessions: [
+              sessionFromExercise(coreEx, "core-wed", i, "Поясница прижата к полу, без натуживания."),
+              sessionFromExercise(rotEx, "rot-wed", i, "Лёгкая лента и только комфортная амплитуда."),
+              sessionFromExercise(scapEx, "scap-wed", i, "Плечи вниз от ушей, мягкий контроль."),
+            ],
+          });
+        } else if (i === 3) {
+          const mobEx = pickPreferred(["thoracic_open_wall"], "mobility", venue);
+          const cardioSessions = isHomeOnly
+            ? buildWalks(i, true, "Лёгкая домашняя ходьба для ритма дня.")
+            : [sessionFromExercise(pickPreferred(["cardio_brisk_intervals"], "cardio", venue), "cardio-thu", i, "Управляемый темп, плечи расслаблены.")];
+          days.push({
+            date,
+            weekday,
+            focus: "Кардио и грудной отдел",
+            sessions: [...cardioSessions, sessionFromExercise(mobEx, "mob-thu", i, "Средняя комфортная амплитуда.")],
+          });
+        } else if (i === 4) {
+          const ex1 = pickPreferred(
+            ["home_reverse_lunge", "home_split_squat_bw", "glute_bridge_gentle", "heel_raise_support", "band_side_step", "gym_leg_extension_machine"],
+            "strength",
+            venue,
+          );
+          const ex2 = pickPreferred(
+            ["home_split_squat_bw", "glute_bridge_gentle", "heel_raise_support", "band_side_step", "home_reverse_lunge", "gym_leg_extension_machine"],
+            "strength",
+            venue,
+          );
+          const ex3 = pickPreferred(
+            ["glute_bridge_gentle", "heel_raise_support", "band_side_step", "home_reverse_lunge", "side_lying_clamshell", "gym_leg_extension_machine"],
+            "strength",
+            venue,
+          );
+          days.push({
+            date,
+            weekday,
+            focus: "Ноги и устойчивость",
+            sessions: [
+              sessionFromExercise(ex1, "ath-low-1", i, shoulderNote),
+              sessionFromExercise(ex2, "ath-low-2", i, "Уверенный темп, ровный корпус."),
+              sessionFromExercise(ex3, "ath-low-3", i, "До лёгкого жжения без отказа."),
+            ],
+          });
+        } else if (i === 5) {
+          days.push({
+            date,
+            weekday,
+            focus: "Прогулка и ритм шагов",
+            sessions: buildWalks(i, false, "Спокойная прогулка для восстановления и расхода энергии."),
+          });
+        } else {
+          const recEx = pickPreferred(["breath_box_calm", "breath_exhale_long"], "recovery", "home");
+          days.push({
+            date,
+            weekday,
+            focus: "Восстановление",
+            sessions: [sessionFromExercise(recEx, "rec-sun", i, "Свободное дыхание без задержек и напряжения.")],
+          });
+        }
+      }
+      return {
+        week_start: ctx.weekStart,
+        title: "Силовая неделя: ноги, кор и баланс",
+        summary: `Формат: ${equipmentRuLabel(ctx.profile.equipment)}. Акцент на силу ног, кор, выносливость и стабильность верха спины. Шаги: ${stepsLabel}.`,
+        days,
+      };
+    }
+
+    for (let i = 0; i < 7; i++) {
+      const date = addDaysIso(ctx.weekStart, i);
+      const weekday = weekdayLabel(date);
+      if (i === 0) {
+        const list = isHomeOnly
+          ? ["home_pushup_full", "home_pullup_or_inv_row", "home_pike_pushup", "towel_row_standing"]
+          : ["gym_incline_db_press", "gym_lat_pulldown", "gym_overhead_db_press", "gym_seated_row_machine", "home_pushup_full"];
+        const ex1 = pickPreferred(list, "strength", venue);
+        const ex2 = pickPreferred(list, "strength", venue);
+        const ex3 = pickPreferred(list, "strength", venue);
+        days.push({
+          date,
+          weekday,
+          focus: "Сила верха тела",
+          sessions: [
+            sessionFromExercise(ex1, "ath-up-1", i, "Запас 1-2 повтора, контролируй технику."),
+            sessionFromExercise(ex2, "ath-up-2", i, "Начинай тягу с движения лопаток."),
+            sessionFromExercise(ex3, "ath-up-3", i, "Ровный выдох на усилии, пауза 75-90 с."),
+          ],
+        });
+      } else if (i === 1) {
+        const mobEx = pickPreferred(["mobility_ankle_hip"], "mobility", venue);
+        days.push({
+          date,
+          weekday,
+          focus: "Шаги и подвижность",
+          sessions: [
+            ...buildWalks(i, true, "Активное восстановление между силовыми днями."),
+            sessionFromExercise(mobEx, "mob-tue", i, "Раскрой голеностоп и тазобедренные суставы."),
+          ],
+        });
+      } else if (i === 2) {
+        const list = isHomeOnly
+          ? ["home_reverse_lunge", "home_split_squat_bw", "core_deadbug_controlled", "glute_bridge_gentle"]
+          : ["gym_goblet_squat", "gym_rdl_dumbbell", "core_deadbug_controlled", "gym_leg_press"];
+        const ex1 = pickPreferred(list, "strength", venue);
+        const ex2 = pickPreferred(list, "strength", venue);
+        const ex3 = pickPreferred(["core_deadbug_controlled", ...list], "strength", venue);
+        days.push({
+          date,
+          weekday,
+          focus: "Сила ног и кор",
+          sessions: [
+            sessionFromExercise(ex1, "ath-low-1", i, "Стабильная стопа и ровная спина."),
+            sessionFromExercise(ex2, "ath-low-2", i, "Плавная негативная фаза 3 секунды."),
+            sessionFromExercise(ex3, "ath-low-3", i, "Плотный контроль корпуса без прогиба."),
+          ],
+        });
+      } else if (i === 3) {
+        const mobEx = pickPreferred(["thoracic_open_wall"], "mobility", venue);
+        const cardioSessions = isHomeOnly
+          ? buildWalks(i, true, "Поддерживающий шаг для выносливости.")
+          : [sessionFromExercise(pickPreferred(["cardio_brisk_intervals"], "cardio", venue), "cardio-thu", i, "Управляемые интервалы бодрой ходьбы.")];
+        days.push({
+          date,
+          weekday,
+          focus: "Кардио и подвижность",
+          sessions: [...cardioSessions, sessionFromExercise(mobEx, "mob-thu", i, "Сними напряжение с грудного отдела.")],
+        });
+      } else if (i === 4) {
+        const list = isHomeOnly
+          ? ["home_bench_dips", "glute_bridge_gentle", "scapula_squeeze", "heel_raise_support"]
+          : ["gym_bulgarian_split_squat", "gym_face_pull", "gym_arms_superset", "gym_chest_press_machine"];
+        const ex1 = pickPreferred(list, "strength", venue);
+        const ex2 = pickPreferred(list, "strength", venue);
+        const ex3 = pickPreferred(list, "strength", venue);
+        days.push({
+          date,
+          weekday,
+          focus: "Всё тело и прогрессия",
+          sessions: [
+            sessionFromExercise(ex1, "ath-fb-1", i, "Рабочий вес с чёткой амплитудой."),
+            sessionFromExercise(ex2, "ath-fb-2", i, "Контроль лопаток и плечевого пояса."),
+            sessionFromExercise(ex3, "ath-fb-3", i, "Ровный ритм, без рывков корпусом."),
+          ],
+        });
+      } else if (i === 5) {
+        days.push({
+          date,
+          weekday,
+          focus: "Прогулка и ритм шагов",
+          sessions: buildWalks(i, false, "Свободная прогулка для восстановления и расхода энергии."),
+        });
+      } else {
+        const recEx = pickPreferred(["breath_box_calm", "breath_exhale_long"], "recovery", "home");
+        days.push({
+          date,
+          weekday,
+          focus: "Восстановление",
+          sessions: [sessionFromExercise(recEx, "rec-sun", i, "Отдых и спокойное дыхание перед новой неделей.")],
+        });
+      }
+    }
+    return {
+      week_start: ctx.weekStart,
+      title: "Силовая неделя и прогрессия",
+      summary: `Формат: ${equipmentRuLabel(ctx.profile.equipment)}. Три силовых дня (пн, ср, пт) с прогрессией, между ними подвижность, кардио и шаги ${stepsLabel}.`,
+      days,
+    };
+  }
 
   const days: WorkoutDayPlan[] = [];
   for (let i = 0; i < 7; i++) {
@@ -325,6 +586,7 @@ export function demoWorkoutPlan(ctx: CoachContext): WorkoutPlanPayload {
 const UNSAFE_VALSALVA_RE = /присед|станов|штанга|пресс|скручиван|планк|вело|гребл|выпад|тяж[её]л\p{L}*\s+вес|натуж/iu;
 const UNSAFE_HEAT_RE = /виит|hiit|табат|интервал|спринт|бег|до отказа|берпи|бёрпи|скакалк/iu;
 const UNSAFE_JOINTS_RE = /прыжк|берпи|бёрпи|скакалк|бег|глубок\p{L}*\s+растяж|шпагат|баллист|выпад/iu;
+const UNSAFE_SHOULDER_RE = /жим\p{L}*\s+над\s+голов|армейск|брусь|отжиман\p{L}*\s+(?:от\s+пола|уголком)|подтягиван|жим\s+л[её]жа|тяга\s+верхн/iu;
 const PLACEHOLDER_RE = /заменено ради безопасности/i;
 
 export function enforcePlanConstraints(plan: WorkoutPlanPayload, ctx: CoachContext): WorkoutPlanPayload {
@@ -332,7 +594,12 @@ export function enforcePlanConstraints(plan: WorkoutPlanPayload, ctx: CoachConte
   const venue = effectiveVenue(ctx);
   const med =
     ctx.medicalGuidance ??
-    analyzeMedicalProfile(ctx.profile.medical_conditions, ctx.profile.medical_notes, ctx.medicalFlags || "", ctx.healthState || "calm");
+    analyzeMedicalProfile(
+      ctx.profile.medical_conditions,
+      combineNotesWithInjuries(ctx.profile),
+      ctx.medicalFlags || "",
+      ctx.healthState || "calm",
+    );
 
   const usedIds = new Set<string>();
   const days = plan.days.map((day, dayIndex) => {
@@ -357,15 +624,32 @@ export function enforcePlanConstraints(plan: WorkoutPlanPayload, ctx: CoachConte
       const unsafeValsalva = med.flags.noValsalva && UNSAFE_VALSALVA_RE.test(text);
       const unsafeHeat = med.flags.noOverheating && UNSAFE_HEAT_RE.test(text);
       const unsafeJoints = med.flags.protectJoints && UNSAFE_JOINTS_RE.test(text);
+      const unsafeShoulder = med.flags.protectShoulder && UNSAFE_SHOULDER_RE.test(text);
       const unsafeCatalog = matched ? !isExerciseSafe(matched, med.flags) : false;
       const isPlaceholder = PLACEHOLDER_RE.test(text);
 
-      if (unsafeValsalva || unsafeHeat || unsafeJoints || unsafeCatalog || isPlaceholder) {
+      if (unsafeValsalva || unsafeHeat || unsafeJoints || unsafeShoulder || unsafeCatalog || isPlaceholder) {
         stripped = true;
-        const safeKind: WorkoutKind = med.flags.noOverheating || unsafeValsalva ? "walk" : "mobility";
-        const replacement = pickSafeReplacement(usedIds, med.flags, venue, safeKind);
+        const shoulderOnly =
+          unsafeShoulder && !unsafeValsalva && !unsafeHeat && !unsafeJoints && !med.flags.noOverheating && !med.flags.noValsalva;
+        const safeKind: WorkoutKind = shoulderOnly
+          ? "strength"
+          : med.flags.noOverheating || unsafeValsalva
+            ? "walk"
+            : "mobility";
+        const preferAthletic =
+          shoulderOnly &&
+          !med.flags.protectJoints &&
+          !med.flags.ironDeficiency &&
+          (ctx.profile.fitness_level === "intermediate" ||
+            ctx.profile.fitness_level === "advanced" ||
+            venue === "gym" ||
+            normalizeEquipment(ctx.profile.equipment) === "gym" ||
+            ctx.goalMode === "gain");
+        const replacement = pickSafeReplacement(usedIds, med.flags, venue, safeKind, preferAthletic);
         usedIds.add(replacement.id);
         const noteParts: string[] = [];
+        if (med.flags.protectShoulder) noteParts.push("акцент на ноги, кор и стабильность лопатки");
         if (med.flags.noValsalva) noteParts.push("ровный выдох без задержки дыхания");
         if (med.flags.noOverheating) noteParts.push("прохладный темп и паузы отдыха");
         if (med.flags.protectJoints) noteParts.push("стабилизация и средняя амплитуда");
@@ -480,7 +764,14 @@ export function demoCoachAdvice(
   },
 ): string {
   const name = ctx.displayName || "друг";
-  const med = ctx.medicalGuidance ?? analyzeMedicalProfile(ctx.profile.medical_conditions, ctx.profile.medical_notes, ctx.medicalFlags || "");
+  const med =
+    ctx.medicalGuidance ??
+    analyzeMedicalProfile(
+      ctx.profile.medical_conditions,
+      combineNotesWithInjuries(ctx.profile),
+      ctx.medicalFlags || "",
+      ctx.healthState || "calm",
+    );
   const alreadyHasEggs = /яйц|омлет|яичниц/i.test(ctx.eatenList || "");
   const allergyDairy = med.flags.avoidHighFodmapDairy || med.flags.gentleGi || /молок|лактоз|творог/i.test(ctx.allergies || "");
 
@@ -541,7 +832,14 @@ export const PLAN_SYSTEM_PROMPT = `Ты — внимательный трене�
 }`;
 
 export function planUserPrompt(ctx: CoachContext): string {
-  const med = ctx.medicalGuidance ?? analyzeMedicalProfile(ctx.profile.medical_conditions, ctx.profile.medical_notes, ctx.medicalFlags || "");
+  const med =
+    ctx.medicalGuidance ??
+    analyzeMedicalProfile(
+      ctx.profile.medical_conditions,
+      combineNotesWithInjuries(ctx.profile),
+      ctx.medicalFlags || "",
+      ctx.healthState || "calm",
+    );
   const medBlock = formatMedicalGuidanceForPrompt(med, "workout");
   return `Имя: ${ctx.displayName}
 Неделя с: ${ctx.weekStart}

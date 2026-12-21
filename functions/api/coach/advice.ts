@@ -82,9 +82,13 @@ export const onRequestPost = withUser(async ({ request, env, user }) => {
           .join(", ")}`
       : "план ещё не собран";
   const medicalFlagsRaw = settings.module_medical ? await medicalFlagsSummary(env.DB, user.id) : "";
-  const medicalGuidance = settings.module_medical
-    ? analyzeMedicalProfile(profile.medical_conditions, profile.medical_notes, medicalFlagsRaw, settings.health_state)
-    : undefined;
+  const injuriesText = profile.injuries || "";
+  const condText = settings.module_medical ? profile.medical_conditions : "";
+  const notesText = [settings.module_medical ? profile.medical_notes : "", injuriesText].filter(Boolean).join("\n");
+  const medicalGuidance =
+    settings.module_medical || injuriesText.trim()
+      ? analyzeMedicalProfile(condText, notesText, medicalFlagsRaw, settings.health_state)
+      : undefined;
   const medicalPromptBlock = formatMedicalGuidanceForPrompt(medicalGuidance, "advice");
   const medicalFlags = [medicalFlagsRaw, medicalPromptBlock].filter(Boolean).join("\n");
   const cycle = settings.module_cycle ? await getCycleLog(env.DB, user.id, date) : null;
@@ -145,6 +149,7 @@ export const onRequestPost = withUser(async ({ request, env, user }) => {
       profile.favorite_foods,
       profile.preferred_cuisines,
       profile.dietary_notes,
+      profile.injuries,
       settings.health_state,
       settings.goal_mode,
       settings.target_weight_kg ?? null,
