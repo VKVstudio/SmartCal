@@ -294,4 +294,44 @@ describe("phase 3 deterministic safe workouts and weather", () => {
       }
     }
   });
+
+  it("builds complementary karate/martial-arts conditioning and silently respects shoulder safety", () => {
+    const healthyKarate: CoachContext = {
+      ...makeCtx("", "calm"),
+      venue: "mixed",
+      stepsGoalMin: 7000,
+      stepsGoalMax: 9000,
+      profile: {
+        ...baseProfile,
+        equipment: "home_bodyweight",
+        fitness_level: "intermediate",
+        preferred_pace: "moderate",
+        constraints_notes: "карате пн/ср/пт",
+      },
+    };
+    const plan = demoWorkoutPlan(healthyKarate);
+    expect(plan.title).toBe("ОФП и мобильность (единоборства)");
+    expect(plan.days).toHaveLength(7);
+    const ids = new Set(plan.days.flatMap((d) => d.sessions).map((s) => s.exercise_id));
+    expect(ids.has("ma_hip_mobility_90_90")).toBe(true);
+    expect(ids.has("ma_single_leg_rdl_reach")).toBe(true);
+    expect(ids.has("ma_thoracic_rotation_open")).toBe(true);
+
+    const shoulderKarate: CoachContext = {
+      ...healthyKarate,
+      medicalGuidance: undefined,
+      profile: {
+        ...healthyKarate.profile,
+        injuries: "растянул плечо на карате",
+      },
+    };
+    const safePlan = demoWorkoutPlan(shoulderKarate);
+    expect(safePlan.title).toBe("ОФП и мобильность (единоборства)");
+    const text = `${safePlan.title} ${safePlan.summary} ${safePlan.days.map((d) => d.focus).join(" ")} ${safePlan.days.flatMap((d) => d.sessions).map((s) => `${s.title} ${s.notes}`).join(" ")}`;
+    expect(text).not.toMatch(/травм|защита плеча/iu);
+    expect(text).not.toMatch(/жим\p{L}*\s+над\s+голов|брусь|отжиман\p{L}*\s+(?:от\s+пола|уголком)|подтягиван|жим\s+л[её]жа|тяга\s+верхн/iu);
+    const safeIds = new Set(safePlan.days.flatMap((d) => d.sessions).map((s) => s.exercise_id));
+    expect(safeIds.has("gym_face_pull")).toBe(false);
+    expect(safeIds.has("gym_goblet_squat")).toBe(false);
+  });
 });

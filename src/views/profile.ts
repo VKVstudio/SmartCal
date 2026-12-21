@@ -293,7 +293,7 @@ export function profileView(state: {
                </div>`
             : ""
         }
-        <label class="field-label"><span>Заметки к режиму</span><textarea class="field" name="constraints_notes" rows="2">${escapeHtml(p.constraints_notes || "")}</textarea></label>
+        <label class="field-label"><span>Заметки к режиму</span><textarea class="field" name="constraints_notes" rows="2" placeholder="Например: карате пн/ср/пт, предпочитаю короткие тренировки…">${escapeHtml(p.constraints_notes || "")}</textarea></label>
         <button class="btn" type="submit">${ru.save}</button>
       </form>
 

@@ -55,6 +55,7 @@ export interface DayCoachContextInput {
   weatherSummary?: string;
   recoveryMetrics?: string;
   topUpHints?: string[];
+  constraintsNotes?: string;
   question?: string;
 }
 
@@ -113,6 +114,7 @@ export function buildDayCoachPrompt(input: DayCoachContextInput): string {
   lines.push(`Предпочтительные кухни: ${input.cuisines || "обычная домашняя"}.`);
   lines.push(`Подтверждённые медправила (справочно): ${input.medicalFlags || "нет"}.`);
   if (input.cycleNote) lines.push(`Контекст цикла: ${input.cycleNote}.`);
+  if (input.constraintsNotes?.trim()) lines.push(`Заметки и спорт/режим пользователя: ${input.constraintsNotes.trim()}.`);
   lines.push(`Вопрос пользователя: ${input.question || "нет"}`);
   return lines.join("\n");
 }
@@ -176,6 +178,8 @@ export function buildWorkoutPlannerPrompt(input: WorkoutPlannerContextInput): st
     input.recoveryMetrics ? `Данные трекера (сон/стресс/пульс): ${input.recoveryMetrics}.` : "",
     input.weatherSummary ? `Погода: ${input.weatherSummary}.` : "",
     input.cycleNote ? `Фаза цикла: ${input.cycleNote}.` : "",
+    input.profile.constraints_notes?.trim() ? `Спорт, график и заметки режима: ${input.profile.constraints_notes.trim()}.` : "",
+    input.profile.injuries?.trim() ? `Ограничения / особенности опорно-двигательного аппарата: ${input.profile.injuries.trim()}.` : "",
     input.safeExerciseIds?.length ? `Разрешённые exercise_id: ${input.safeExerciseIds.join(", ")}.` : "",
   ];
   return lines.filter(Boolean).join("\n");

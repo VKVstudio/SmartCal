@@ -50,6 +50,7 @@ export interface CoachContext {
   medicalGuidance?: MedicalGuidance;
   healthState?: HealthState;
   goalMode?: GoalMode;
+  goalNote?: string | null;
   venue?: TrainingVenue;
   weatherSummary?: string;
 }
@@ -221,7 +222,17 @@ export function demoWorkoutPlan(ctx: CoachContext): WorkoutPlanPayload {
     med.flags.noValsalva || gentleMedical ? "Ровный выдох, без задержки дыхания и натуживания." : "";
   const stepsLabel = `${formatRuRange(ctx.stepsGoalMin, ctx.stepsGoalMax)} шагов`;
   const recoveryMode = steepDeficit(ctx) || ctx.healthState === "flare";
+  const martialArtsMode =
+    !gentleMedical &&
+    !recoveryMode &&
+    !walkingOnly &&
+    !med.flags.protectJoints &&
+    !med.flags.ironDeficiency &&
+    /карате|каратэ|единоборств|бокс|кикбокс|тхэквондо|дзюдо|самбо|мма|борьб|татами/iu.test(
+      `${ctx.profile.constraints_notes || ""} ${ctx.goalNote || ""}`,
+    );
   const athleticMode =
+    !martialArtsMode &&
     !gentleMedical &&
     !recoveryMode &&
     !walkingOnly &&
@@ -252,6 +263,110 @@ export function demoWorkoutPlan(ctx: CoachContext): WorkoutPlanPayload {
     }
     return pick(fallbackKind, preferredVenue, true);
   };
+
+  if (martialArtsMode) {
+    const walkExForBlocks = pick("walk", venue);
+    const buildWalks = (dayIndex: number, hasOtherWorkout: boolean, note = "Спокойный шаг для восстановления.") => {
+      const blocks = splitWalkBlocks(ctx.stepsGoalMin, { gentle: false, flare: false, hasOtherWorkout });
+      return buildDayWalkSessions(walkExForBlocks, dayIndex, blocks, note);
+    };
+    const shoulderSafe = med.flags.protectShoulder;
+    const days: WorkoutDayPlan[] = [];
+    for (let i = 0; i < 7; i++) {
+      const date = addDaysIso(ctx.weekStart, i);
+      const weekday = weekdayLabel(date);
+      if (i === 0) {
+        const mobEx = pickPreferred(["ma_hip_mobility_90_90", "mobility_ankle_hip"], "mobility", venue);
+        const balEx = pickPreferred(["ma_single_leg_rdl_reach", "balance_single_leg_support"], "strength", venue);
+        const coreEx = pickPreferred(["gym_pallof_press", "core_deadbug_controlled"], "strength", venue);
+        days.push({
+          date,
+          weekday,
+          focus: "Таз, баланс и кор",
+          sessions: [
+            sessionFromExercise(mobEx, "ma-mon-mob", i, "Мягкая работа без рывков, ровное дыхание."),
+            sessionFromExercise(balEx, "ma-mon-bal", i, "Устойчивая стопа и ровный таз."),
+            sessionFromExercise(coreEx, "ma-mon-core", i, "Контроль корпуса без задержки дыхания."),
+          ],
+        });
+      } else if (i === 1) {
+        const rotEx = pickPreferred(["ma_thoracic_rotation_open", "thoracic_open_wall"], "mobility", venue);
+        days.push({
+          date,
+          weekday,
+          focus: "Восстановление и ротация",
+          sessions: [
+            ...buildWalks(i, true, "Спокойный шаг после основной тренировки, вода рядом."),
+            sessionFromExercise(rotEx, "ma-tue-rot", i, "Сними зажим с грудного отдела и спины."),
+          ],
+        });
+      } else if (i === 2) {
+        const legList = shoulderSafe
+          ? ["gym_leg_press", "home_reverse_lunge", "home_split_squat_bw", "gym_leg_extension_machine", "chair_squat_controlled"]
+          : ["home_reverse_lunge", "home_split_squat_bw", "gym_leg_press", "gym_goblet_squat"];
+        const legEx = pickPreferred(legList, "strength", venue);
+        const footEx = pickPreferred(["ma_ankle_footwork_hops_low", "walk_calm_20", "walk_home_15"], "cardio", venue);
+        days.push({
+          date,
+          weekday,
+          focus: "Ноги и работа стоп",
+          sessions: [
+            sessionFromExercise(legEx, "ma-wed-leg", i, "Уверенный рабочий темп, запас 1-2 повтора."),
+            sessionFromExercise(footEx, "ma-wed-foot", i, "Лёгкий тихий шаг на передней трети стопы."),
+          ],
+        });
+      } else if (i === 3) {
+        const mobEx = shoulderSafe
+          ? pickPreferred(["band_external_rotation", "scapula_squeeze"], "mobility", venue)
+          : pickPreferred(["gym_face_pull", "band_external_rotation", "scapula_squeeze"], "strength", venue);
+        const recEx = pickPreferred(["scapula_squeeze", "neck_shoulders_release"], "mobility", venue);
+        days.push({
+          date,
+          weekday,
+          focus: "Стабильность и осанка",
+          sessions: [
+            sessionFromExercise(mobEx, "ma-thu-stab", i, "Спокойный контроль лопаток без перегруза."),
+            sessionFromExercise(recEx, "ma-thu-rec", i, "Плечи вниз от ушей, ровный выдох."),
+          ],
+        });
+      } else if (i === 4) {
+        const shiftEx = pickPreferred(["ma_cossack_shift_controlled", "mobility_ankle_hip"], "mobility", venue);
+        const coreEx = pickPreferred(["core_deadbug_controlled", "gym_pallof_press"], "strength", venue);
+        const calfEx = pickPreferred(["gym_calf_raise_machine", "heel_raise_support"], "strength", venue);
+        days.push({
+          date,
+          weekday,
+          focus: "Стойки, кор и устойчивость",
+          sessions: [
+            sessionFromExercise(shiftEx, "ma-fri-shift", i, "Полная опора стопы и плавный перенос веса."),
+            sessionFromExercise(coreEx, "ma-fri-core", i, "Медленный контроль поясницы и выдоха."),
+            sessionFromExercise(calfEx, "ma-fri-calf", i, "Чёткая пауза внизу и наверху."),
+          ],
+        });
+      } else if (i === 5) {
+        days.push({
+          date,
+          weekday,
+          focus: "Прогулка и ритм шагов",
+          sessions: buildWalks(i, false, "Разгрузочный шаг и свежий воздух."),
+        });
+      } else {
+        const recEx = pickPreferred(["breath_box_calm", "breath_exhale_long"], "recovery", "home");
+        days.push({
+          date,
+          weekday,
+          focus: "Восстановление",
+          sessions: [sessionFromExercise(recEx, "ma-sun-rec", i, "Отдых и спокойное дыхание перед новой неделей.")],
+        });
+      }
+    }
+    return {
+      week_start: ctx.weekStart,
+      title: "ОФП и мобильность (единоборства)",
+      summary: `Дополнительная программа под регулярные тренировки: подвижность таза и грудного отдела, кор, баланс, работа стоп и восстановление без перегруза ног. Шаги: ${stepsLabel}.`,
+      days,
+    };
+  }
 
   if (athleticMode) {
     const walkExForBlocks = pick("walk", venue);

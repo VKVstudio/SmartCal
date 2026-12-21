@@ -192,6 +192,7 @@ async function buildContext(
     medicalGuidance,
     healthState: settings.health_state,
     goalMode: settings.goal_mode,
+    goalNote: settings.goal_note,
     venue: settings.training_venue,
   };
 }
