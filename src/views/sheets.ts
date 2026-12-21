@@ -1,7 +1,7 @@
 import { escapeHtml } from "../format";
 import { icons } from "../icons";
 import { imageTypeLabel, mealTypeLabel, ru } from "../i18n/ru";
-import { findExerciseById, findExerciseByTitle } from "../../shared/exercises";
+import { findExerciseById, findExerciseByTitle, getExerciseImage } from "../../shared/exercises";
 import { suggestTopUps } from "../../shared/foods";
 import { analyzeMedicalProfile } from "../../shared/medical-rules";
 import { roundTotals, sumItems } from "../../shared/nutrition";
@@ -40,6 +40,7 @@ export function sheetView(state: {
   summary: any;
   healthProfile: any;
   settings?: any;
+  userSex?: string | null;
   exerciseRef?: { exerciseId?: string; title?: string; weekStart?: string; dayIndex?: number; itemId?: string } | null;
   fractionPct: number;
 }) {
@@ -65,7 +66,7 @@ export function sheetView(state: {
   if (state.sheet === "review") return reviewSheet(state);
   if (state.sheet === "favorites") return favoritesSheet(state.favorites);
   if (state.sheet === "boosters") return boostersSheet(state.summary, state.healthProfile, state.settings);
-  if (state.sheet === "exercise") return exerciseSheet(state.exerciseRef, state.healthProfile, state.settings);
+  if (state.sheet === "exercise") return exerciseSheet(state.exerciseRef, state.healthProfile, state.settings, state.userSex);
 
   if (state.sheet === "photo") {
     return `
@@ -339,6 +340,7 @@ function exerciseSheet(
   ref: { exerciseId?: string; title?: string; weekStart?: string; dayIndex?: number; itemId?: string } | null | undefined,
   healthProfile: any,
   settings?: any,
+  userSex?: string | null,
 ) {
   const ex = findExerciseById(ref?.exerciseId) || (ref?.title ? findExerciseByTitle(ref.title) : undefined);
   if (!ex) {
@@ -360,6 +362,7 @@ function exerciseSheet(
   const swapId = ex.saferId || ex.easierId;
   const swapEx = swapId ? findExerciseById(swapId) : undefined;
   const safetyNote = med?.workoutRules?.[0] || "";
+  const exerciseImg = getExerciseImage(ex, userSex);
 
   return `
     <div class="sheet" data-close-sheet>
@@ -371,7 +374,7 @@ function exerciseSheet(
           </div>
           <button type="button" class="icon-btn" data-close-sheet aria-label="Закрыть">${icons.close(18)}</button>
         </div>
-        ${ex.image ? `<div class="exercise-media"><img src="${escapeHtml(ex.image)}" alt="${escapeHtml(ex.title)}" width="768" height="576" loading="lazy" class="exercise-img" /></div>` : ""}
+        ${exerciseImg ? `<div class="exercise-media"><img src="${escapeHtml(exerciseImg)}" alt="${escapeHtml(ex.title)}" width="768" height="576" loading="lazy" class="exercise-img" /></div>` : ""}
         <div class="exercise-params">
           <div><span>Подходы</span><strong>${escapeHtml(ex.params.sets)}</strong></div>
           <div><span>Повторы</span><strong>${escapeHtml(ex.params.reps)}</strong></div>

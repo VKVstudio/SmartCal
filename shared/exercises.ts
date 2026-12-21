@@ -1594,6 +1594,74 @@ for (const ex of EXERCISES) {
   }
 }
 
+export const EXERCISE_PHOTO_WOMEN_MAP: Record<string, string> = {
+  gym_barbell_squat: "/visuals/fit-w/gym-barbell-squat.webp",
+  gym_goblet_squat: "/visuals/fit-w/gym-goblet-squat.webp",
+  gym_rdl_dumbbell: "/visuals/fit-w/gym-rdl-dumbbell.webp",
+  gym_bulgarian_split_squat: "/visuals/fit-w/gym-bulgarian-split-squat.webp",
+  gym_leg_press: "/visuals/fit-w/gym-leg-press.webp",
+  gym_leg_extension_machine: "/visuals/fit-w/gym-leg-extension.webp",
+  gym_leg_curl_lying: "/visuals/fit-w/gym-leg-curl-lying.webp",
+  gym_calf_raise_machine: "/visuals/fit-w/gym-calf-raise.webp",
+  gym_barbell_bench_press: "/visuals/fit-w/gym-barbell-bench-press.webp",
+  gym_incline_db_press: "/visuals/fit-w/gym-incline-db-press.webp",
+  gym_chest_press_machine: "/visuals/fit-w/gym-chest-press-machine.webp",
+  gym_pec_deck_fly: "/visuals/fit-w/gym-pec-deck-fly.webp",
+  gym_dips_machine: "/visuals/fit-w/gym-dips-machine.webp",
+  gym_seated_row_machine: "/visuals/fit-w/gym-seated-row-machine.webp",
+  incline_dumbbell_row: "/visuals/fit-w/gym-incline-db-row.webp",
+  gym_assisted_pullup: "/visuals/fit-w/gym-assisted-pullup.webp",
+  gym_overhead_db_press: "/visuals/fit-w/gym-overhead-db-press.webp",
+  gym_lateral_raise: "/visuals/fit-w/gym-lateral-raise.webp",
+  gym_biceps_curl: "/visuals/fit-w/gym-biceps-curl.webp",
+  gym_hammer_curl: "/visuals/fit-w/gym-hammer-curl.webp",
+  gym_cable_crunch: "/visuals/fit-w/gym-cable-crunch.webp",
+  ma_hip_mobility_90_90: "/visuals/fit-w/ma-hip-90-90.webp",
+  ma_cossack_shift_controlled: "/visuals/fit-w/ma-cossack-shift.webp",
+  ma_single_leg_rdl_reach: "/visuals/fit-w/ma-single-leg-rdl.webp",
+  ma_thoracic_rotation_open: "/visuals/fit-w/ma-thoracic-rotation.webp",
+  ma_ankle_footwork_hops_low: "/visuals/fit-w/ma-footwork.webp",
+};
+
+export const EXERCISE_PHOTO_MEN_MAP: Record<string, string> = {
+  gym_barbell_squat: "/visuals/fit-m/gym-barbell-squat.webp",
+  gym_rdl_dumbbell: "/visuals/fit-m/gym-rdl-dumbbell.webp",
+  gym_bulgarian_split_squat: "/visuals/fit-m/gym-bulgarian-split-squat.webp",
+  gym_leg_press: "/visuals/fit-m/gym-leg-press.webp",
+  gym_leg_extension_machine: "/visuals/fit-m/gym-leg-extension.webp",
+  gym_leg_curl_lying: "/visuals/fit-m/gym-leg-curl-lying.webp",
+  gym_calf_raise_machine: "/visuals/fit-m/gym-calf-raise.webp",
+  gym_barbell_bench_press: "/visuals/fit-m/gym-barbell-bench-press.webp",
+  gym_incline_db_press: "/visuals/fit-m/gym-incline-db-press.webp",
+  gym_chest_press_machine: "/visuals/fit-m/gym-chest-press-machine.webp",
+  gym_pec_deck_fly: "/visuals/fit-m/gym-pec-deck-fly.webp",
+  gym_dips_machine: "/visuals/fit-m/gym-dips-machine.webp",
+  gym_lat_pulldown: "/visuals/fit-m/gym-lat-pulldown.webp",
+  gym_seated_row_machine: "/visuals/fit-m/gym-seated-row-machine.webp",
+  incline_dumbbell_row: "/visuals/fit-m/gym-incline-db-row.webp",
+  gym_assisted_pullup: "/visuals/fit-m/gym-assisted-pullup.webp",
+  gym_overhead_db_press: "/visuals/fit-m/gym-overhead-db-press.webp",
+  gym_biceps_curl: "/visuals/fit-m/gym-biceps-curl.webp",
+  gym_hammer_curl: "/visuals/fit-m/gym-hammer-curl.webp",
+  gym_cable_crunch: "/visuals/fit-m/gym-cable-crunch.webp",
+  ma_hip_mobility_90_90: "/visuals/fit-m/ma-hip-90-90.webp",
+  ma_cossack_shift_controlled: "/visuals/fit-m/ma-cossack-shift.webp",
+  ma_single_leg_rdl_reach: "/visuals/fit-m/ma-single-leg-rdl.webp",
+  ma_thoracic_rotation_open: "/visuals/fit-m/ma-thoracic-rotation.webp",
+  ma_ankle_footwork_hops_low: "/visuals/fit-m/ma-footwork.webp",
+  home_pullup_or_inv_row: "/visuals/fit-m/home-pullup.webp",
+};
+
+export function getExerciseImage(ex: ExerciseItem, userSex?: string | null): string | undefined {
+  if (userSex === "male" && EXERCISE_PHOTO_WOMEN_MAP[ex.id]) {
+    return EXERCISE_PHOTO_WOMEN_MAP[ex.id];
+  }
+  if (userSex === "female" && EXERCISE_PHOTO_MEN_MAP[ex.id]) {
+    return EXERCISE_PHOTO_MEN_MAP[ex.id];
+  }
+  return ex.image;
+}
+
 export function isExerciseSafe(ex: ExerciseItem, flags?: Partial<MedicalFlags> | null): boolean {
   if (!flags) return true;
   for (const cf of ex.contraFlags) {

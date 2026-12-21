@@ -508,6 +508,7 @@ function render() {
       summary: state.summary,
       healthProfile: state.healthProfile,
       settings: state.me?.settings,
+      userSex: state.me?.user?.sex,
       exerciseRef: state.exerciseRef,
       fractionPct: state.fractionPct,
     })}

@@ -31,3 +31,4 @@ coverage/
 # Local models and media (not used in production)
 models/
 *.gguf
+.work-visuals/
