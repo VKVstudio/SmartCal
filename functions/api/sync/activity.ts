@@ -7,6 +7,9 @@ import { userToday } from "../../lib/store";
 
 export interface ActivityPayload {
   date?: string;
+  event?: string;
+  value1?: string | number | null;
+  value2?: string | number | null;
   steps?: number | null;
   active_minutes?: number | null;
   resting_hr?: number | null;
@@ -14,6 +17,24 @@ export interface ActivityPayload {
   sleep_minutes?: number | null;
   sleep_quality?: number | null;
   source?: string;
+}
+
+export function computeSleepSessionMinutes(
+  startedAtIso: string | null | undefined,
+  stoppedAtMs: number,
+  pausedMs = 0,
+  pausedAtIso: string | null = null,
+): number {
+  if (!startedAtIso || !Number.isFinite(stoppedAtMs)) return 0;
+  const startMs = Date.parse(startedAtIso);
+  if (!Number.isFinite(startMs)) return 0;
+  const extraPauseMs =
+    pausedAtIso && Number.isFinite(Date.parse(pausedAtIso))
+      ? Math.max(0, stoppedAtMs - Date.parse(pausedAtIso))
+      : 0;
+  const effectiveMs = stoppedAtMs - startMs - Math.max(0, Number(pausedMs) || 0) - extraPauseMs;
+  if (effectiveMs <= 0) return 0;
+  return Math.round(effectiveMs / 60_000);
 }
 
 export async function sha256Hex(value: string): Promise<string> {
@@ -94,16 +115,103 @@ export async function resolveUserIdByToken(db: D1Database, authHeader: string | 
   return row ? Number(row.user_id) : null;
 }
 
+export async function resolveUserIdFromRequest(db: D1Database, request: Request): Promise<number | null> {
+  const fromHeader = await resolveUserIdByToken(db, request.headers.get("authorization"));
+  if (fromHeader) return fromHeader;
+  const queryToken = new URL(request.url).searchParams.get("token")?.trim() || "";
+  if (queryToken.length < 16) return null;
+  const hash = await sha256Hex(queryToken);
+  const row = await db
+    .prepare("SELECT user_id FROM sync_tokens WHERE token_hash = ?")
+    .bind(hash)
+    .first<{ user_id: number }>();
+  return row ? Number(row.user_id) : null;
+}
+
 export const onRequestPost: PagesFunction<Env> = async ({ request, env }) => {
   try {
-    const userId = await resolveUserIdByToken(env.DB, request.headers.get("authorization"));
+    const userId = await resolveUserIdFromRequest(env.DB, request);
     if (!userId) throw new HttpError("Неверный или отсутствующий токен синхронизации", 401);
     await enforceSyncRateLimit(env.DB, userId, 60);
 
     const body = await readJson<ActivityPayload>(request);
     const today = await userToday(env.DB, userId, env.APP_TIMEZONE || "Asia/Yerevan");
+
+    if (typeof body.event === "string" && body.event.trim()) {
+      const event = body.event.trim().toLowerCase();
+      const nowMs = Date.now();
+      const nowIso = new Date(nowMs).toISOString();
+
+      if (event === "sleep_tracking_started") {
+        await env.DB.prepare(
+          `INSERT INTO sleep_webhook_state (user_id, started_at, paused_at, paused_ms, updated_at)
+           VALUES (?, ?, NULL, 0, ?)
+           ON CONFLICT(user_id) DO UPDATE SET
+             started_at = excluded.started_at,
+             paused_at = NULL,
+             paused_ms = 0,
+             updated_at = excluded.updated_at`,
+        )
+          .bind(userId, nowIso, nowIso)
+          .run();
+        return json({ ok: true, event, started_at: nowIso });
+      }
+
+      if (event === "sleep_tracking_paused") {
+        await env.DB.prepare(
+          "UPDATE sleep_webhook_state SET paused_at = COALESCE(paused_at, ?), updated_at = ? WHERE user_id = ? AND started_at IS NOT NULL",
+        )
+          .bind(nowIso, nowIso, userId)
+          .run();
+        return json({ ok: true, event });
+      }
+
+      if (event === "sleep_tracking_resumed") {
+        const st = await env.DB.prepare("SELECT paused_at, paused_ms FROM sleep_webhook_state WHERE user_id = ?")
+          .bind(userId)
+          .first<{ paused_at: string | null; paused_ms: number }>();
+        if (st?.paused_at) {
+          const added = Math.max(0, nowMs - Date.parse(st.paused_at));
+          await env.DB.prepare("UPDATE sleep_webhook_state SET paused_at = NULL, paused_ms = ?, updated_at = ? WHERE user_id = ?")
+            .bind((Number(st.paused_ms) || 0) + added, nowIso, userId)
+            .run();
+        }
+        return json({ ok: true, event });
+      }
+
+      if (event === "sleep_tracking_stopped") {
+        const st = await env.DB.prepare(
+          "SELECT started_at, paused_at, paused_ms FROM sleep_webhook_state WHERE user_id = ?",
+        )
+          .bind(userId)
+          .first<{ started_at: string | null; paused_at: string | null; paused_ms: number }>();
+        await env.DB.prepare(
+          "UPDATE sleep_webhook_state SET started_at = NULL, paused_at = NULL, paused_ms = 0, updated_at = ? WHERE user_id = ?",
+        )
+          .bind(nowIso, userId)
+          .run();
+
+        const minutes = computeSleepSessionMinutes(st?.started_at, nowMs, st?.paused_ms ?? 0, st?.paused_at ?? null);
+        if (minutes >= 20 && minutes <= 1080) {
+          await upsertActivityMetrics(
+            env.DB,
+            userId,
+            today,
+            { sleep_minutes: minutes, source: "sleep_as_android" },
+            "sleep_as_android",
+          );
+          await env.DB.prepare("DELETE FROM coach_cache WHERE user_id = ?").bind(userId).run().catch(() => {});
+          return json({ ok: true, event, date: today, sleep_minutes: minutes });
+        }
+        return json({ ok: true, event, ignored: true, minutes });
+      }
+
+      return json({ ok: true, event, ignored: event !== "test" });
+    }
+
     const date = body.date && isIsoDate(body.date) ? body.date : today;
     const saved = await upsertActivityMetrics(env.DB, userId, date, body, "webhook");
+    await env.DB.prepare("DELETE FROM coach_cache WHERE user_id = ?").bind(userId).run().catch(() => {});
     return json({ ok: true, date, metrics: saved });
   } catch (err) {
     return toErrorResponse(err);

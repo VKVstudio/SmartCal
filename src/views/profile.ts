@@ -421,7 +421,10 @@ export function profileView(state: {
             <p class="muted tiny"><strong>Android MacroDroid / Tasker:</strong> читай данные из Health Connect и отправляй HTTP POST с тем же заголовком и телом JSON.</p>
             ${
               s.device_preset === "ticwatch_mobvoi"
-                ? `<div class="adaptation-pill tiny">Профиль часов: TicWatch Pro 3 Ultra → Mobvoi Health → Health Connect → Sleep as Android. Загружай скриншоты разделов Activity, Heart rate, Mental fatigue и Sleep напрямую через кнопку выше.</div>`
+                ? `<div class="adaptation-pill tiny" style="display:grid;gap:4px">
+                     <span>Профиль часов: TicWatch Pro 3 Ultra → Mobvoi Health → Health Connect → Sleep as Android.</span>
+                     <span><strong>Sleep as Android → Settings → Services → Automation → Webhooks:</strong> <code style="word-break:break-all">https://smartcal.vkvstudio.com/api/sync/activity?token=${state.syncTokenRaw ? escapeHtml(state.syncTokenRaw) : "&lt;токен&gt;"}</code></span>
+                   </div>`
                 : ""
             }
           </div>

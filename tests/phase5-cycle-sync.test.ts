@@ -1,7 +1,7 @@
 import { readFileSync } from "node:fs";
 import Database from "better-sqlite3";
 import { describe, expect, it } from "vitest";
-import { resolveUserIdByToken, sha256Hex, upsertActivityMetrics } from "../functions/api/sync/activity";
+import { computeSleepSessionMinutes, resolveUserIdByToken, sha256Hex, upsertActivityMetrics } from "../functions/api/sync/activity";
 import { enforceSyncRateLimit } from "../functions/lib/ratelimit";
 import { computeCycleStatus, startFromCycleDay } from "../shared/cycle";
 
@@ -92,5 +92,15 @@ describe("phase 5 cycle auto-phase and sync token isolation", () => {
     await expect(enforceSyncRateLimit(db, 2, 2)).resolves.toBeUndefined();
 
     sqlite.close();
+  });
+
+  it("computes Sleep as Android session duration with pause subtraction", () => {
+    const start = "2026-12-21T00:00:00.000Z";
+    const stop = Date.parse("2026-12-21T07:20:00.000Z");
+    expect(computeSleepSessionMinutes(start, stop, 0, null)).toBe(440);
+    expect(computeSleepSessionMinutes(start, stop, 15 * 60_000, null)).toBe(425);
+    expect(computeSleepSessionMinutes(start, stop, 0, "2026-12-21T07:05:00.000Z")).toBe(425);
+    expect(computeSleepSessionMinutes(null, stop)).toBe(0);
+    expect(computeSleepSessionMinutes("2026-12-21T09:00:00.000Z", stop)).toBe(0);
   });
 });
