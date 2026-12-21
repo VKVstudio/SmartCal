@@ -56,21 +56,35 @@ export async function completeJson(
     const remaining = deadline - Date.now();
     if (remaining < 3_000) break;
     try {
-      const response = await fetchWithTimeout(
+      const baseBody = {
+        model,
+        temperature: options.temperature ?? 0.15,
+        max_tokens: options.maxTokens ?? 1800,
+        messages,
+      };
+      let response = await fetchWithTimeout(
         endpointUrl,
         {
           method: "POST",
           headers,
-          body: JSON.stringify({
-            model,
-            temperature: options.temperature ?? 0.15,
-            max_tokens: options.maxTokens ?? 1800,
-            response_format: { type: "json_object" },
-            messages,
-          }),
+          body: JSON.stringify({ ...baseBody, response_format: { type: "json_object" } }),
         },
         Math.min(perAttemptCap, remaining),
       );
+      if (response.status === 400) {
+        const retryRemaining = deadline - Date.now();
+        if (retryRemaining >= 3_000) {
+          response = await fetchWithTimeout(
+            endpointUrl,
+            {
+              method: "POST",
+              headers,
+              body: JSON.stringify(baseBody),
+            },
+            Math.min(perAttemptCap, retryRemaining),
+          );
+        }
+      }
       if (!response.ok) {
         lastError = "upstream_http_error";
         continue;

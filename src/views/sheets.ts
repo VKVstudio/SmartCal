@@ -102,8 +102,8 @@ export function sheetView(state: {
                   ).join("")}
                 </div>
                 <div class="photo-go-actions">
-                  <button type="button" class="btn block" id="photo-analyze-btn">${icons.sparkle(16)}<span>${ru.analyzeNow}</span></button>
-                  <button type="button" class="btn secondary block" id="photo-quick-btn">${ru.analyzeQuick}</button>
+                  <button type="button" class="btn block" id="photo-analyze-btn" ${state.aiBusyLabel ? "disabled" : ""}>${icons.sparkle(16)}<span>${ru.analyzeNow}</span></button>
+                  <button type="button" class="btn secondary block" id="photo-quick-btn" ${state.aiBusyLabel ? "disabled" : ""}>${ru.analyzeQuick}</button>
                 </div>
               `
               : `

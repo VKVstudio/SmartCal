@@ -17,7 +17,22 @@ export async function api<T>(path: string, init: RequestInit = {}): Promise<T> {
   if (init.body && !(init.body instanceof FormData) && !headers.has("content-type")) {
     headers.set("content-type", "application/json");
   }
-  const response = await fetch(path, { ...init, headers, credentials: "include" });
+  const isSlowAi =
+    path.startsWith("/api/analyze/") || path.startsWith("/api/coach/") || path.startsWith("/api/medical/parse");
+  const timeoutMs = isSlowAi ? 65_000 : 25_000;
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), timeoutMs);
+  let response: Response;
+  try {
+    response = await fetch(path, { ...init, headers, credentials: "include", signal: controller.signal });
+  } catch (err) {
+    if (err instanceof DOMException && err.name === "AbortError") {
+      throw new ApiError("Сервер отвечает слишком долго. Проверь интернет и попробуй ещё раз.", 408);
+    }
+    throw err;
+  } finally {
+    clearTimeout(timer);
+  }
   const data = await parse(response);
   if (!response.ok) {
     const message =
