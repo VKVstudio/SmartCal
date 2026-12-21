@@ -410,7 +410,7 @@ function buildPhotoComment(): string {
 }
 
 async function runPhotoAnalyze(skipNotes: boolean) {
-  if (!state.photoBlob) return;
+  if (!state.photoBlob || state.aiBusyLabel) return;
   const comment = skipNotes ? "" : buildPhotoComment();
   state.aiBusyLabel = ru.aiWorkingTitle;
   render();

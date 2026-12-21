@@ -1,4 +1,4 @@
-const CACHE = "smartcal-shell-v5";
+const CACHE = "smartcal-shell-v6";
 const VISUALS_CACHE = "smartcal-visuals-v1";
 const SHELL = [
   "/",
@@ -50,6 +50,45 @@ self.addEventListener("fetch", (event) => {
         const response = await fetch(event.request);
         if (response.ok) cache.put(event.request, response.clone()).catch(() => {});
         return response;
+      }),
+    );
+    return;
+  }
+
+  if (event.request.mode === "navigate") {
+    event.respondWith(
+      new Promise((resolve) => {
+        let settled = false;
+        const finish = (resp) => {
+          if (!settled) {
+            settled = true;
+            resolve(resp);
+          }
+        };
+        const timer = setTimeout(() => {
+          caches
+            .match(event.request)
+            .then((cached) => cached || caches.match("/"))
+            .then((fallback) => {
+              if (fallback) finish(fallback);
+            });
+        }, 6000);
+        fetch(event.request)
+          .then((response) => {
+            clearTimeout(timer);
+            if (response.ok) {
+              const copy = response.clone();
+              caches.open(CACHE).then((cache) => cache.put(event.request, copy)).catch(() => {});
+            }
+            finish(response);
+          })
+          .catch(() => {
+            clearTimeout(timer);
+            caches
+              .match(event.request)
+              .then((cached) => cached || caches.match("/"))
+              .then((fallback) => finish(fallback || Response.error()));
+          });
       }),
     );
     return;

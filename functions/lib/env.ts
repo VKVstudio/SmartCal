@@ -77,7 +77,7 @@ export function modelChainFor(env: Env, task: AiTask): string[] {
   const overridePrimary = env.LLM_MODEL?.trim();
   const legacyPrimary = env.OPENROUTER_MODEL?.trim();
   const fallback1 = (env.FALLBACK_MODEL || env.OPENROUTER_FALLBACK_MODEL || "qwen/qwen3.8-flash").trim();
-  const fallback2 = (env.FALLBACK_MODEL_2 || env.OPENROUTER_FALLBACK_MODEL_2 || "google/gemini-2.5-flash").trim();
+  const fallback2 = (env.FALLBACK_MODEL_2 || env.OPENROUTER_FALLBACK_MODEL_2 || "google/gemini-2.5-flash-lite").trim();
 
   let primary = overridePrimary || legacyPrimary || "qwen/qwen4-35b-a3b";
   if (!overridePrimary) {

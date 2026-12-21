@@ -1191,7 +1191,7 @@ textarea.auto-resize {
   display: grid;
   place-items: center;
   padding: 20px;
-  z-index: 30;
+  z-index: 70;
   animation: fadeIn 0.2s ease;
 }
 .ai-overlay-card {
@@ -1249,7 +1249,7 @@ textarea.auto-resize {
   font-size: 0.88rem;
   font-weight: 550;
   box-shadow: var(--shadow-lg);
-  z-index: 40;
+  z-index: 90;
   max-width: calc(100% - 28px);
   text-align: center;
   animation: toastIn 0.2s ease;
