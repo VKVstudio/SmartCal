@@ -305,7 +305,7 @@ export function demoWorkoutPlan(ctx: CoachContext): WorkoutPlanPayload {
             ],
           });
         } else if (i === 2) {
-          const coreEx = pickPreferred(["core_deadbug_controlled"], "strength", venue);
+          const coreEx = pickPreferred(["gym_pallof_press", "core_deadbug_controlled"], "strength", venue);
           const rotEx = pickPreferred(["band_external_rotation"], "strength", venue);
           const scapEx = pickPreferred(["scapula_squeeze"], "mobility", venue);
           days.push({
@@ -313,7 +313,7 @@ export function demoWorkoutPlan(ctx: CoachContext): WorkoutPlanPayload {
             weekday,
             focus: "Кор и стабилизация лопатки",
             sessions: [
-              sessionFromExercise(coreEx, "core-wed", i, "Поясница прижата к полу, без натуживания."),
+              sessionFromExercise(coreEx, "core-wed", i, "Плотный контроль корпуса без натуживания."),
               sessionFromExercise(rotEx, "rot-wed", i, "Лёгкая лента и только комфортная амплитуда."),
               sessionFromExercise(scapEx, "scap-wed", i, "Плечи вниз от ушей, мягкий контроль."),
             ],
@@ -331,17 +331,17 @@ export function demoWorkoutPlan(ctx: CoachContext): WorkoutPlanPayload {
           });
         } else if (i === 4) {
           const ex1 = pickPreferred(
-            ["home_reverse_lunge", "home_split_squat_bw", "glute_bridge_gentle", "heel_raise_support", "band_side_step", "gym_leg_extension_machine"],
+            ["gym_hip_thrust", "home_reverse_lunge", "home_split_squat_bw", "glute_bridge_gentle", "heel_raise_support", "band_side_step", "gym_leg_extension_machine"],
             "strength",
             venue,
           );
           const ex2 = pickPreferred(
-            ["home_split_squat_bw", "glute_bridge_gentle", "heel_raise_support", "band_side_step", "home_reverse_lunge", "gym_leg_extension_machine"],
+            ["gym_calf_raise_machine", "home_split_squat_bw", "glute_bridge_gentle", "heel_raise_support", "band_side_step", "home_reverse_lunge", "gym_leg_extension_machine"],
             "strength",
             venue,
           );
           const ex3 = pickPreferred(
-            ["glute_bridge_gentle", "heel_raise_support", "band_side_step", "home_reverse_lunge", "side_lying_clamshell", "gym_leg_extension_machine"],
+            ["gym_pallof_press", "glute_bridge_gentle", "heel_raise_support", "band_side_step", "home_reverse_lunge", "side_lying_clamshell", "gym_leg_extension_machine"],
             "strength",
             venue,
           );
@@ -586,7 +586,7 @@ export function demoWorkoutPlan(ctx: CoachContext): WorkoutPlanPayload {
 const UNSAFE_VALSALVA_RE = /присед|станов|штанга|пресс|скручиван|планк|вело|гребл|выпад|тяж[её]л\p{L}*\s+вес|натуж/iu;
 const UNSAFE_HEAT_RE = /виит|hiit|табат|интервал|спринт|бег|до отказа|берпи|бёрпи|скакалк/iu;
 const UNSAFE_JOINTS_RE = /прыжк|берпи|бёрпи|скакалк|бег|глубок\p{L}*\s+растяж|шпагат|баллист|выпад/iu;
-const UNSAFE_SHOULDER_RE = /жим\p{L}*\s+над\s+голов|армейск|брусь|отжиман\p{L}*\s+(?:от\s+пола|уголком)|подтягиван|жим\s+л[её]жа|тяга\s+верхн/iu;
+const UNSAFE_SHOULDER_RE = /жим\p{L}*\s+над\s+голов|армейск|брусь|отжиман\p{L}*\s+(?:от\s+пола|уголком)|подтягиван|жим\s+л[её]жа|тяга\s+верхн|махи\s+гантел|бабочк|сведени\p{L}*\s+рук|бицепс|трицепс|гравитрон/iu;
 const PLACEHOLDER_RE = /заменено ради безопасности/i;
 
 export function enforcePlanConstraints(plan: WorkoutPlanPayload, ctx: CoachContext): WorkoutPlanPayload {

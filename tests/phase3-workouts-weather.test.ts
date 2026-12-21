@@ -1,3 +1,5 @@
+import { existsSync } from "node:fs";
+import { resolve } from "node:path";
 import { describe, expect, it } from "vitest";
 import { demoWorkoutPlan, enforcePlanConstraints, type CoachContext } from "../shared/coach";
 import { buildBreathingPlan, effectiveStepGoal, EXERCISES, filterSafeExercises, formatRuRange, splitWalkBlocks, walkStepsRange } from "../shared/exercises";
@@ -201,7 +203,7 @@ describe("phase 3 deterministic safe workouts and weather", () => {
     const allIds = new Set(plan.days.flatMap((d) => d.sessions).map((s) => s.exercise_id));
     expect(allIds.has("band_external_rotation")).toBe(true);
     expect(allIds.has("scapula_squeeze")).toBe(true);
-    expect(allIds.has("core_deadbug_controlled")).toBe(true);
+    expect(allIds.has("gym_pallof_press") || allIds.has("core_deadbug_controlled")).toBe(true);
     expect(allIds.has("gym_overhead_db_press")).toBe(false);
     expect(allIds.has("gym_lat_pulldown")).toBe(false);
     expect(allIds.has("home_bench_dips")).toBe(false);
@@ -260,6 +262,35 @@ describe("phase 3 deterministic safe workouts and weather", () => {
       for (const s of plan.days.flatMap((d) => d.sessions)) {
         const ex = EXERCISES.find((e) => e.id === s.exercise_id);
         expect(ex?.level).not.toBe("athletic");
+      }
+    }
+  });
+
+  it("includes at least 30 dedicated gym strength exercises with valid images and strict filtering", () => {
+    const gymStrength = EXERCISES.filter(
+      (e) => e.venues.includes("gym") && e.kind === "strength" && (e.id.startsWith("gym_") || e.id === "incline_dumbbell_row"),
+    );
+    expect(gymStrength.length).toBeGreaterThanOrEqual(30);
+
+    for (const ex of EXERCISES) {
+      expect(ex.image).toBeTruthy();
+      const diskPath = resolve(process.cwd(), "public", ex.image!.replace(/^\//, ""));
+      expect(existsSync(diskPath), `missing image ${ex.image} for ${ex.id}`).toBe(true);
+    }
+
+    const valeriiSafe = new Set(filterSafeExercises(analyzeMedicalProfile("рассеянный склероз; геморрой III стадии", "", "", "calm").flags, "gym").map((e) => e.id));
+    const annaSafe = new Set(filterSafeExercises(analyzeMedicalProfile("гастродуоденит, дгр, дсо, сдст", "", "", "calm").flags, "gym").map((e) => e.id));
+    const shoulderSafe = new Set(filterSafeExercises(analyzeMedicalProfile("", "травма плеча", "", "calm").flags, "gym").map((e) => e.id));
+
+    for (const ex of gymStrength) {
+      if (ex.contraFlags.includes("noValsalva") || ex.contraFlags.includes("noStraining")) {
+        expect(valeriiSafe.has(ex.id), `${ex.id} should be filtered for Valerii`).toBe(false);
+      }
+      if (ex.contraFlags.includes("noHyperextension") || ex.contraFlags.includes("noHeavyAxial")) {
+        expect(annaSafe.has(ex.id), `${ex.id} should be filtered for Anna`).toBe(false);
+      }
+      if (ex.contraFlags.includes("protectShoulder") || ex.contraFlags.includes("noOverhead")) {
+        expect(shoulderSafe.has(ex.id), `${ex.id} should be filtered for shoulder protection`).toBe(false);
       }
     }
   });
