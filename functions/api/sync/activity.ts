@@ -15,8 +15,39 @@ export interface ActivityPayload {
   resting_hr?: number | null;
   stress_score?: number | null;
   sleep_minutes?: number | null;
+  sleep_duration?: string | number | null;
   sleep_quality?: number | null;
   source?: string;
+}
+
+/**
+ * Parses MacroDroid stopwatch strings ("HH:MM:SS", "MM:SS") or raw seconds into rounded minutes.
+ */
+export function parseSleepDurationToMinutes(raw: unknown): number | null {
+  if (raw == null) return null;
+  if (typeof raw === "number") {
+    if (!Number.isFinite(raw) || raw < 0) return null;
+    const mins = Math.round(raw / 60);
+    return mins <= 1080 ? mins : null;
+  }
+  const s = String(raw).trim();
+  if (!s) return null;
+  const hms = s.match(/^(\d+):(\d{1,2}):(\d{1,2})$/);
+  if (hms) {
+    const mins = Math.round(Number(hms[1]) * 60 + Number(hms[2]) + Number(hms[3]) / 60);
+    return mins >= 0 && mins <= 1080 ? mins : null;
+  }
+  const ms = s.match(/^(\d{1,3}):(\d{1,2})$/);
+  if (ms) {
+    const mins = Math.round(Number(ms[1]) + Number(ms[2]) / 60);
+    return mins >= 0 && mins <= 1080 ? mins : null;
+  }
+  const numeric = Number(s.replace(",", "."));
+  if (Number.isFinite(numeric) && numeric >= 0) {
+    const mins = Math.round(numeric / 60);
+    return mins <= 1080 ? mins : null;
+  }
+  return null;
 }
 
 export function computeSleepSessionMinutes(
@@ -64,7 +95,7 @@ export async function upsertActivityMetrics(
   const active_minutes = clampOpt(body.active_minutes, 0, 720);
   const resting_hr = clampOpt(body.resting_hr, 30, 150);
   const stress_score = clampOpt(body.stress_score, 0, 100);
-  const sleep_minutes = clampOpt(body.sleep_minutes, 0, 1080);
+  const sleep_minutes = clampOpt(body.sleep_minutes, 0, 1080) ?? parseSleepDurationToMinutes(body.sleep_duration);
   const sleep_quality = clampOpt(body.sleep_quality, 1, 5);
   const source = typeof body.source === "string" && body.source.trim() ? body.source.trim().slice(0, 40) : defaultSource;
 
@@ -210,7 +241,23 @@ export const onRequestPost: PagesFunction<Env> = async ({ request, env }) => {
     }
 
     const date = body.date && isIsoDate(body.date) ? body.date : today;
-    const saved = await upsertActivityMetrics(env.DB, userId, date, body, "webhook");
+    let payload: ActivityPayload = body;
+    if (body.sleep_duration != null && body.sleep_minutes == null) {
+      const parsedMin = parseSleepDurationToMinutes(body.sleep_duration);
+      const hasOtherMetrics =
+        body.steps != null ||
+        body.active_minutes != null ||
+        body.resting_hr != null ||
+        body.stress_score != null ||
+        body.sleep_quality != null;
+      if (parsedMin != null && parsedMin < 20 && !hasOtherMetrics) {
+        return json({ ok: true, date, ignored: true, reason: "too_short", sleep_minutes: parsedMin });
+      }
+      if (parsedMin != null) {
+        payload = { ...body, sleep_minutes: parsedMin };
+      }
+    }
+    const saved = await upsertActivityMetrics(env.DB, userId, date, payload, "webhook");
     await env.DB.prepare("DELETE FROM coach_cache WHERE user_id = ?").bind(userId).run().catch(() => {});
     return json({ ok: true, date, metrics: saved });
   } catch (err) {

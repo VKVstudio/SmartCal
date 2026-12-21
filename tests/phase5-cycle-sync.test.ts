@@ -1,7 +1,7 @@
 import { readFileSync } from "node:fs";
 import Database from "better-sqlite3";
 import { describe, expect, it } from "vitest";
-import { computeSleepSessionMinutes, resolveUserIdByToken, sha256Hex, upsertActivityMetrics } from "../functions/api/sync/activity";
+import { computeSleepSessionMinutes, parseSleepDurationToMinutes, resolveUserIdByToken, sha256Hex, upsertActivityMetrics } from "../functions/api/sync/activity";
 import { enforceSyncRateLimit } from "../functions/lib/ratelimit";
 import { computeCycleStatus, startFromCycleDay } from "../shared/cycle";
 
@@ -102,5 +102,16 @@ describe("phase 5 cycle auto-phase and sync token isolation", () => {
     expect(computeSleepSessionMinutes(start, stop, 0, "2026-12-21T07:05:00.000Z")).toBe(425);
     expect(computeSleepSessionMinutes(null, stop)).toBe(0);
     expect(computeSleepSessionMinutes("2026-12-21T09:00:00.000Z", stop)).toBe(0);
+  });
+
+  it("parses MacroDroid stopwatch sleep_duration strings and raw seconds", () => {
+    expect(parseSleepDurationToMinutes("07:25:10")).toBe(445);
+    expect(parseSleepDurationToMinutes("00:45:30")).toBe(46);
+    expect(parseSleepDurationToMinutes("45:00")).toBe(45);
+    expect(parseSleepDurationToMinutes("26700")).toBe(445);
+    expect(parseSleepDurationToMinutes(26700)).toBe(445);
+    expect(parseSleepDurationToMinutes("00:00:12")).toBe(0);
+    expect(parseSleepDurationToMinutes("")).toBeNull();
+    expect(parseSleepDurationToMinutes("invalid")).toBeNull();
   });
 });
