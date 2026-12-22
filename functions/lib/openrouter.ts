@@ -1,8 +1,8 @@
 import { extractJsonObject } from "../../shared/recognition";
 import { appPublicUrl, appTitle, isDemoAi, llmApiKey, llmChatCompletionsUrl, modelChainFor, type AiTask, type Env } from "./env";
 
-interface ChatMessage {
-  role: "system" | "user";
+export interface ChatMessage {
+  role: "system" | "user" | "assistant";
   content: unknown;
 }
 

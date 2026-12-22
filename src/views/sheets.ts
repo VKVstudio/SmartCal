@@ -22,7 +22,7 @@ export const PRE_PHOTO_CHIPS = [
   "напиток без сахара",
 ];
 
-export type SheetType = "photo" | "text" | "voice" | "review" | "favorites" | "boosters" | "exercise" | null;
+export type SheetType = "photo" | "text" | "voice" | "review" | "favorites" | "boosters" | "exercise" | "coach_chat" | null;
 
 export function sheetView(state: {
   sheet: SheetType;
@@ -45,6 +45,10 @@ export function sheetView(state: {
   exerciseRef?: { exerciseId?: string; title?: string; weekStart?: string; dayIndex?: number; itemId?: string } | null;
   variantSeed?: number;
   fractionPct: number;
+  coachMessages?: any[];
+  coachChatLoading?: boolean;
+  coachListening?: boolean;
+  coachDraftInput?: string;
 }) {
   const venueKey =
     state.venueTheme && ["gym", "home", "outdoor", "mixed"].includes(state.venueTheme) ? state.venueTheme : null;
@@ -88,6 +92,16 @@ export function sheetView(state: {
   if (state.sheet === "boosters") return boostersSheet(state.summary, state.healthProfile, state.settings);
   if (state.sheet === "exercise") {
     return exerciseSheet(state.exerciseRef, state.healthProfile, state.settings, state.userSex, state.variantSeed, venueKey);
+  }
+  if (state.sheet === "coach_chat") {
+    return coachChatSheet({
+      messages: state.coachMessages || [],
+      loading: Boolean(state.coachChatLoading),
+      listening: Boolean(state.coachListening),
+      draftInput: state.coachDraftInput || "",
+      ttsOn: Boolean(state.settings?.advice_voice),
+      venueClass,
+    });
   }
 
   if (state.sheet === "photo") {
@@ -435,6 +449,98 @@ function exerciseSheet(
               : ""
           }
           <button type="button" class="btn ghost" data-close-sheet>Закрыть</button>
+        </div>
+      </div>
+    </div>`;
+}
+
+function coachChatSheet(opts: {
+  messages: any[];
+  loading: boolean;
+  listening: boolean;
+  draftInput: string;
+  ttsOn: boolean;
+  venueClass: string;
+}) {
+  const { messages, loading, listening, draftInput, ttsOn, venueClass } = opts;
+  const starterPrompts = [
+    "Почему мне дали такой план?",
+    "Хочу изменить нагрузку",
+    "Что лучше добрать по еде сегодня?",
+  ];
+
+  return `
+    <div class="sheet${venueClass}" data-close-sheet>
+      <div class="card stack sheet-card coach-chat-card${venueClass}" data-sheet-card>
+        <div class="spread chat-header">
+          <h3 class="row">${icons.sparkle(18)}<span>Коуч-чат</span></h3>
+          <div class="row" style="gap:6px">
+            <button
+              type="button"
+              class="icon-btn ${ttsOn ? "on" : ""}"
+              id="coach-voice-toggle"
+              aria-pressed="${ttsOn}"
+              aria-label="Озвучивать ответы коуча"
+              title="${ttsOn ? "Озвучка ответов включена" : "Озвучка ответов выключена"}"
+            >${icons.volume(18)}</button>
+            <button type="button" class="btn sm ghost" id="coach-chat-clear" ${!messages.length || loading ? "disabled" : ""}>Очистить</button>
+            <button type="button" class="icon-btn" data-close-sheet aria-label="Закрыть">${icons.close(18)}</button>
+          </div>
+        </div>
+
+        <div class="chat-thread" id="coach-chat-thread">
+          ${
+            !messages.length && !loading
+              ? `<div class="chat-empty stack">
+                   <p class="muted">Спроси про план тренировок, цель калорий, белок или самочувствие — разберёмся и при необходимости поправим режим в один тап.</p>
+                   <div class="chip-wrap">
+                     ${starterPrompts
+                       .map(
+                         (p) =>
+                           `<button type="button" class="chip accent-chip" data-coach-prompt="${escapeHtml(p)}">${escapeHtml(p)}</button>`,
+                       )
+                       .join("")}
+                   </div>
+                 </div>`
+              : messages
+                  .map((msg) => {
+                    const isUser = msg.role === "user";
+                    const action = !isUser && msg.action ? msg.action : null;
+                    const actionAttr = action ? escapeHtml(JSON.stringify(action)) : "";
+                    return `
+                      <div class="chat-msg ${isUser ? "user" : "assistant"}">
+                        <div class="chat-bubble ${isUser ? "user" : "assistant"}">${escapeHtml(msg.content || "")}</div>
+                        ${
+                          action
+                            ? `<button type="button" class="btn sm secondary wrap-btn chat-action-btn" data-coach-apply-action="${actionAttr}">✨ ${escapeHtml(action.label || "Применить")}</button>`
+                            : ""
+                        }
+                      </div>`;
+                  })
+                  .join("")
+          }
+          ${loading ? `<div class="chat-msg assistant"><div class="chat-bubble assistant typing">Коуч думает…</div></div>` : ""}
+        </div>
+
+        <div class="chat-composer">
+          <textarea
+            class="field"
+            id="coach-chat-input"
+            rows="2"
+            placeholder="Спроси про еду, вес или поспорь про план..."
+            ${loading ? "disabled" : ""}
+          >${escapeHtml(draftInput)}</textarea>
+          <div class="chat-composer-actions">
+            <button
+              type="button"
+              class="icon-btn chat-mic-btn ${listening ? "listening" : ""}"
+              id="coach-chat-mic"
+              aria-label="Голосовой ввод"
+              title="Продиктовать"
+              ${loading ? "disabled" : ""}
+            >${icons.mic(18)}</button>
+            <button type="button" class="btn sm" id="coach-chat-send" ${loading ? "disabled" : ""}>Отправить</button>
+          </div>
         </div>
       </div>
     </div>`;

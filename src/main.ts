@@ -76,6 +76,10 @@ const state: {
   recalcText: string;
   listening: boolean;
   aiBusyLabel: string | null;
+  coachMessages: any[];
+  coachChatLoading: boolean;
+  coachListening: boolean;
+  coachDraftInput: string;
   deleteConfirmMealId: number | null;
   offline: boolean;
   syncing: boolean;
@@ -127,6 +131,10 @@ const state: {
   recalcText: "",
   listening: false,
   aiBusyLabel: null,
+  coachMessages: [],
+  coachChatLoading: false,
+  coachListening: false,
+  coachDraftInput: "",
   deleteConfirmMealId: null,
   offline: typeof navigator !== "undefined" ? !navigator.onLine : false,
   syncing: false,
@@ -151,6 +159,7 @@ function currentInstallBanner(placement: "login" | "today"): string {
 
 const LAST_USER_KEY = "smartcal_last_user";
 let cleanupConfirmUntil = 0;
+let stopCoachRec: (() => void) | null = null;
 
 function readLastUser(): string {
   try {
@@ -199,6 +208,12 @@ function resetUserState() {
   state.recalcText = "";
   state.listening = false;
   state.aiBusyLabel = null;
+  state.coachMessages = [];
+  state.coachChatLoading = false;
+  state.coachListening = false;
+  state.coachDraftInput = "";
+  stopCoachRec?.();
+  stopCoachRec = null;
   state.deleteConfirmMealId = null;
   state.tab = "today";
 }
@@ -512,6 +527,141 @@ async function runPhotoAnalyze(skipNotes: boolean) {
   }
 }
 
+function scrollCoachChatToBottom() {
+  window.requestAnimationFrame(() => {
+    const thread = app.querySelector<HTMLElement>("#coach-chat-thread");
+    if (thread) thread.scrollTop = thread.scrollHeight;
+  });
+}
+
+async function sendCoachChatMessage(rawText: string) {
+  const text = rawText.trim().slice(0, 1000);
+  if (!text || state.coachChatLoading) return;
+  state.coachDraftInput = "";
+  state.coachChatLoading = true;
+  state.coachMessages = [
+    ...state.coachMessages,
+    { id: Date.now(), role: "user", content: text, action: null, created_at: new Date().toISOString() },
+  ];
+  render();
+  scrollCoachChatToBottom();
+  try {
+    const res = await client.coachChatSend(text);
+    if (Array.isArray(res.messages)) {
+      state.coachMessages = res.messages;
+    }
+    if (res.reply && state.me?.settings?.advice_voice) {
+      speakRu(res.reply);
+    }
+  } catch (err) {
+    toast(err instanceof Error ? err.message : ru.errorGeneric);
+  } finally {
+    state.coachChatLoading = false;
+    render();
+    scrollCoachChatToBottom();
+  }
+}
+
+async function applyCoachAction(action: any) {
+  if (!action || typeof action !== "object" || state.aiBusyLabel) return;
+  const type = String(action.type || "");
+  const payload = (action.payload && typeof action.payload === "object" ? action.payload : {}) as Record<string, any>;
+  if (type === "rebuild_plan" && state.me?.settings?.module_workouts === false) {
+    toast("Модуль тренировок выключен в профиле");
+    return;
+  }
+
+  state.aiBusyLabel = "Применяю изменение и обновляю план…";
+  render();
+  try {
+    const canWorkouts = state.me?.settings?.module_workouts !== false;
+
+    if (type === "update_pace" && typeof payload.preferred_pace === "string") {
+      const pace = payload.preferred_pace;
+      const stepsUpdate = computeStepsUpdateOnSwitch({ pace }, true);
+      const [hpRes] = await Promise.all([
+        client.saveHealthProfile({ preferred_pace: pace }),
+        stepsUpdate ? client.settingsSave(stepsUpdate) : Promise.resolve(null),
+      ]);
+      state.me = await client.me();
+      state.healthProfile = hpRes?.profile ?? state.me.health_profile ?? state.healthProfile;
+      if (stepsUpdate) await refreshDay().catch(() => {});
+      if (canWorkouts) {
+        const planRes = await client.planMake();
+        state.plan = planRes.plan;
+        state.planToday = planRes.today ?? state.me?.today ?? state.planToday;
+        state.selectedWorkoutDay = null;
+      }
+      toast("Интенсивность и план обновлены");
+    } else if (type === "update_venue" && typeof payload.training_venue === "string") {
+      const venue = payload.training_venue;
+      const nextEquipment = resolveEquipmentForVenue(venue, state.healthProfile?.equipment);
+      const stepsUpdate = computeStepsUpdateOnSwitch({ venue, equipment: nextEquipment }, false);
+      await Promise.all([
+        client.settingsSave({ training_venue: venue, ...(stepsUpdate || {}) }),
+        client.saveHealthProfile({ equipment: nextEquipment }),
+      ]);
+      const [meRes, hpRes] = await Promise.all([
+        client.me(),
+        client.healthProfile().catch(() => ({ profile: null })),
+      ]);
+      state.me = meRes;
+      state.healthProfile = hpRes.profile ?? meRes.health_profile ?? state.healthProfile;
+      if (stepsUpdate) await refreshDay().catch(() => {});
+      if (canWorkouts) {
+        const planRes = await client.planMake();
+        state.plan = planRes.plan;
+        state.planToday = planRes.today ?? state.me?.today ?? state.planToday;
+        state.selectedWorkoutDay = null;
+      }
+      toast("Площадка и план обновлены");
+    } else if (type === "update_focus" && typeof payload.training_focus === "string") {
+      const hpRes = await client.saveHealthProfile({ training_focus: payload.training_focus });
+      state.healthProfile = hpRes?.profile ?? { ...(state.healthProfile || {}), training_focus: payload.training_focus };
+      if (state.me?.health_profile) state.me.health_profile = state.healthProfile;
+      if (canWorkouts) {
+        const planRes = await client.planMake();
+        state.plan = planRes.plan;
+        state.planToday = planRes.today ?? state.me?.today ?? state.planToday;
+        state.selectedWorkoutDay = null;
+      }
+      toast("Фокус и план обновлены");
+    } else if (type === "update_steps") {
+      const min = Math.round(Number(payload.steps_goal_min));
+      const max = Math.round(Number(payload.steps_goal_max));
+      if (!Number.isFinite(min) || !Number.isFinite(max) || max < min) {
+        throw new Error("Некорректная цель шагов");
+      }
+      const res = await client.settingsSave({ steps_goal_min: min, steps_goal_max: max });
+      if (state.me) state.me.settings = res.settings;
+      await refreshDay().catch(() => {});
+      if (canWorkouts) {
+        const planRes = await client.planMake();
+        state.plan = planRes.plan;
+        state.planToday = planRes.today ?? state.me?.today ?? state.planToday;
+        state.selectedWorkoutDay = null;
+      }
+      toast(`Цель шагов обновлена: ${min}–${max}`);
+    } else if (type === "rebuild_plan") {
+      const planRes = await client.planMake();
+      state.plan = planRes.plan;
+      state.planToday = planRes.today ?? state.me?.today ?? state.planToday;
+      state.selectedWorkoutDay = null;
+      toast("План тренировок пересобран");
+    }
+
+    state.advice = "";
+    if (state.summary) state.summary.advice = null;
+    state.history = null;
+  } catch (err) {
+    toast(err instanceof Error ? err.message : ru.errorGeneric);
+  } finally {
+    state.aiBusyLabel = null;
+    render();
+    scrollCoachChatToBottom();
+  }
+}
+
 function render() {
   if (!state.me) {
     app.innerHTML = loginView({
@@ -593,6 +743,10 @@ function render() {
       exerciseRef: state.exerciseRef,
       variantSeed: state.sheetVariantSeed,
       fractionPct: state.fractionPct,
+      coachMessages: state.coachMessages,
+      coachChatLoading: state.coachChatLoading,
+      coachListening: state.coachListening,
+      coachDraftInput: state.coachDraftInput,
     })}
   `;
 
@@ -860,6 +1014,24 @@ function bindShell() {
   app.querySelectorAll<HTMLButtonElement>("[data-open]").forEach((btn) => {
     btn.onclick = async () => {
       const kind = btn.dataset.open;
+      if (kind === "coach_chat") {
+        if (state.me?.settings?.module_coach === false) {
+          toast("Модуль «Коуч» выключен в профиле");
+          return;
+        }
+        state.sheet = "coach_chat";
+        render();
+        scrollCoachChatToBottom();
+        try {
+          const res = await client.coachChatGet();
+          state.coachMessages = res.messages || [];
+        } catch (err) {
+          toast(err instanceof Error ? err.message : ru.errorGeneric);
+        }
+        render();
+        scrollCoachChatToBottom();
+        return;
+      }
       if (kind === "favorites") {
         state.favorites = (await client.favorites().catch(() => ({ favorites: [] }))).favorites || [];
       }
@@ -1478,6 +1650,87 @@ function bindShell() {
 
   // Coach refresh (forced)
   app.querySelector("#refresh-advice")?.addEventListener("click", () => fetchCoachAdvice(true));
+
+  // Coach chat sheet handlers
+  const coachInput = app.querySelector<HTMLTextAreaElement>("#coach-chat-input");
+  if (coachInput) {
+    coachInput.addEventListener("input", () => {
+      state.coachDraftInput = coachInput.value;
+    });
+    coachInput.addEventListener("keydown", (e) => {
+      if (e.key === "Enter" && !e.shiftKey && !e.isComposing) {
+        e.preventDefault();
+        void sendCoachChatMessage(coachInput.value);
+      }
+    });
+  }
+  app.querySelector("#coach-chat-send")?.addEventListener("click", () => {
+    const val = app.querySelector<HTMLTextAreaElement>("#coach-chat-input")?.value ?? state.coachDraftInput;
+    void sendCoachChatMessage(val);
+  });
+  app.querySelectorAll<HTMLButtonElement>("[data-coach-prompt]").forEach((btn) => {
+    btn.onclick = () => void sendCoachChatMessage(btn.dataset.coachPrompt || "");
+  });
+  app.querySelector("#coach-chat-clear")?.addEventListener("click", async () => {
+    try {
+      await client.coachChatClear();
+      state.coachMessages = [];
+      toast("История чата очищена");
+      render();
+    } catch (err) {
+      toast(err instanceof Error ? err.message : ru.errorGeneric);
+    }
+  });
+  app.querySelector("#coach-voice-toggle")?.addEventListener("click", async () => {
+    const nextVoice = !state.me?.settings?.advice_voice;
+    try {
+      const res = await client.settingsSave({ advice_voice: nextVoice });
+      if (state.me) state.me.settings = res.settings;
+      if (!nextVoice && "speechSynthesis" in window) {
+        window.speechSynthesis.cancel();
+      }
+      toast(nextVoice ? "Озвучка ответов включена" : "Озвучка ответов выключена");
+      render();
+    } catch (err) {
+      toast(err instanceof Error ? err.message : ru.errorGeneric);
+    }
+  });
+  app.querySelector("#coach-chat-mic")?.addEventListener("click", () => {
+    if (state.coachListening) {
+      stopCoachRec?.();
+      stopCoachRec = null;
+      state.coachListening = false;
+      render();
+      return;
+    }
+    if (!canListen()) {
+      return toast("Голосовой ввод недоступен в этом браузере — напиши текстом.");
+    }
+    state.coachListening = true;
+    render();
+    stopCoachRec = listenRu(
+      (txt) => {
+        const current = app.querySelector<HTMLTextAreaElement>("#coach-chat-input")?.value ?? state.coachDraftInput;
+        state.coachDraftInput = [current.trim(), txt.trim()].filter(Boolean).join(" ");
+      },
+      () => {
+        stopCoachRec = null;
+        state.coachListening = false;
+        render();
+        scrollCoachChatToBottom();
+      },
+    );
+  });
+  app.querySelectorAll<HTMLButtonElement>("[data-coach-apply-action]").forEach((btn) => {
+    btn.onclick = () => {
+      try {
+        const parsed = JSON.parse(btn.dataset.coachApplyAction || "{}");
+        void applyCoachAction(parsed);
+      } catch {
+        toast(ru.errorGeneric);
+      }
+    };
+  });
 
   // Workouts
   app.querySelectorAll<HTMLButtonElement>("[data-venue-switch]").forEach((btn) => {

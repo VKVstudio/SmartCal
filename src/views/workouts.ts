@@ -327,6 +327,7 @@ export function workoutsView(state: {
             }
             <div class="hero-action-row">
               <button type="button" class="btn sm wrap-btn" id="make-plan">${icons.refresh(15)}<span>${plan ? ru.rebuildPlan : ru.generatePlan}</span></button>
+              ${s?.module_coach !== false ? `<button type="button" class="btn secondary sm wrap-btn" data-open="coach_chat">${icons.chat(15)}<span>Обсудить с коучем</span></button>` : ""}
               ${isFlare ? `<span class="flare-chip">Щадящий режим</span>` : ""}
             </div>
           </div>

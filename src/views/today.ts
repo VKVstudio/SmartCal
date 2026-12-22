@@ -295,6 +295,7 @@ export function todayView(state: {
                }
                <div class="row wrap-gap">
                  <button type="button" class="btn secondary sm" id="refresh-advice">${icons.refresh(15)}<span>Обновить совет</span></button>
+                 <button type="button" class="btn ghost sm" data-open="coach_chat">${icons.chat(15)}<span>Обсудить с коучем</span></button>
                  ${
                    settings.module_workouts !== false
                      ? `<button type="button" class="btn ghost sm" data-tab="workouts">План движения</button>`

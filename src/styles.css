@@ -1658,6 +1658,129 @@ textarea.auto-resize {
   color: #93c5fd;
 }
 
+/* Conversational Coach Chat Sheet */
+.coach-chat-card {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  height: min(82dvh, 680px);
+  max-height: 92dvh;
+}
+.chat-header {
+  flex: 0 0 auto;
+}
+.chat-header .icon-btn.on {
+  background: var(--accent-soft);
+  border-color: var(--accent-soft-2);
+  color: var(--accent-strong);
+}
+.chat-thread {
+  flex: 1 1 auto;
+  min-height: 180px;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 4px 2px;
+  overscroll-behavior: contain;
+}
+.chat-empty {
+  margin: auto 0;
+  padding: 12px 4px;
+}
+.chat-msg {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  max-width: 88%;
+  min-width: 0;
+}
+.chat-msg.user {
+  align-self: flex-end;
+  align-items: flex-end;
+}
+.chat-msg.assistant {
+  align-self: flex-start;
+  align-items: flex-start;
+}
+.chat-bubble {
+  padding: 10px 13px;
+  border-radius: 16px;
+  line-height: 1.45;
+  font-size: 0.94rem;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  word-break: break-word;
+  max-width: 100%;
+}
+.chat-bubble.user {
+  background: var(--accent);
+  color: #ffffff;
+  border-bottom-right-radius: 6px;
+}
+.chat-bubble.assistant {
+  background: var(--bg-soft);
+  color: var(--ink);
+  border: 1px solid var(--line);
+  border-bottom-left-radius: 6px;
+}
+.chat-bubble.assistant.typing {
+  color: var(--muted);
+  font-style: italic;
+}
+.chat-action-btn {
+  align-self: flex-start;
+}
+.chat-composer {
+  flex: 0 0 auto;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 8px;
+  align-items: end;
+  padding-top: 8px;
+  border-top: 1px solid var(--line);
+}
+#coach-chat-input {
+  min-height: 44px;
+  max-height: 120px;
+  font-size: 16px;
+  resize: none;
+}
+.chat-composer-actions {
+  display: flex;
+  gap: 6px;
+  align-items: center;
+}
+.chat-mic-btn.listening {
+  background: var(--danger-bg);
+  border-color: var(--danger-line);
+  color: var(--danger);
+  animation: pulseRec 1s ease-in-out infinite;
+}
+.sheet.venue-theme-gym .chat-bubble.assistant {
+  background: #1b2430;
+  color: #f1f5f9;
+  border-color: rgba(148, 163, 184, 0.2);
+}
+.sheet.venue-theme-gym #coach-chat-input {
+  background: #1b2430;
+  color: #f1f5f9;
+  border-color: rgba(148, 163, 184, 0.28);
+}
+.sheet.venue-theme-gym .chat-header .icon-btn.on {
+  background: rgba(37, 99, 235, 0.28);
+  border-color: rgba(96, 165, 250, 0.5);
+  color: #93c5fd;
+}
+@media (max-width: 520px) {
+  .coach-chat-card {
+    height: 86dvh;
+  }
+  .chat-msg {
+    max-width: 92%;
+  }
+}
+
 .workouts-stage.venue-theme-home {
   color-scheme: light;
   --wo-stage-bg: #f7f2ea;

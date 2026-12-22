@@ -101,6 +101,13 @@ export const client = {
     api("/api/auth/pin", { method: "POST", body: JSON.stringify({ current_pin, next_pin }) }),
   advice: (payload: { question?: string; force?: boolean; date?: string } = {}) =>
     api<any>("/api/coach/advice", { method: "POST", body: JSON.stringify(payload) }),
+  coachChatGet: () => api<{ messages: any[] }>("/api/coach/chat"),
+  coachChatSend: (message: string) =>
+    api<{ reply: string; action: any; messages: any[]; model: string; demo: boolean }>("/api/coach/chat", {
+      method: "POST",
+      body: JSON.stringify({ message }),
+    }),
+  coachChatClear: () => api<{ ok: boolean; messages: any[] }>("/api/coach/chat", { method: "DELETE" }),
   healthProfile: () => api<any>("/api/health/profile"),
   saveHealthProfile: (payload: unknown) => api<any>("/api/health/profile", { method: "PUT", body: JSON.stringify(payload) }),
   checkinGet: (date?: string) => api<any>(`/api/health/checkins${date ? `?date=${encodeURIComponent(date)}` : ""}`),

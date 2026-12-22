@@ -39,4 +39,6 @@ export const icons = {
   download: (s = 16) => svg(`<path d="M12 3v12m0 0l-4-4m4 4l4-4M4 19h16"/>`, s),
   smartphone: (s = 18) => svg(`<rect x="6" y="2.5" width="12" height="19" rx="2.5"/><path d="M10.5 18h3"/>`, s),
   share: (s = 15) => svg(`<path d="M12 3v11M8.5 6.5L12 3l3.5 3.5M5 12v7a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2v-7"/>`, s),
+  volume: (s = 18) => svg(`<path d="M11 5L6 9H3v6h3l5 4V5z"/><path d="M15.5 8.5a5 5 0 0 1 0 7"/><path d="M18.5 6a8.5 8.5 0 0 1 0 12"/>`, s),
+  chat: (s = 16) => svg(`<path d="M21 11.5a8.5 8.5 0 0 1-8.5 8.5 8.4 8.4 0 0 1-3.8-.9L3 21l1.9-5.7a8.4 8.4 0 0 1-.9-3.8A8.5 8.5 0 0 1 12.5 3 8.5 8.5 0 0 1 21 11.5z"/>`, s),
 };

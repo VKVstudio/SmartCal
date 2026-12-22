@@ -1,4 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { validateCoachAction } from "../functions/api/coach/chat";
 import { parseSleepDurationToMinutes } from "../functions/api/sync/activity";
 import type { Env } from "../functions/lib/env";
 import { maxBodyBytesForPath } from "../functions/lib/security";
@@ -564,5 +565,103 @@ describe("API client non-JSON error handling", () => {
       kneeAndFlareCtx,
     );
     expect(enforced.days[0].sessions[0].title).toBe("Мягкая разминка без глубоких приседаний");
+  });
+});
+
+describe("Coach chat multi-turn & action validation", () => {
+  it("supports assistant role in completeJson multi-turn messages", async () => {
+    const sentBodies: Array<Record<string, unknown>> = [];
+    globalThis.fetch = vi.fn(async (_input: RequestInfo | URL, init?: RequestInit) => {
+      sentBodies.push(JSON.parse(String(init?.body || "{}")) as Record<string, unknown>);
+      return new Response(
+        JSON.stringify({
+          choices: [{ message: { content: JSON.stringify({ reply: "Сделаем мягче.", action: null }) } }],
+        }),
+        { status: 200, headers: { "content-type": "application/json" } },
+      );
+    }) as unknown as typeof fetch;
+
+    const result = await completeJson(
+      makeLlmEnv(),
+      [
+        { role: "system", content: "system" },
+        { role: "user", content: "Почему такой план?" },
+        { role: "assistant", content: "Потому что умеренный темп." },
+        { role: "user", content: "Хочу полегче" },
+      ],
+      { task: "text", reasoningEffort: "none", maxTokens: 1400 },
+    );
+
+    expect(result.json).toEqual({ reply: "Сделаем мягче.", action: null });
+    expect(sentBodies[0].messages).toEqual([
+      { role: "system", content: "system" },
+      { role: "user", content: "Почему такой план?" },
+      { role: "assistant", content: "Потому что умеренный темп." },
+      { role: "user", content: "Хочу полегче" },
+    ]);
+  });
+
+  it("validates allowed coach chat actions and rejects invalid payloads", () => {
+    expect(
+      validateCoachAction({
+        type: "update_pace",
+        label: "Перейти на Лайт",
+        payload: { preferred_pace: "gentle" },
+      }),
+    ).toEqual({
+      type: "update_pace",
+      label: "Перейти на Лайт",
+      payload: { preferred_pace: "gentle" },
+    });
+
+    expect(
+      validateCoachAction({
+        type: "update_venue",
+        label: "Переключить на Дом",
+        payload: { training_venue: "home" },
+      }),
+    ).toEqual({
+      type: "update_venue",
+      label: "Переключить на Дом",
+      payload: { training_venue: "home" },
+    });
+
+    expect(
+      validateCoachAction({
+        type: "update_focus",
+        label: "Фокус: спина",
+        payload: { training_focus: "back_posture" },
+      }),
+    ).toEqual({
+      type: "update_focus",
+      label: "Фокус: спина",
+      payload: { training_focus: "back_posture" },
+    });
+
+    expect(
+      validateCoachAction({
+        type: "update_steps",
+        label: "Шаги 6000-8500",
+        payload: { steps_goal_min: 6000, steps_goal_max: 8500 },
+      }),
+    ).toEqual({
+      type: "update_steps",
+      label: "Шаги 6000-8500",
+      payload: { steps_goal_min: 6000, steps_goal_max: 8500 },
+    });
+
+    expect(validateCoachAction({ type: "rebuild_plan", label: "Пересобрать", payload: {} })).toEqual({
+      type: "rebuild_plan",
+      label: "Пересобрать",
+      payload: {},
+    });
+
+    // Reject invalid values / bounds / unknown types
+    expect(validateCoachAction({ type: "update_pace", label: "x", payload: { preferred_pace: "extreme" } })).toBeNull();
+    expect(validateCoachAction({ type: "update_venue", label: "x", payload: { training_venue: "pool" } })).toBeNull();
+    expect(validateCoachAction({ type: "update_focus", label: "x", payload: { training_focus: "yoga" } })).toBeNull();
+    expect(validateCoachAction({ type: "update_steps", label: "x", payload: { steps_goal_min: 1000, steps_goal_max: 5000 } })).toBeNull();
+    expect(validateCoachAction({ type: "update_steps", label: "x", payload: { steps_goal_min: 9000, steps_goal_max: 7000 } })).toBeNull();
+    expect(validateCoachAction({ type: "delete_account", label: "x", payload: {} })).toBeNull();
   });
 });
