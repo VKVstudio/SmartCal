@@ -15,7 +15,7 @@ import {
 } from "./install";
 import { ru } from "./i18n/ru";
 import { enqueueAction, flushQueue, loadQueue } from "./offline";
-import { canListen, listenRu, speakRu } from "./speech";
+import { canListen, listenRu, speakRu, stopSpeaking } from "./speech";
 import { applyVariantProfile, createOilItem, suggestTopUps } from "../shared/foods";
 import { startFromCycleDay } from "../shared/cycle";
 import { addDaysIso, applyPortionMath, calculateMifflinTargets, capitalizeDishName, roundTotals, suggestMealType, sumItems } from "../shared/nutrition";
@@ -1826,8 +1826,8 @@ function bindShell() {
     try {
       const res = await client.settingsSave({ advice_voice: nextVoice });
       if (state.me) state.me.settings = res.settings;
-      if (!nextVoice && "speechSynthesis" in window) {
-        window.speechSynthesis.cancel();
+      if (!nextVoice) {
+        stopSpeaking();
       }
       toast(nextVoice ? "Озвучка ответов включена" : "Озвучка ответов выключена");
       render();

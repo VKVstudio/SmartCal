@@ -145,11 +145,66 @@ function pickBestRussianVoice(userSex?: string | null): SpeechSynthesisVoice | n
   return best;
 }
 
-export function speakRu(text: string, userSex?: string | null) {
-  if (!("speechSynthesis" in window)) return;
+let activeAudio: HTMLAudioElement | null = null;
+let activeAudioUrl: string | null = null;
+let speakSeq = 0;
+
+export function stopSpeaking() {
+  speakSeq += 1;
+  if (activeAudio) {
+    try {
+      activeAudio.pause();
+      activeAudio.src = "";
+    } catch {
+      // ignore
+    }
+    activeAudio = null;
+  }
+  if (activeAudioUrl) {
+    URL.revokeObjectURL(activeAudioUrl);
+    activeAudioUrl = null;
+  }
+  if ("speechSynthesis" in window) {
+    window.speechSynthesis.cancel();
+  }
+}
+
+export async function speakRu(text: string, userSex?: string | null) {
   const clean = String(text || "").replace(/https?:\/\/\S+/g, "").replace(/\s+/g, " ").trim();
   if (!clean) return;
-  window.speechSynthesis.cancel();
+  stopSpeaking();
+  const seq = speakSeq;
+
+  try {
+    const res = await fetch("/api/coach/tts", {
+      method: "POST",
+      credentials: "include",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ text: clean.slice(0, 1200) }),
+    });
+    if (seq !== speakSeq) return;
+    const contentType = res.headers.get("content-type") || "";
+    if (res.ok && contentType.includes("audio/")) {
+      const blob = await res.blob();
+      if (seq !== speakSeq) return;
+      const url = URL.createObjectURL(blob);
+      const audio = new Audio(url);
+      activeAudio = audio;
+      activeAudioUrl = url;
+      audio.onended = () => {
+        if (activeAudio === audio) stopSpeaking();
+      };
+      audio.onerror = () => {
+        if (activeAudio === audio) stopSpeaking();
+      };
+      await audio.play();
+      return;
+    }
+  } catch {
+    // Fall back to device speechSynthesis cleanly
+  }
+
+  if (seq !== speakSeq || !("speechSynthesis" in window)) return;
   const utter = new SpeechSynthesisUtterance(clean);
   utter.lang = "ru-RU";
   const voice = pickBestRussianVoice(userSex);

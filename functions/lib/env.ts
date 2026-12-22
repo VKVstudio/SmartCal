@@ -23,6 +23,8 @@ export interface Env {
   APP_PUBLIC_URL?: string;
   APP_TITLE?: string;
   APP_ACCESS_CODE?: string;
+  GOOGLE_TTS_API_KEY?: string;
+  GOOGLE_TTS_SERVICE_ACCOUNT_JSON?: string;
 }
 
 const DEFAULT_CHAT_COMPLETIONS_URL = "https://openrouter.ai/api/v1/chat/completions";
