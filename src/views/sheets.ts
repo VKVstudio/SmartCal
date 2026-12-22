@@ -49,6 +49,7 @@ export function sheetView(state: {
   coachChatLoading?: boolean;
   coachListening?: boolean;
   coachDraftInput?: string;
+  coachPhotoPreviewUrl?: string | null;
 }) {
   const venueKey =
     state.venueTheme && ["gym", "home", "outdoor", "mixed"].includes(state.venueTheme) ? state.venueTheme : null;
@@ -99,6 +100,7 @@ export function sheetView(state: {
       loading: Boolean(state.coachChatLoading),
       listening: Boolean(state.coachListening),
       draftInput: state.coachDraftInput || "",
+      photoPreviewUrl: state.coachPhotoPreviewUrl || null,
       ttsOn: Boolean(state.settings?.advice_voice),
       venueClass,
     });
@@ -459,10 +461,11 @@ function coachChatSheet(opts: {
   loading: boolean;
   listening: boolean;
   draftInput: string;
+  photoPreviewUrl: string | null;
   ttsOn: boolean;
   venueClass: string;
 }) {
-  const { messages, loading, listening, draftInput, ttsOn, venueClass } = opts;
+  const { messages, loading, listening, draftInput, photoPreviewUrl, ttsOn, venueClass } = opts;
   const starterPrompts = [
     "Почему мне дали такой план?",
     "Хочу изменить нагрузку",
@@ -522,23 +525,51 @@ function coachChatSheet(opts: {
           ${loading ? `<div class="chat-msg assistant"><div class="chat-bubble assistant typing">Коуч думает…</div></div>` : ""}
         </div>
 
+        ${
+          photoPreviewUrl
+            ? `<div class="chat-photo-preview">
+                 <img src="${photoPreviewUrl}" alt="Прикреплённое фото" class="chat-photo-thumb" />
+                 <span class="muted chat-photo-caption">Фото готово к отправке</span>
+                 <button type="button" class="icon-btn chat-photo-clear" id="coach-chat-photo-clear" aria-label="Убрать фото" title="Убрать фото" ${loading ? "disabled" : ""}>${icons.close(16)}</button>
+               </div>`
+            : ""
+        }
+
         <div class="chat-composer">
           <textarea
             class="field"
             id="coach-chat-input"
             rows="2"
-            placeholder="Спроси про еду, вес или поспорь про план..."
+            placeholder="Спроси про еду, фото, вес или план..."
             ${loading ? "disabled" : ""}
           >${escapeHtml(draftInput)}</textarea>
           <div class="chat-composer-actions">
-            <button
-              type="button"
-              class="icon-btn chat-mic-btn ${listening ? "listening" : ""}"
-              id="coach-chat-mic"
-              aria-label="Голосовой ввод"
-              title="Продиктовать"
-              ${loading ? "disabled" : ""}
-            >${icons.mic(18)}</button>
+            <div class="chat-composer-tools">
+              <label
+                class="icon-btn chat-tool-btn${loading ? " is-disabled" : ""}"
+                aria-label="Снять фото"
+                title="Камера"
+              >
+                <input id="coach-chat-camera" class="visually-hidden" type="file" accept="image/*" capture="environment" ${loading ? "disabled" : ""} />
+                ${icons.camera(18)}
+              </label>
+              <label
+                class="icon-btn chat-tool-btn${loading ? " is-disabled" : ""}"
+                aria-label="Выбрать фото из галереи"
+                title="Галерея"
+              >
+                <input id="coach-chat-gallery" class="visually-hidden" type="file" accept="image/*" ${loading ? "disabled" : ""} />
+                ${icons.gallery(18)}
+              </label>
+              <button
+                type="button"
+                class="icon-btn chat-tool-btn chat-mic-btn ${listening ? "listening" : ""}"
+                id="coach-chat-mic"
+                aria-label="Голосовой ввод"
+                title="Продиктовать"
+                ${loading ? "disabled" : ""}
+              >${icons.mic(18)}</button>
+            </div>
             <button type="button" class="btn sm" id="coach-chat-send" ${loading ? "disabled" : ""}>Отправить</button>
           </div>
         </div>

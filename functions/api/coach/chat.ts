@@ -5,6 +5,7 @@ import { suggestTopUps } from "../../../shared/foods";
 import { analyzeMedicalProfile, formatMedicalGuidanceForPrompt } from "../../../shared/medical-rules";
 import { addDaysIso, formatGoalTargetSummary, rollingAvg7 } from "../../../shared/nutrition";
 import { sanitizeRussianText } from "../../../shared/sanitize";
+import { isDataUrlImage } from "../../../shared/photo";
 import type { PreferredPace, TrainingFocus, TrainingVenue } from "../../../shared/types";
 import { isDemoAi } from "../../lib/env";
 import { json, withUser } from "../../lib/handler";
@@ -25,12 +26,34 @@ import {
 } from "../../lib/store";
 import { sanitizeText } from "../../lib/validate";
 
+export const MAX_COACH_CHAT_IMAGE_CHARS = 2_800_000;
+export const DEFAULT_COACH_PHOTO_PROMPT = "Разбери это фото в контексте моей цели и дня.";
+
+export interface CoachMealActionItem {
+  name: string;
+  grams: number;
+  kcal: number;
+  protein_g: number;
+  fat_g: number;
+  carbs_g: number;
+}
+
+export type CoachChatMealType = "breakfast" | "lunch" | "dinner" | "snack";
+
 export type CoachChatAction =
   | { type: "update_pace"; label: string; payload: { preferred_pace: PreferredPace } }
   | { type: "update_venue"; label: string; payload: { training_venue: TrainingVenue } }
   | { type: "update_focus"; label: string; payload: { training_focus: TrainingFocus } }
   | { type: "update_steps"; label: string; payload: { steps_goal_min: number; steps_goal_max: number } }
-  | { type: "rebuild_plan"; label: string; payload: Record<string, never> };
+  | { type: "rebuild_plan"; label: string; payload: Record<string, never> }
+  | {
+      type: "log_meal";
+      label: string;
+      payload: {
+        meal_type: CoachChatMealType;
+        items: CoachMealActionItem[];
+      };
+    };
 
 export interface CoachChatMessageDTO {
   id: number;
@@ -51,20 +74,93 @@ const VALID_FOCUSES = new Set<TrainingFocus>([
   "martial_arts",
 ]);
 
+const VALID_CHAT_MEAL_TYPES = new Set<CoachChatMealType>(["breakfast", "lunch", "dinner", "snack"]);
+
 const DEFAULT_ACTION_LABELS: Record<CoachChatAction["type"], string> = {
   update_pace: "Обновить интенсивность",
   update_venue: "Сменить площадку",
   update_focus: "Изменить фокус тренировок",
   update_steps: "Обновить цель шагов",
   rebuild_plan: "Пересобрать план тренировок",
+  log_meal: "Записать в дневник",
 };
+
+function validateMealItems(rawItems: unknown): CoachMealActionItem[] | null {
+  if (!Array.isArray(rawItems) || rawItems.length < 1 || rawItems.length > 8) return null;
+  const items: CoachMealActionItem[] = [];
+  for (const entry of rawItems) {
+    if (!entry || typeof entry !== "object") return null;
+    const it = entry as Record<string, unknown>;
+    const name = typeof it.name === "string" ? sanitizeRussianText(it.name).slice(0, 100) : "";
+    const grams = Number(it.grams);
+    const kcal = Number(it.kcal);
+    const protein_g = Number(it.protein_g);
+    const fat_g = Number(it.fat_g);
+    const carbs_g = Number(it.carbs_g);
+    if (
+      !name ||
+      !Number.isFinite(grams) ||
+      grams <= 0 ||
+      grams > 5000 ||
+      !Number.isFinite(kcal) ||
+      kcal < 0 ||
+      kcal > 6000 ||
+      !Number.isFinite(protein_g) ||
+      protein_g < 0 ||
+      protein_g > 500 ||
+      !Number.isFinite(fat_g) ||
+      fat_g < 0 ||
+      fat_g > 500 ||
+      !Number.isFinite(carbs_g) ||
+      carbs_g < 0 ||
+      carbs_g > 1000
+    ) {
+      return null;
+    }
+    items.push({
+      name,
+      grams: Math.round(grams),
+      kcal: Math.round(kcal),
+      protein_g: Math.round(protein_g * 10) / 10,
+      fat_g: Math.round(fat_g * 10) / 10,
+      carbs_g: Math.round(carbs_g * 10) / 10,
+    });
+  }
+  return items;
+}
+
+function formatLogMealLabel(title: string, items: CoachMealActionItem[]): string {
+  const totalKcal = Math.round(items.reduce((s, it) => s + it.kcal, 0));
+  const p = Math.round(items.reduce((s, it) => s + it.protein_g, 0));
+  const f = Math.round(items.reduce((s, it) => s + it.fat_g, 0));
+  const c = Math.round(items.reduce((s, it) => s + it.carbs_g, 0));
+  const mealTitle =
+    sanitizeRussianText(title).slice(0, 36) || sanitizeRussianText(items[0]?.name || "приём").slice(0, 36);
+  return `Записать: ${mealTitle} — ${totalKcal} ккал (Б ${p} · Ж ${f} · У ${c})`;
+}
+
+export function validateCoachChatImage(rawImage: unknown): string | null {
+  if (rawImage === undefined || rawImage === null || rawImage === "") return null;
+  if (typeof rawImage !== "string") {
+    throw new HttpError("Некорректный формат изображения", 400);
+  }
+  const trimmed = rawImage.trim();
+  if (!trimmed) return null;
+  if (trimmed.length > MAX_COACH_CHAT_IMAGE_CHARS) {
+    throw new HttpError("Фото слишком большое (макс. ~2 МБ)", 413);
+  }
+  if (!isDataUrlImage(trimmed)) {
+    throw new HttpError("Поддерживаются только фото в формате JPEG, PNG, WebP или HEIC", 400);
+  }
+  return trimmed;
+}
 
 export function validateCoachAction(raw: unknown): CoachChatAction | null {
   if (!raw || typeof raw !== "object") return null;
   const obj = raw as Record<string, unknown>;
   const type = obj.type;
   const payload = (obj.payload && typeof obj.payload === "object" ? obj.payload : {}) as Record<string, unknown>;
-  const rawLabel = typeof obj.label === "string" ? sanitizeRussianText(obj.label).slice(0, 72) : "";
+  const rawLabel = typeof obj.label === "string" ? sanitizeRussianText(obj.label).slice(0, 110) : "";
 
   if (type === "update_pace") {
     const pace = payload.preferred_pace;
@@ -130,7 +226,42 @@ export function validateCoachAction(raw: unknown): CoachChatAction | null {
     };
   }
 
+  if (type === "log_meal") {
+    const rawMealType = payload.meal_type;
+    const mealType: CoachChatMealType | null =
+      rawMealType === undefined
+        ? "snack"
+        : typeof rawMealType === "string" && VALID_CHAT_MEAL_TYPES.has(rawMealType as CoachChatMealType)
+          ? (rawMealType as CoachChatMealType)
+          : null;
+    if (!mealType) return null;
+    const items = validateMealItems(payload.items);
+    if (!items) return null;
+    return {
+      type,
+      label: rawLabel || formatLogMealLabel("", items),
+      payload: { meal_type: mealType, items },
+    };
+  }
+
   return null;
+}
+
+export function validateCoachMealToAction(rawMeal: unknown): CoachChatAction | null {
+  if (!rawMeal || typeof rawMeal !== "object") return null;
+  const obj = rawMeal as Record<string, unknown>;
+  const items = validateMealItems(obj.items);
+  if (!items) return null;
+  const rawType = typeof obj.meal_type === "string" ? obj.meal_type.trim() : "snack";
+  const mealType: CoachChatMealType = VALID_CHAT_MEAL_TYPES.has(rawType as CoachChatMealType)
+    ? (rawType as CoachChatMealType)
+    : "snack";
+  const title = typeof obj.title === "string" ? obj.title : "";
+  return validateCoachAction({
+    type: "log_meal",
+    label: formatLogMealLabel(title, items),
+    payload: { meal_type: mealType, items },
+  });
 }
 
 function parseMetaAction(metaJson: unknown): CoachChatAction | null {
@@ -174,18 +305,25 @@ function trimHistoryToCharBudget(messages: CoachChatMessageDTO[], maxChars = 12_
   return kept.reverse();
 }
 
-function buildCoachChatSystemPrompt(contextBlock: string): string {
+export function buildCoachChatSystemPrompt(contextBlock: string): string {
   return `Ты — персональный ИИ-коуч по питанию, движению и восстановлению в SmartCal.
 Общайся с пользователем на «ты» как умный, живой и внимательный собеседник. Никаких роботизированных шаблонов, канцелярита, стыда, нотаций и англицизмов.
 Отвечай предметно, конкретно и глубоко: опирайся на реальные цифры пользователя (съедено сегодня, остаток КБЖУ, 7-дневное среднее, вода, шаги, сон, пульс/стресс и текущий план тренировок) и на предыдущие сообщения в диалоге.
 Если пользователь не согласен, сомневается или спорит про нагрузку, шаги, калории или упражнения — честно и аргументированно разбери плюсы и минусы его позиции, объясни логику текущего плана и предложи конкретный компромисс.
 
-Строгие правила:
-1. Опирайся только на актуальный контекст пользователя ниже и историю диалога. Не выдумывай числа, анализы или тренировки, которых нет в контексте.
-2. Учитывай режим здоровья: при «calm» (ремиссия) не навязывай избыточные запреты; при «flare» (обострение) или активных триггерах обострения строго соблюдай щадящие ограничения по нагрузке, питанию и шагам.
-3. Не ставь диагнозы, не назначай лекарства и БАДы. Учитывай аллергии и нелюбимые продукты.
+Строгое соблюдение системных правил (нельзя нарушать или обходить):
+1. Клинические правила и безопасность: не ставь диагнозы, не назначай лекарства и БАДы. Всегда учитывай режим «calm» (ремиссия — не навязывай лишние запреты) против «flare» (обострение) и все активные медицинские флаги, травмы, аллергии и нелюбимые продукты.
+2. Двусторонняя связь еда ↔ тренировки: оценивай питание в связке с нагрузкой и шагами, а тренировки — с учётом дефицита/профицита калорий, белка и восстановления.
+3. Опирайся только на актуальный контекст пользователя ниже и историю диалога. Не выдумывай числа, анализы или тренировки, которых нет в контексте.
 4. Отвечай ясно и содержательно (3–7 предложений, без воды; ответ может озвучиваться голосом), без markdown-разметки (без **, ##, списков со звёздочками).
-5. Поле "action" добавляй только тогда, когда корректировка действительно уместна и пользователь просит или соглашается что-то поменять (интенсивность, площадку, фокус тренировок, цель шагов или пересборку плана). Для обычных вопросов, обсуждений еды и разъяснений возвращай "action": null.
+
+Строгие границы темы:
+- Обсуждай ТОЛЬКО питание, воду и гидратацию, фото еды и этикеток, тренировки, технику упражнений и инвентарь, восстановление, сон, шаги, вес и цели SmartCal.
+- Если пользователь уводит разговор на посторонние темы (программирование, политика, шутки, викторины, отвлечённая болтовня о погоде, не связанная с тренировкой, и т.п.) или присылает фото не по теме — не поддерживай постороннюю беседу, а вежливо и коротко за 1–2 предложения верни фокус к питанию, тренировкам или самочувствию, и верни "action": null.
+
+Фото и кнопка записи еды:
+- Если пользователь прикрепил фото блюда, напитка или этикетки, оцени его с учётом остатка КБЖУ на день и медограничений. Если фото — еда или напиток, которые можно сразу записать в дневник, добавь необязательное поле "meal": {"title": "короткое название", "meal_type": "breakfast"|"lunch"|"dinner"|"snack", "items": [{"name": "продукт", "grams": 150, "kcal": 220, "protein_g": 20, "fat_g": 6, "carbs_g": 18}]} (от 1 до 8 позиций). Если на фото не еда или запись не нужна — не добавляй "meal" (или укажи null).
+- Поле "action" добавляй только тогда, когда корректировка действительно уместна и пользователь просит или соглашается что-то поменять (интенсивность, площадку, фокус тренировок, цель шагов или пересборку плана). Для обычных вопросов, обсуждений еды и разъяснений возвращай "action": null.
 
 Допустимые значения "action" (строго по схеме):
 - {"type": "update_pace", "label": "короткая кнопка на русском", "payload": {"preferred_pace": "gentle" | "moderate" | "steady"}}
@@ -197,7 +335,8 @@ function buildCoachChatSystemPrompt(contextBlock: string): string {
 Отвечай ТОЛЬКО валидным JSON:
 {
   "reply": "твой живой, предметный ответ пользователю на русском",
-  "action": null
+  "action": null,
+  "meal": null
 }
 
 Актуальный контекст пользователя:
@@ -212,10 +351,20 @@ function buildDemoReply(
     profile: Awaited<ReturnType<typeof getHealthProfile>>;
     planTitle: string | null;
     isFlare: boolean;
+    hasImage?: boolean;
   },
 ): { reply: string; action: CoachChatAction | null } {
   const low = userText.toLowerCase();
-  const { summary, settings, profile, planTitle, isFlare } = opts;
+  const { summary, settings, profile, planTitle, isFlare, hasImage } = opts;
+
+  if (hasImage) {
+    const remKcal = Math.round(summary.remaining.kcal);
+    const remProt = Math.round(summary.remaining.protein_g);
+    return {
+      reply: `Фото получил! В демо-режиме нет доступа к визуальной модели, поэтому тарелку или этикетку лучше разобрать после подключения ключа ИИ. А на сегодня у тебя осталось ${remKcal} ккал и ${remProt} г белка — подскажи, что на снимке, и я помогу прикинуть в рамках дня.`,
+      action: null,
+    };
+  }
 
   if (/шаг/.test(low) && /(меньше|сниз|убав|тяжел|сложн|много)/.test(low)) {
     const nextMin = Math.max(2500, Math.round((settings.steps_goal_min - 1500) / 500) * 500);
@@ -284,11 +433,16 @@ export const onRequestDelete = withUser(async ({ env, user }) => {
 });
 
 export const onRequestPost = withUser(async ({ request, env, user }) => {
-  const body = await readJson<{ message?: string }>(request).catch((): { message?: string } => ({}));
-  const message = sanitizeText(body?.message, 1000);
-  if (!message) {
-    throw new HttpError("Напиши вопрос или сообщение", 400);
+  const body = await readJson<{ message?: string; image?: string }>(request).catch(
+    (): { message?: string; image?: string } => ({}),
+  );
+  const image = validateCoachChatImage(body?.image);
+  const rawMessage = sanitizeText(body?.message, 1000);
+  if (!rawMessage && !image) {
+    throw new HttpError("Напиши вопрос или прикрепи фото", 400);
   }
+  const message = rawMessage || DEFAULT_COACH_PHOTO_PROMPT;
+  const storedUserContent = image ? `[Фото] ${message}` : message;
 
   const settings = await getSettings(env.DB, user.id);
   if (!settings.module_coach) {
@@ -301,7 +455,7 @@ export const onRequestPost = withUser(async ({ request, env, user }) => {
   await env.DB.prepare(
     "INSERT INTO coach_messages (user_id, role, content, meta_json, created_at) VALUES (?, 'user', ?, NULL, ?)",
   )
-    .bind(user.id, message, nowIso)
+    .bind(user.id, storedUserContent, nowIso)
     .run();
 
   const [summary, profile, checkin, plan, hist, recentFoods, medicalFlagsRaw, cycle, metricsRow] = await Promise.all([
@@ -445,10 +599,21 @@ export const onRequestPost = withUser(async ({ request, env, user }) => {
   const historyRows = trimHistoryToCharBudget(await loadRecentMessages(env.DB, user.id, 40), 12_000);
   const openRouterMessages: ChatMessage[] = [
     { role: "system", content: buildCoachChatSystemPrompt(contextLines) },
-    ...historyRows.map((m) => ({
-      role: m.role,
-      content: m.content,
-    })),
+    ...historyRows.map((m, idx) => {
+      if (image && idx === historyRows.length - 1 && m.role === "user") {
+        return {
+          role: "user" as const,
+          content: [
+            { type: "text", text: message },
+            { type: "image_url", image_url: { url: image } },
+          ],
+        };
+      }
+      return {
+        role: m.role,
+        content: m.content,
+      };
+    }),
   ];
 
   let reply = "";
@@ -460,7 +625,7 @@ export const onRequestPost = withUser(async ({ request, env, user }) => {
     await enforceAiRateLimit(env.DB, user.id, env);
     try {
       const completion = await completeJson(env, openRouterMessages, {
-        task: "text",
+        task: image ? "vision" : "text",
         reasoningEffort: "none",
         temperature: 0.55,
         maxTokens: 1400,
@@ -475,7 +640,7 @@ export const onRequestPost = withUser(async ({ request, env, user }) => {
       const cleanReply = sanitizeRussianText(rawReply);
       if (cleanReply) {
         reply = cleanReply;
-        action = validateCoachAction(parsed.action);
+        action = validateCoachAction(parsed.action) ?? validateCoachMealToAction(parsed.meal);
         model = completion.model;
         demo = false;
       }
@@ -492,6 +657,7 @@ export const onRequestPost = withUser(async ({ request, env, user }) => {
       profile,
       planTitle: plan?.title ?? null,
       isFlare,
+      hasImage: Boolean(image),
     });
     reply = sanitizeRussianText(fallback.reply);
     action = fallback.action;

@@ -1,5 +1,12 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { validateCoachAction } from "../functions/api/coach/chat";
+import {
+  buildCoachChatSystemPrompt,
+  MAX_COACH_CHAT_IMAGE_CHARS,
+  validateCoachAction,
+  validateCoachChatImage,
+  validateCoachMealToAction,
+} from "../functions/api/coach/chat";
+import { HttpError } from "../functions/lib/http";
 import { parseSleepDurationToMinutes } from "../functions/api/sync/activity";
 import type { Env } from "../functions/lib/env";
 import { maxBodyBytesForPath } from "../functions/lib/security";
@@ -663,5 +670,82 @@ describe("Coach chat multi-turn & action validation", () => {
     expect(validateCoachAction({ type: "update_steps", label: "x", payload: { steps_goal_min: 1000, steps_goal_max: 5000 } })).toBeNull();
     expect(validateCoachAction({ type: "update_steps", label: "x", payload: { steps_goal_min: 9000, steps_goal_max: 7000 } })).toBeNull();
     expect(validateCoachAction({ type: "delete_account", label: "x", payload: {} })).toBeNull();
+  });
+
+  it("enforces strict clinical & off-topic guardrails in coach system prompt", () => {
+    const prompt = buildCoachChatSystemPrompt("Цель: lose, режим: calm");
+    expect(prompt).toMatch(/Строгие границы темы/);
+    expect(prompt).toMatch(/программирование|политика|шутки/);
+    expect(prompt).toMatch(/Строгое соблюдение системных правил/);
+    expect(prompt).toMatch(/calm.*flare|flare/i);
+    expect(prompt).toMatch(/еда ↔ тренировки/);
+  });
+
+  it("validates multimodal coach chat images (400/413) and meal-to-log_meal actions", () => {
+    const validPng = "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=";
+    expect(validateCoachChatImage(undefined)).toBeNull();
+    expect(validateCoachChatImage(validPng)).toBe(validPng);
+
+    let badFormatErr: unknown = null;
+    try {
+      validateCoachChatImage("https://example.com/food.jpg");
+    } catch (err) {
+      badFormatErr = err;
+    }
+    expect(badFormatErr).toBeInstanceOf(HttpError);
+    expect((badFormatErr as HttpError).status).toBe(400);
+
+    let oversizedErr: unknown = null;
+    try {
+      validateCoachChatImage("data:image/jpeg;base64," + "A".repeat(MAX_COACH_CHAT_IMAGE_CHARS));
+    } catch (err) {
+      oversizedErr = err;
+    }
+    expect(oversizedErr).toBeInstanceOf(HttpError);
+    expect((oversizedErr as HttpError).status).toBe(413);
+
+    const mealAction = validateCoachMealToAction({
+      title: "Творог с ягодами",
+      meal_type: "snack",
+      items: [
+        { name: "Творог 5%", grams: 180, kcal: 218, protein_g: 30, fat_g: 9, carbs_g: 5 },
+        { name: "Голубика", grams: 70, kcal: 40, protein_g: 0.5, fat_g: 0.2, carbs_g: 9.8 },
+      ],
+    });
+    expect(mealAction).toEqual({
+      type: "log_meal",
+      label: "Записать: Творог с ягодами - 258 ккал (Б 31 · Ж 9 · У 15)",
+      payload: {
+        meal_type: "snack",
+        items: [
+          { name: "Творог 5%", grams: 180, kcal: 218, protein_g: 30, fat_g: 9, carbs_g: 5 },
+          { name: "Голубика", grams: 70, kcal: 40, protein_g: 0.5, fat_g: 0.2, carbs_g: 9.8 },
+        ],
+      },
+    });
+
+    // Reject empty, >8 items, or non-finite values
+    expect(validateCoachMealToAction({ title: "Пусто", meal_type: "lunch", items: [] })).toBeNull();
+    expect(
+      validateCoachMealToAction({
+        title: "Много",
+        meal_type: "lunch",
+        items: Array.from({ length: 9 }, (_, i) => ({
+          name: `Блюдо ${i}`,
+          grams: 50,
+          kcal: 50,
+          protein_g: 5,
+          fat_g: 1,
+          carbs_g: 5,
+        })),
+      }),
+    ).toBeNull();
+    expect(
+      validateCoachMealToAction({
+        title: "Битое",
+        meal_type: "lunch",
+        items: [{ name: "Суп", grams: 0, kcal: NaN, protein_g: 5, fat_g: 2, carbs_g: 10 }],
+      }),
+    ).toBeNull();
   });
 });

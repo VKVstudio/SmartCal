@@ -102,10 +102,10 @@ export const client = {
   advice: (payload: { question?: string; force?: boolean; date?: string } = {}) =>
     api<any>("/api/coach/advice", { method: "POST", body: JSON.stringify(payload) }),
   coachChatGet: () => api<{ messages: any[] }>("/api/coach/chat"),
-  coachChatSend: (message: string) =>
+  coachChatSend: (message: string, imageDataUrl?: string | null) =>
     api<{ reply: string; action: any; messages: any[]; model: string; demo: boolean }>("/api/coach/chat", {
       method: "POST",
-      body: JSON.stringify({ message }),
+      body: JSON.stringify({ message, ...(imageDataUrl ? { image: imageDataUrl } : {}) }),
     }),
   coachChatClear: () => api<{ ok: boolean; messages: any[] }>("/api/coach/chat", { method: "DELETE" }),
   healthProfile: () => api<any>("/api/health/profile"),

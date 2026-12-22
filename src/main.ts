@@ -2,7 +2,7 @@ import "./styles.css";
 import { client, ApiError } from "./api";
 import { escapeHtml, parseGrams } from "./format";
 import { icons } from "./icons";
-import { compressImage, validateImageFile } from "./image";
+import { blobToDataUrl, compressImage, validateImageFile } from "./image";
 import {
   clearInstallDismissed,
   detectPlatform,
@@ -80,6 +80,8 @@ const state: {
   coachChatLoading: boolean;
   coachListening: boolean;
   coachDraftInput: string;
+  coachPhotoBlob: Blob | null;
+  coachPhotoPreviewUrl: string | null;
   deleteConfirmMealId: number | null;
   offline: boolean;
   syncing: boolean;
@@ -135,6 +137,8 @@ const state: {
   coachChatLoading: false,
   coachListening: false,
   coachDraftInput: "",
+  coachPhotoBlob: null,
+  coachPhotoPreviewUrl: null,
   deleteConfirmMealId: null,
   offline: typeof navigator !== "undefined" ? !navigator.onLine : false,
   syncing: false,
@@ -534,19 +538,49 @@ function scrollCoachChatToBottom() {
   });
 }
 
+function clearCoachPhotoPreview() {
+  if (state.coachPhotoPreviewUrl) URL.revokeObjectURL(state.coachPhotoPreviewUrl);
+  state.coachPhotoPreviewUrl = null;
+  state.coachPhotoBlob = null;
+}
+
+async function handleSelectedCoachPhotoFile(file: File) {
+  const invalid = validateImageFile(file);
+  if (invalid) {
+    toast(invalid);
+    return;
+  }
+  try {
+    const blob = await compressImage(file, 960, 0.76, 220_000);
+    clearCoachPhotoPreview();
+    state.coachPhotoBlob = blob;
+    state.coachPhotoPreviewUrl = URL.createObjectURL(blob);
+    render();
+    scrollCoachChatToBottom();
+  } catch (err) {
+    toast(err instanceof Error ? err.message : ru.errorGeneric);
+  }
+}
+
 async function sendCoachChatMessage(rawText: string) {
   const text = rawText.trim().slice(0, 1000);
-  if (!text || state.coachChatLoading) return;
+  const photoBlob = state.coachPhotoBlob;
+  if ((!text && !photoBlob) || state.coachChatLoading) return;
+  const optimisticContent = photoBlob
+    ? `[Фото] ${text || "Разбери это фото в контексте моей цели и дня."}`
+    : text;
   state.coachDraftInput = "";
+  clearCoachPhotoPreview();
   state.coachChatLoading = true;
   state.coachMessages = [
     ...state.coachMessages,
-    { id: Date.now(), role: "user", content: text, action: null, created_at: new Date().toISOString() },
+    { id: Date.now(), role: "user", content: optimisticContent, action: null, created_at: new Date().toISOString() },
   ];
   render();
   scrollCoachChatToBottom();
   try {
-    const res = await client.coachChatSend(text);
+    const imageDataUrl = photoBlob ? await blobToDataUrl(photoBlob) : null;
+    const res = await client.coachChatSend(text, imageDataUrl);
     if (Array.isArray(res.messages)) {
       state.coachMessages = res.messages;
     }
@@ -571,7 +605,7 @@ async function applyCoachAction(action: any) {
     return;
   }
 
-  state.aiBusyLabel = "Применяю изменение и обновляю план…";
+  state.aiBusyLabel = type === "log_meal" ? "Записываю приём в дневник…" : "Применяю изменение и обновляю план…";
   render();
   try {
     const canWorkouts = state.me?.settings?.module_workouts !== false;
@@ -648,6 +682,17 @@ async function applyCoachAction(action: any) {
       state.planToday = planRes.today ?? state.me?.today ?? state.planToday;
       state.selectedWorkoutDay = null;
       toast("План тренировок пересобран");
+    } else if (type === "log_meal") {
+      const items = Array.isArray(payload.items) ? payload.items : [];
+      if (!items.length) throw new Error("Нет блюд для записи");
+      await client.saveMeal({
+        date: state.selectedDate,
+        meal_type: payload.meal_type || "snack",
+        source: "photo",
+        items,
+      });
+      await refreshDay();
+      toast("Записано в дневник");
     }
 
     state.advice = "";
@@ -747,6 +792,7 @@ function render() {
       coachChatLoading: state.coachChatLoading,
       coachListening: state.coachListening,
       coachDraftInput: state.coachDraftInput,
+      coachPhotoPreviewUrl: state.coachPhotoPreviewUrl,
     })}
   `;
 
@@ -1047,6 +1093,7 @@ function bindShell() {
     el.addEventListener("click", (event) => {
       if (event.target === el || (event.currentTarget as HTMLElement).tagName === "BUTTON") {
         clearPhotoPreview();
+        clearCoachPhotoPreview();
         state.sheet = null;
         render();
       }
@@ -1667,6 +1714,18 @@ function bindShell() {
   app.querySelector("#coach-chat-send")?.addEventListener("click", () => {
     const val = app.querySelector<HTMLTextAreaElement>("#coach-chat-input")?.value ?? state.coachDraftInput;
     void sendCoachChatMessage(val);
+  });
+  ["#coach-chat-camera", "#coach-chat-gallery"].forEach((sel) => {
+    app.querySelector<HTMLInputElement>(sel)?.addEventListener("change", async (e) => {
+      const input = e.currentTarget as HTMLInputElement;
+      const file = input.files?.[0];
+      input.value = "";
+      if (file) await handleSelectedCoachPhotoFile(file);
+    });
+  });
+  app.querySelector("#coach-chat-photo-clear")?.addEventListener("click", () => {
+    clearCoachPhotoPreview();
+    render();
   });
   app.querySelectorAll<HTMLButtonElement>("[data-coach-prompt]").forEach((btn) => {
     btn.onclick = () => void sendCoachChatMessage(btn.dataset.coachPrompt || "");
