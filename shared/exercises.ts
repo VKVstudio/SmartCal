@@ -1595,42 +1595,106 @@ for (const ex of EXERCISES) {
   }
 }
 
-export const EXERCISE_PHOTO_WOMEN_MAP: Record<string, string> = {
+export const EXERCISE_PHOTO_WOMEN_MAP: Record<string, string | readonly string[]> = {
   gym_barbell_squat: "/visuals/fit-w/gym-barbell-squat.webp",
   gym_goblet_squat: "/visuals/fit-w/gym-goblet-squat.webp",
   gym_rdl_dumbbell: "/visuals/fit-w/gym-rdl-dumbbell.webp",
   gym_bulgarian_split_squat: "/visuals/fit-w/gym-bulgarian-split-squat.webp",
+  gym_hip_thrust: [
+    "/visuals/fit-w/gym-hip-thrust.webp",
+    "/visuals/fit-w/gym-hip-thrust-2.webp",
+  ],
   gym_leg_press: "/visuals/fit-w/gym-leg-press.webp",
   gym_leg_extension_machine: "/visuals/fit-w/gym-leg-extension.webp",
   gym_leg_curl_lying: "/visuals/fit-w/gym-leg-curl-lying.webp",
+  gym_leg_curl_seated: [
+    "/visuals/fit-w/gym-leg-curl-seated.webp",
+    "/visuals/fit-w/gym-leg-curl-seated-2.webp",
+    "/visuals/fit-w/gym-leg-curl-seated-3.webp",
+  ],
   gym_calf_raise_machine: "/visuals/fit-w/gym-calf-raise.webp",
   gym_barbell_bench_press: "/visuals/fit-w/gym-barbell-bench-press.webp",
   gym_incline_db_press: "/visuals/fit-w/gym-incline-db-press.webp",
   gym_chest_press_machine: "/visuals/fit-w/gym-chest-press-machine.webp",
   gym_pec_deck_fly: "/visuals/fit-w/gym-pec-deck-fly.webp",
   gym_dips_machine: "/visuals/fit-w/gym-dips-machine.webp",
+  gym_lat_pulldown: [
+    "/visuals/fit-w/gym-lat-pulldown.webp",
+    "/visuals/fit-w/gym-lat-pulldown-2.webp",
+    "/visuals/fit-w/gym-lat-pulldown-3.webp",
+  ],
   gym_seated_row_machine: "/visuals/fit-w/gym-seated-row-machine.webp",
   incline_dumbbell_row: "/visuals/fit-w/gym-incline-db-row.webp",
   gym_assisted_pullup: "/visuals/fit-w/gym-assisted-pullup.webp",
-  gym_overhead_db_press: "/visuals/fit-w/gym-overhead-db-press.webp",
+  gym_back_extension: [
+    "/visuals/fit-w/gym-back-extension.webp",
+    "/visuals/fit-w/gym-back-extension-2.webp",
+    "/visuals/fit-w/gym-back-extension-3.webp",
+  ],
+  gym_overhead_db_press: [
+    "/visuals/fit-w/gym-overhead-db-press-2.webp",
+    "/visuals/fit-w/gym-overhead-db-press-3.webp",
+    "/visuals/fit-w/gym-overhead-db-press-4.webp",
+  ],
   gym_lateral_raise: "/visuals/fit-w/gym-lateral-raise.webp",
-  gym_biceps_curl: "/visuals/fit-w/gym-biceps-curl.webp",
-  gym_hammer_curl: "/visuals/fit-w/gym-hammer-curl.webp",
-  gym_cable_crunch: "/visuals/fit-w/gym-cable-crunch.webp",
+  gym_rear_delt_fly: "/visuals/fit-w/gym-rear-delt-fly.webp",
+  gym_face_pull: [
+    "/visuals/fit-w/gym-face-pull.webp",
+    "/visuals/fit-w/gym-face-pull-2.webp",
+    "/visuals/fit-w/gym-face-pull-3.webp",
+  ],
+  gym_biceps_curl: [
+    "/visuals/fit-w/gym-biceps-curl-2.webp",
+    "/visuals/fit-w/gym-biceps-curl-3.webp",
+    "/visuals/fit-w/gym-biceps-curl-4.webp",
+  ],
+  gym_hammer_curl: [
+    "/visuals/fit-w/gym-hammer-curl-2.webp",
+    "/visuals/fit-w/gym-hammer-curl-3.webp",
+    "/visuals/fit-w/gym-hammer-curl-4.webp",
+  ],
+  gym_triceps_rope_pushdown: "/visuals/fit-w/gym-triceps-rope-pushdown.webp",
+  gym_cable_crunch: [
+    "/visuals/fit-w/gym-cable-crunch-2.webp",
+    "/visuals/fit-w/gym-cable-crunch-3.webp",
+  ],
+  gym_pallof_press: [
+    "/visuals/fit-w/gym-pallof-press.webp",
+    "/visuals/fit-w/gym-pallof-press-2.webp",
+    "/visuals/fit-w/gym-pallof-press-3.webp",
+  ],
   ma_hip_mobility_90_90: "/visuals/fit-w/ma-hip-90-90.webp",
   ma_cossack_shift_controlled: "/visuals/fit-w/ma-cossack-shift.webp",
   ma_single_leg_rdl_reach: "/visuals/fit-w/ma-single-leg-rdl.webp",
-  ma_thoracic_rotation_open: "/visuals/fit-w/ma-thoracic-rotation.webp",
+  ma_thoracic_rotation_open: [
+    "/visuals/fit-w/ma-thoracic-rotation-2.webp",
+    "/visuals/fit-w/ma-thoracic-rotation-3.webp",
+    "/visuals/fit-w/ma-thoracic-rotation-4.webp",
+  ],
   ma_ankle_footwork_hops_low: "/visuals/fit-w/ma-footwork.webp",
 };
 
-export const EXERCISE_PHOTO_MEN_MAP: Record<string, string> = {
+export const EXERCISE_PHOTO_MEN_MAP: Record<string, string | readonly string[]> = {
   gym_barbell_squat: "/visuals/fit-m/gym-barbell-squat.webp",
+  gym_goblet_squat: [
+    "/visuals/fit-m/gym-goblet-squat.webp",
+    "/visuals/fit-m/gym-goblet-squat-2.webp",
+    "/visuals/fit-m/gym-goblet-squat-3.webp",
+  ],
   gym_rdl_dumbbell: "/visuals/fit-m/gym-rdl-dumbbell.webp",
   gym_bulgarian_split_squat: "/visuals/fit-m/gym-bulgarian-split-squat.webp",
+  gym_hip_thrust: [
+    "/visuals/fit-m/gym-hip-thrust.webp",
+    "/visuals/fit-m/gym-hip-thrust-2.webp",
+  ],
   gym_leg_press: "/visuals/fit-m/gym-leg-press.webp",
   gym_leg_extension_machine: "/visuals/fit-m/gym-leg-extension.webp",
   gym_leg_curl_lying: "/visuals/fit-m/gym-leg-curl-lying.webp",
+  gym_leg_curl_seated: [
+    "/visuals/fit-m/gym-leg-curl-seated.webp",
+    "/visuals/fit-m/gym-leg-curl-seated-2.webp",
+    "/visuals/fit-m/gym-leg-curl-seated-3.webp",
+  ],
   gym_calf_raise_machine: "/visuals/fit-m/gym-calf-raise.webp",
   gym_barbell_bench_press: "/visuals/fit-m/gym-barbell-bench-press.webp",
   gym_incline_db_press: "/visuals/fit-m/gym-incline-db-press.webp",
@@ -1639,26 +1703,89 @@ export const EXERCISE_PHOTO_MEN_MAP: Record<string, string> = {
   gym_dips_machine: "/visuals/fit-m/gym-dips-machine.webp",
   gym_lat_pulldown: "/visuals/fit-m/gym-lat-pulldown.webp",
   gym_seated_row_machine: "/visuals/fit-m/gym-seated-row-machine.webp",
+  gym_chest_supported_row: [
+    "/visuals/fit-m/gym-chest-supported-row.webp",
+    "/visuals/fit-m/gym-chest-supported-row-2.webp",
+  ],
   incline_dumbbell_row: "/visuals/fit-m/gym-incline-db-row.webp",
   gym_assisted_pullup: "/visuals/fit-m/gym-assisted-pullup.webp",
-  gym_overhead_db_press: "/visuals/fit-m/gym-overhead-db-press.webp",
+  gym_back_extension: [
+    "/visuals/fit-m/gym-back-extension.webp",
+    "/visuals/fit-m/gym-back-extension-2.webp",
+  ],
+  gym_overhead_db_press: [
+    "/visuals/fit-m/gym-overhead-db-press-2.webp",
+    "/visuals/fit-m/gym-overhead-db-press-3.webp",
+    "/visuals/fit-m/gym-overhead-db-press-4.webp",
+  ],
+  gym_lateral_raise: [
+    "/visuals/fit-m/gym-lateral-raise.webp",
+    "/visuals/fit-m/gym-lateral-raise-2.webp",
+    "/visuals/fit-m/gym-lateral-raise-3.webp",
+  ],
+  gym_rear_delt_fly: "/visuals/fit-m/gym-rear-delt-fly.webp",
   gym_biceps_curl: "/visuals/fit-m/gym-biceps-curl.webp",
   gym_hammer_curl: "/visuals/fit-m/gym-hammer-curl.webp",
-  gym_cable_crunch: "/visuals/fit-m/gym-cable-crunch.webp",
+  gym_triceps_rope_pushdown: [
+    "/visuals/fit-m/gym-triceps-rope-pushdown.webp",
+    "/visuals/fit-m/gym-triceps-rope-pushdown-2.webp",
+    "/visuals/fit-m/gym-triceps-rope-pushdown-3.webp",
+  ],
+  gym_cable_crunch: [
+    "/visuals/fit-m/gym-cable-crunch-2.webp",
+    "/visuals/fit-m/gym-cable-crunch-3.webp",
+    "/visuals/fit-m/gym-cable-crunch-4.webp",
+  ],
+  gym_pallof_press: [
+    "/visuals/fit-m/gym-pallof-press.webp",
+    "/visuals/fit-m/gym-pallof-press-2.webp",
+  ],
+  gym_captains_chair_knee_raise: "/visuals/fit-m/gym-captains-chair-knee-raise.webp",
   ma_hip_mobility_90_90: "/visuals/fit-m/ma-hip-90-90.webp",
   ma_cossack_shift_controlled: "/visuals/fit-m/ma-cossack-shift.webp",
   ma_single_leg_rdl_reach: "/visuals/fit-m/ma-single-leg-rdl.webp",
-  ma_thoracic_rotation_open: "/visuals/fit-m/ma-thoracic-rotation.webp",
+  ma_thoracic_rotation_open: [
+    "/visuals/fit-m/ma-thoracic-rotation-2.webp",
+    "/visuals/fit-m/ma-thoracic-rotation-3.webp",
+    "/visuals/fit-m/ma-thoracic-rotation-4.webp",
+  ],
   ma_ankle_footwork_hops_low: "/visuals/fit-m/ma-footwork.webp",
   home_pullup_or_inv_row: "/visuals/fit-m/home-pullup.webp",
 };
 
-export function getExerciseImage(ex: ExerciseItem, userSex?: string | null): string | undefined {
-  if (userSex === "male" && EXERCISE_PHOTO_WOMEN_MAP[ex.id]) {
-    return EXERCISE_PHOTO_WOMEN_MAP[ex.id];
-  }
-  if (userSex === "female" && EXERCISE_PHOTO_MEN_MAP[ex.id]) {
-    return EXERCISE_PHOTO_MEN_MAP[ex.id];
+/** Returns all sex-matched photo variant URLs for an exercise, or `[]`. */
+export function getExerciseImages(exId: string, userSex?: string | null): string[] {
+  const map =
+    userSex === "male"
+      ? EXERCISE_PHOTO_WOMEN_MAP
+      : userSex === "female"
+        ? EXERCISE_PHOTO_MEN_MAP
+        : undefined;
+  const entry = map?.[exId];
+  if (!entry) return [];
+  return typeof entry === "string" ? [entry] : [...entry];
+}
+
+/** Returns a single sex-matched photo URL (picking deterministically when `variantSeed` is provided) or falls back to `ex.image`. */
+export function getExerciseImage(
+  ex: ExerciseItem,
+  userSex?: string | null,
+  variantSeed?: number,
+): string | undefined {
+  const map =
+    userSex === "male"
+      ? EXERCISE_PHOTO_WOMEN_MAP
+      : userSex === "female"
+        ? EXERCISE_PHOTO_MEN_MAP
+        : undefined;
+  const entry = map?.[ex.id];
+  if (typeof entry === "string") return entry;
+  if (entry && entry.length > 0) {
+    const idx =
+      variantSeed != null && Number.isFinite(variantSeed)
+        ? Math.abs(Math.floor(variantSeed)) % entry.length
+        : Math.floor(Math.random() * entry.length);
+    return entry[idx];
   }
   return ex.image;
 }

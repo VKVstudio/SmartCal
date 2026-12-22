@@ -63,6 +63,7 @@ const state: {
   adviceLoading: boolean;
   adviceCached: boolean;
   sheet: SheetType;
+  sheetVariantSeed: number;
   photoMode: "auto" | "plate" | "label";
   photoComment: string;
   photoBlob: Blob | null;
@@ -110,6 +111,7 @@ const state: {
   adviceLoading: false,
   adviceCached: false,
   sheet: null,
+  sheetVariantSeed: 0,
   photoMode: "auto",
   photoComment: "",
   photoBlob: null,
@@ -534,6 +536,7 @@ function render() {
       settings: state.me?.settings,
       userSex: state.me?.user?.sex,
       exerciseRef: state.exerciseRef,
+      variantSeed: state.sheetVariantSeed,
       fractionPct: state.fractionPct,
     })}
   `;
@@ -802,6 +805,9 @@ function bindShell() {
       const kind = btn.dataset.open;
       if (kind === "favorites") {
         state.favorites = (await client.favorites().catch(() => ({ favorites: [] }))).favorites || [];
+      }
+      if (kind === "exercise") {
+        state.sheetVariantSeed = Math.floor(Math.random() * 1_000_000);
       }
       state.sheet = kind as SheetType;
       render();
@@ -1662,6 +1668,7 @@ function bindShell() {
         dayIndex: btn.dataset.dayIndex != null ? Number(btn.dataset.dayIndex) : undefined,
         itemId: btn.dataset.itemId || undefined,
       };
+      state.sheetVariantSeed = Math.floor(Math.random() * 1_000_000);
       state.sheet = "exercise";
       render();
     };

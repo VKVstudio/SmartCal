@@ -42,6 +42,7 @@ export function sheetView(state: {
   settings?: any;
   userSex?: string | null;
   exerciseRef?: { exerciseId?: string; title?: string; weekStart?: string; dayIndex?: number; itemId?: string } | null;
+  variantSeed?: number;
   fractionPct: number;
 }) {
   if (state.aiBusyLabel) {
@@ -66,7 +67,7 @@ export function sheetView(state: {
   if (state.sheet === "review") return reviewSheet(state);
   if (state.sheet === "favorites") return favoritesSheet(state.favorites);
   if (state.sheet === "boosters") return boostersSheet(state.summary, state.healthProfile, state.settings);
-  if (state.sheet === "exercise") return exerciseSheet(state.exerciseRef, state.healthProfile, state.settings, state.userSex);
+  if (state.sheet === "exercise") return exerciseSheet(state.exerciseRef, state.healthProfile, state.settings, state.userSex, state.variantSeed);
 
   if (state.sheet === "photo") {
     return `
@@ -341,6 +342,7 @@ function exerciseSheet(
   healthProfile: any,
   settings?: any,
   userSex?: string | null,
+  variantSeed?: number,
 ) {
   const ex = findExerciseById(ref?.exerciseId) || (ref?.title ? findExerciseByTitle(ref.title) : undefined);
   if (!ex) {
@@ -362,7 +364,7 @@ function exerciseSheet(
   const swapId = ex.saferId || ex.easierId;
   const swapEx = swapId ? findExerciseById(swapId) : undefined;
   const safetyNote = med?.workoutRules?.[0] || "";
-  const exerciseImg = getExerciseImage(ex, userSex);
+  const exerciseImg = getExerciseImage(ex, userSex, variantSeed);
   const imgKindClass = exerciseImg && /\/fit-[wm]\//.test(exerciseImg) ? "is-photo" : "is-diagram";
 
   return `
