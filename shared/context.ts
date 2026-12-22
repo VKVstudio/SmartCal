@@ -4,9 +4,10 @@ import type {
   HealthCheckin,
   HealthProfile,
   HealthState,
+  Sex,
   TrainingVenue,
 } from "./types";
-import type { MedicalGuidance } from "./medical-rules";
+import { formatMedicalGuidanceForPrompt, type MedicalGuidance } from "./medical-rules";
 import { energyDensity, proteinDensity } from "./nutrition";
 
 /**
@@ -158,16 +159,55 @@ export interface WorkoutPlannerContextInput {
   weatherSummary?: string;
   recoveryMetrics?: string;
   cycleNote?: string;
+  sex?: Sex | null;
   safeExerciseIds?: string[];
+  safeExercises?: Array<{
+    id: string;
+    title: string;
+    kind: string;
+    params: { sets: string; reps: string };
+  }>;
 }
 
+const EQUIPMENT_PROMPT_LABEL: Record<string, string> = {
+  walking_only: "только ходьба",
+  home_bodyweight: "дом, свой вес",
+  home_gear: "домашний инвентарь",
+  gym: "тренажёрный зал",
+  home: "дома",
+};
+
+const FITNESS_PROMPT_LABEL: Record<string, string> = {
+  beginner: "новичок",
+  intermediate: "средний",
+  advanced: "продвинутый",
+};
+
+const PACE_PROMPT_LABEL: Record<string, string> = {
+  gentle: "Лайт (восстановление)",
+  moderate: "Рабочий (обычный)",
+  steady: "На максимум (прогресс)",
+};
+
 export function buildWorkoutPlannerPrompt(input: WorkoutPlannerContextInput): string {
+  const medBlock = formatMedicalGuidanceForPrompt(input.medicalGuidance, "workout");
+  const catalogLines = input.safeExercises?.length
+    ? input.safeExercises.map((e) => `${e.id} — ${e.title} [${e.kind}, ${e.params.sets}, ${e.params.reps}]`).join("\n")
+    : "";
   const lines = [
     `Неделя с ${input.weekStart}.`,
     `Цель: ${GOAL_LABEL[input.goalMode] || GOAL_LABEL.maintain}.`,
     input.goalDetail ? `Конкретная цель пользователя: ${input.goalDetail}.` : "",
     `Состояние здоровья: ${input.healthState === "flare" ? "обострение (только щадящий режим)" : "спокойно"}.`,
     `Предпочитаемая площадка: ${input.venue}.`,
+    input.profile.equipment ? `Инвентарь: ${EQUIPMENT_PROMPT_LABEL[input.profile.equipment] || input.profile.equipment}.` : "",
+    input.profile.fitness_level
+      ? `Уровень подготовки: ${FITNESS_PROMPT_LABEL[input.profile.fitness_level] || input.profile.fitness_level}.`
+      : "",
+    input.profile.preferred_pace
+      ? `Предпочитаемый темп: ${PACE_PROMPT_LABEL[input.profile.preferred_pace] || input.profile.preferred_pace}.`
+      : "",
+    input.sex ? `Пол: ${input.sex === "male" ? "мужчина" : input.sex === "female" ? "женщина" : "другой"}.` : "",
     `Дневная цель шагов: ${input.stepsGoalMin}-${input.stepsGoalMax}.`,
     input.avgKcal7d != null ? `Среднее за 7 дней: ${Math.round(input.avgKcal7d)} ккал, ${Math.round(input.avgProtein7d ?? 0)} г белка.` : "",
     input.avgSteps != null ? `Средние шаги: ${Math.round(input.avgSteps)}.` : "",
@@ -180,7 +220,12 @@ export function buildWorkoutPlannerPrompt(input: WorkoutPlannerContextInput): st
     input.cycleNote ? `Фаза цикла: ${input.cycleNote}.` : "",
     input.profile.constraints_notes?.trim() ? `Спорт, график и заметки режима: ${input.profile.constraints_notes.trim()}.` : "",
     input.profile.injuries?.trim() ? `Ограничения / особенности опорно-двигательного аппарата: ${input.profile.injuries.trim()}.` : "",
-    input.safeExerciseIds?.length ? `Разрешённые exercise_id: ${input.safeExerciseIds.join(", ")}.` : "",
+    medBlock || "",
+    catalogLines
+      ? `Разрешённые упражнения (используй точные exercise_id):\n${catalogLines}`
+      : input.safeExerciseIds?.length
+        ? `Разрешённые exercise_id: ${input.safeExerciseIds.join(", ")}.`
+        : "",
   ];
   return lines.filter(Boolean).join("\n");
 }

@@ -91,7 +91,14 @@ export const onRequestPost = withUser(async ({ env, user }) => {
         profile: ctx.profile,
         medicalGuidance: ctx.medicalGuidance,
         cycleNote: ctx.cyclePhaseLabel,
+        sex: user.sex,
         safeExerciseIds: safeExercises.map((e) => e.id),
+        safeExercises: safeExercises.map((e) => ({
+          id: e.id,
+          title: e.title,
+          kind: e.kind,
+          params: { sets: e.params.sets, reps: e.params.reps },
+        })),
       });
       const completion = await completeJson(
         env,
@@ -99,7 +106,7 @@ export const onRequestPost = withUser(async ({ env, user }) => {
           { role: "system", content: WORKOUT_PLANNER_SYSTEM_PROMPT },
           { role: "user", content: userPrompt },
         ],
-        { task: "text", temperature: 0.3, maxTokens: 1600 },
+        { task: "text", temperature: 0.25, maxTokens: 3400, reasoningEffort: "low" },
       );
       plan = parseWorkoutPlan(completion.json, weekStart, ctx);
       model = completion.model;

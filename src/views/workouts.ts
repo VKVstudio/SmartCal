@@ -11,6 +11,19 @@ const KIND_LABELS: Record<string, string> = {
   cardio: "Бодрый темп",
 };
 
+const VENUE_PILLS: Array<{ id: "gym" | "home" | "outdoor" | "mixed"; label: string }> = [
+  { id: "gym", label: "Зал" },
+  { id: "home", label: "Дома" },
+  { id: "outdoor", label: "Улица / шаги" },
+  { id: "mixed", label: "Смешанный" },
+];
+
+const PACE_PILLS: Array<{ id: "gentle" | "moderate" | "steady"; label: string }> = [
+  { id: "gentle", label: "Лайт" },
+  { id: "moderate", label: "Рабочий" },
+  { id: "steady", label: "На максимум" },
+];
+
 export function workoutsView(state: {
   plan: any;
   planToday?: string | null;
@@ -18,6 +31,8 @@ export function workoutsView(state: {
   summary: any;
   weather?: any;
   dayOverride?: any;
+  healthProfile?: any;
+  preferredPace?: string | null;
 }) {
   const s = state.me?.settings;
   if (s && !s.module_workouts) {
@@ -43,6 +58,7 @@ export function workoutsView(state: {
   const venueKey = ["home", "gym", "outdoor"].includes(s?.training_venue) ? s.training_venue : "outdoor";
   const venueImg = dayOverride ? "/visuals/workout-home.webp" : `/visuals/workout-${venueKey}.webp`;
   const isFlare = effSteps.isFlare;
+  const activePace = state.preferredPace || state.healthProfile?.preferred_pace || state.me?.health_profile?.preferred_pace || "moderate";
   const planSummaryNorm = String(plan?.summary || "").replace(/\u00A0/g, " ");
   const rangeNorm = formatRuRange(s?.steps_goal_min ?? 7000, s?.steps_goal_max ?? 10000).replace(/\u00A0/g, " ");
   const planStale =
@@ -52,6 +68,20 @@ export function workoutsView(state: {
 
   return `
     <div class="bento anim-in">
+      <section class="span-12 venue-switcher-card" role="group" aria-label="Площадка и режим тренировок">
+        <div class="venue-pills">
+          ${VENUE_PILLS.map((v) => {
+            const active = (s?.training_venue || "mixed") === v.id;
+            return `<button type="button" class="venue-pill ${active ? "on" : ""}" aria-pressed="${active}" data-venue-switch="${v.id}">${v.label}</button>`;
+          }).join("")}
+        </div>
+        <div class="pace-pills" role="group" aria-label="Интенсивность тренировок">
+          ${PACE_PILLS.map((p) => {
+            const active = activePace === p.id;
+            return `<button type="button" class="pace-pill ${active ? "on" : ""}" aria-pressed="${active}" data-pace-switch="${p.id}">${p.label}</button>`;
+          }).join("")}
+        </div>
+      </section>
       <section class="card span-12 stack hero-soft hero-media-card">
         <div class="workouts-hero-top">
           <div class="bento-media-banner">
@@ -89,13 +119,13 @@ export function workoutsView(state: {
                  </div>
                  ${
                    dayOverride
-                     ? `<button type="button" class="btn sm ghost" data-weather-override="clear">Вернуть план</button>`
-                     : `<button type="button" class="btn sm secondary" data-weather-override="indoor_ice">Не иду на улицу / гололёд</button>`
+                     ? `<button type="button" class="btn sm ghost wrap-btn" data-weather-override="clear">Вернуть план</button>`
+                     : `<button type="button" class="btn sm secondary wrap-btn" data-weather-override="indoor_ice">Не иду на улицу / гололёд</button>`
                  }
                </div>`
             : `<div class="weather-bar spread wrap-gap">
                  <span class="tiny muted">Если сегодня плохая погода или гололёд, можно переключить день на домашний блок.</span>
-                 <button type="button" class="btn sm secondary" data-weather-override="indoor_ice">Не иду на улицу / гололёд</button>
+                 <button type="button" class="btn sm secondary wrap-btn" data-weather-override="indoor_ice">Не иду на улицу / гололёд</button>
                </div>`
         }
         <details class="rules-accordion" id="week-rules-accordion" ${rulesSeen ? "" : "open"}>

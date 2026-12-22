@@ -273,7 +273,7 @@ export function todayView(state: {
           <h3 class="row">${icons.heart(18)}<span>${ru.checkin}</span></h3>
           ${state.checkin ? `<span class="status-pill ok">Отмечено</span>` : ""}
         </div>
-        ${checkinForm(state.checkin)}
+        ${checkinForm(state.checkin, s)}
       </section>
 
       <!-- Coach Card (toggleable) -->
@@ -431,8 +431,18 @@ function mealCard(meal: any, isToday: boolean, deleteConfirmId: number | null) {
     </article>`;
 }
 
-function checkinForm(checkin: any) {
-  const c = checkin || { energy: 3, mood: 3, sleep_hours: 7, soreness: 1 };
+function checkinForm(checkin: any, summary?: any) {
+  const c = checkin || { energy: 3, mood: 3, sleep_hours: null, soreness: 1 };
+  const hasManualSleep = checkin?.sleep_hours != null;
+  const fromDailyMetrics = summary?.sleep_minutes != null && Number(summary.sleep_minutes) > 0;
+  const trackerSleepHours = fromDailyMetrics
+    ? Math.round((Number(summary.sleep_minutes) / 60) * 10) / 10
+    : !hasManualSleep && summary?.sleep_hours != null && Number(summary.sleep_hours) > 0
+      ? Number(summary.sleep_hours)
+      : null;
+  const sleepInputValue = hasManualSleep
+    ? checkin.sleep_hours
+    : (trackerSleepHours ?? (checkin ? "" : 7));
   return `
     <form id="checkin-form" class="stack">
       <div class="score-block">
@@ -451,8 +461,11 @@ function checkinForm(checkin: any) {
         <div class="scores">${scoreBtns("soreness", c.soreness ?? 1)}</div>
       </div>
       <label class="field-label">
-        <span>${ru.sleep}</span>
-        <input class="field tnum" name="sleep_hours" value="${c.sleep_hours ?? ""}" inputmode="decimal" placeholder="7.5" />
+        <div class="spread wrap-gap">
+          <span>${ru.sleep}</span>
+          ${fromDailyMetrics && trackerSleepHours != null ? `<span class="muted tiny tnum">из трекера: ${trackerSleepHours.toFixed(1)} ч</span>` : ""}
+        </div>
+        <input class="field tnum" name="sleep_hours" value="${sleepInputValue ?? ""}" inputmode="decimal" placeholder="7.5" />
       </label>
       <input type="hidden" name="energy" value="${c.energy}" />
       <input type="hidden" name="mood" value="${c.mood}" />

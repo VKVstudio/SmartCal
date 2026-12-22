@@ -8,11 +8,16 @@ import { buildDayCoachPrompt } from "../shared/context";
 describe("phase 2 prompts, health states, goals, nutrition metrics", () => {
   it("distinguishes calm vs flare state in medical rules", () => {
     const hemoCalm = analyzeMedicalProfile("геморрой в ремиссии", "", "", "calm");
-    expect(hemoCalm.flags.noValsalva).toBe(true);
+    expect(hemoCalm.flags.flareMode).toBe(false);
+    expect(hemoCalm.flags.noValsalva).toBe(false);
     expect(hemoCalm.flags.noStraining).toBe(false);
+    expect(hemoCalm.flags.noAxialLoad).toBe(false);
+    expect(hemoCalm.flags.noDeepSquatDeadlift).toBe(false);
     expect(hemoCalm.flags.noSaddle).toBe(false);
 
     const hemoFlare = analyzeMedicalProfile("геморрой в ремиссии", "", "", "flare");
+    expect(hemoFlare.flags.flareMode).toBe(true);
+    expect(hemoFlare.flags.noValsalva).toBe(true);
     expect(hemoFlare.flags.noStraining).toBe(true);
     expect(hemoFlare.flags.noAxialLoad).toBe(true);
     expect(hemoFlare.flags.noDeepSquatDeadlift).toBe(true);
@@ -33,6 +38,17 @@ describe("phase 2 prompts, health states, goals, nutrition metrics", () => {
     expect(ms.flags.heatSensitive).toBe(true);
     expect(ms.flags.fatigable).toBe(true);
     expect(ms.flags.noOverheating).toBe(true);
+
+    const msRemissionCalm = analyzeMedicalProfile("рассеянный склероз, полная клиническая ремиссия", "", "", "calm");
+    expect(msRemissionCalm.flags.heatSensitive).toBe(true);
+    expect(msRemissionCalm.flags.noOverheating).toBe(false);
+    expect(msRemissionCalm.flags.fatigable).toBe(false);
+    expect(msRemissionCalm.flags.flareMode).toBe(false);
+
+    const msRemissionFlare = analyzeMedicalProfile("рассеянный склероз, полная клиническая ремиссия", "", "", "flare");
+    expect(msRemissionFlare.flags.noOverheating).toBe(true);
+    expect(msRemissionFlare.flags.fatigable).toBe(true);
+    expect(msRemissionFlare.flags.flareMode).toBe(true);
   });
 
   it("filters top-ups when fat remaining < 5g and never writes 0 g fat", () => {
@@ -148,10 +164,25 @@ describe("phase 2 prompts, health states, goals, nutrition metrics", () => {
     expect(valeriiPlan.daily_delta_kcal).toBeLessThanOrEqual(-500);
     expect(valeriiPlan.daily_delta_kcal).toBeGreaterThanOrEqual(-600);
     expect(valeriiPlan.pace_warning).toBeNull();
-    expect(valeriiPlan.recommended_steps_min).toBe(5500);
-    expect(valeriiPlan.recommended_steps_max).toBe(8000);
+    expect(valeriiPlan.recommended_steps_min).toBe(7000);
+    expect(valeriiPlan.recommended_steps_max).toBe(10000);
     expect(valeriiPlan.health_adjustments.some((a) => a.includes("+200 мл"))).toBe(true);
     expect(formatGoalTargetSummary({ goalMode: "lose", currentWeightKg: 105, targetWeightKg: 95, targetMonths: 4.5 })).toContain("105 → 95 кг");
+
+    const valeriiFlarePlan = calculateMifflinTargets({
+      sex: "male",
+      age: 41,
+      height_cm: 178,
+      weight_kg: 105,
+      activity_level: "sedentary",
+      goal_mode: "lose",
+      target_weight_kg: 95,
+      target_months: 4.5,
+      medical_flags: { heatSensitive: true, noValsalva: true },
+      health_state: "flare",
+    });
+    expect(valeriiFlarePlan.recommended_steps_min).toBe(3500);
+    expect(valeriiFlarePlan.recommended_steps_max).toBe(6000);
 
     const tooFast = calculateMifflinTargets({
       sex: "male",

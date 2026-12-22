@@ -11,6 +11,7 @@ import { recentFoodNames } from "../../lib/store";
 
 const MAX_IMAGE_BYTES = 2_000_000;
 const MAX_DATA_URL_LEN = Math.ceil((MAX_IMAGE_BYTES * 4) / 3) + 128;
+const MAX_JSON_PHOTO_BYTES = 8 * 1024 * 1024;
 
 function bytesToDataUrl(bytes: Uint8Array, mime: string): string {
   let binary = "";
@@ -35,7 +36,7 @@ async function readPhotoRequest(request: Request): Promise<{ images: string[]; c
       images?: string[];
       comment?: string;
       mode?: string;
-    }>(request);
+    }>(request, MAX_JSON_PHOTO_BYTES);
     const images = collectImagePayloads(body.image, body.images);
     if (!images.length) throw new HttpError("Прикрепите фото", 400);
     for (const image of images) {

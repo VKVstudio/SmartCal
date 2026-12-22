@@ -15,13 +15,15 @@ export interface ActivityPayload {
   resting_hr?: number | null;
   stress_score?: number | null;
   sleep_minutes?: number | null;
+  sleep_hours?: number | string | null;
   sleep_duration?: string | number | null;
   sleep_quality?: number | null;
   source?: string;
 }
 
 /**
- * Parses MacroDroid stopwatch strings ("HH:MM:SS", "MM:SS") or raw seconds into rounded minutes.
+ * Parses MacroDroid stopwatch strings ("HH:MM:SS.mmm", "MM:SS.mmm"),
+ * duration strings ("7h 30m", "7ч 30м", "7 ч 30 мин"), or raw seconds into rounded minutes.
  */
 export function parseSleepDurationToMinutes(raw: unknown): number | null {
   if (raw == null) return null;
@@ -32,22 +34,43 @@ export function parseSleepDurationToMinutes(raw: unknown): number | null {
   }
   const s = String(raw).trim();
   if (!s) return null;
-  const hms = s.match(/^(\d+):(\d{1,2}):(\d{1,2})$/);
+  const hms = s.match(/^(\d{1,2})\s*:\s*(\d{1,2})\s*:\s*(\d{1,2}(?:[.,]\d+)?)$/);
   if (hms) {
-    const mins = Math.round(Number(hms[1]) * 60 + Number(hms[2]) + Number(hms[3]) / 60);
-    return mins >= 0 && mins <= 1080 ? mins : null;
+    const h = Number(hms[1]);
+    const m = Number(hms[2]);
+    const sec = Number(hms[3].replace(",", "."));
+    const mins = Math.round(h * 60 + m + sec / 60);
+    return Number.isFinite(mins) && mins >= 0 && mins <= 1080 ? mins : null;
   }
-  const ms = s.match(/^(\d{1,3}):(\d{1,2})$/);
+  const ms = s.match(/^(\d{1,4})\s*:\s*(\d{1,2}(?:[.,]\d+)?)$/);
   if (ms) {
-    const mins = Math.round(Number(ms[1]) + Number(ms[2]) / 60);
-    return mins >= 0 && mins <= 1080 ? mins : null;
+    const m = Number(ms[1]);
+    const sec = Number(ms[2].replace(",", "."));
+    const mins = Math.round(m + sec / 60);
+    return Number.isFinite(mins) && mins >= 0 && mins <= 1080 ? mins : null;
   }
-  const numeric = Number(s.replace(",", "."));
+  const hmText = s.match(
+    /^(?:(\d+(?:[.,]\d+)?)\s*(?:h|hr|hrs|hour|hours|ч|час(?:а|ов)?))?\s*(?:(\d+(?:[.,]\d+)?)\s*(?:m|min|mins|minute|minutes|м|мин(?:ут(?:а|ы)?)?))?$/iu,
+  );
+  if (hmText && (hmText[1] != null || hmText[2] != null)) {
+    const hours = hmText[1] != null ? Number(hmText[1].replace(",", ".")) : 0;
+    const minsPart = hmText[2] != null ? Number(hmText[2].replace(",", ".")) : 0;
+    const total = Math.round(hours * 60 + minsPart);
+    return Number.isFinite(total) && total >= 0 && total <= 1080 ? total : null;
+  }
+  const numeric = Number(s.replace(/\s+/g, "").replace(",", "."));
   if (Number.isFinite(numeric) && numeric >= 0) {
     const mins = Math.round(numeric / 60);
     return mins <= 1080 ? mins : null;
   }
   return null;
+}
+
+export function parseSleepHoursToMinutes(raw: unknown): number | null {
+  if (raw == null || raw === "") return null;
+  const n = typeof raw === "number" ? raw : Number(String(raw).trim().replace(/\s+/g, "").replace(",", "."));
+  if (!Number.isFinite(n) || n < 0.3 || n > 18) return null;
+  return Math.round(n * 60);
 }
 
 export function computeSleepSessionMinutes(
@@ -95,7 +118,10 @@ export async function upsertActivityMetrics(
   const active_minutes = clampOpt(body.active_minutes, 0, 720);
   const resting_hr = clampOpt(body.resting_hr, 30, 150);
   const stress_score = clampOpt(body.stress_score, 0, 100);
-  const sleep_minutes = clampOpt(body.sleep_minutes, 0, 1080) ?? parseSleepDurationToMinutes(body.sleep_duration);
+  const sleep_minutes =
+    clampOpt(body.sleep_minutes, 0, 1080) ??
+    parseSleepHoursToMinutes(body.sleep_hours) ??
+    parseSleepDurationToMinutes(body.sleep_duration);
   const sleep_quality = clampOpt(body.sleep_quality, 1, 5);
   const source = typeof body.source === "string" && body.source.trim() ? body.source.trim().slice(0, 40) : defaultSource;
 
@@ -222,17 +248,32 @@ export const onRequestPost: PagesFunction<Env> = async ({ request, env }) => {
           .bind(nowIso, userId)
           .run();
 
-        const minutes = computeSleepSessionMinutes(st?.started_at, nowMs, st?.paused_ms ?? 0, st?.paused_at ?? null);
+        const computedMinutes = computeSleepSessionMinutes(st?.started_at, nowMs, st?.paused_ms ?? 0, st?.paused_at ?? null);
+        const fallbackMinutes =
+          clampOpt(body.sleep_minutes, 20, 1080) ??
+          parseSleepHoursToMinutes(body.sleep_hours) ??
+          parseSleepDurationToMinutes(body.sleep_duration ?? body.value1 ?? body.value2);
+        const minutes = computedMinutes >= 20 ? computedMinutes : fallbackMinutes ?? computedMinutes;
         if (minutes >= 20 && minutes <= 1080) {
+          const existingRow = await env.DB.prepare(
+            "SELECT sleep_minutes FROM daily_metrics WHERE user_id = ? AND date = ?",
+          )
+            .bind(userId, today)
+            .first<{ sleep_minutes: number | null }>();
+          const existingMinutes =
+            existingRow?.sleep_minutes != null && Number(existingRow.sleep_minutes) > 0
+              ? Number(existingRow.sleep_minutes)
+              : 0;
+          const totalMinutes = Math.min(1080, existingMinutes + minutes);
           await upsertActivityMetrics(
             env.DB,
             userId,
             today,
-            { sleep_minutes: minutes, source: "sleep_as_android" },
+            { sleep_minutes: totalMinutes, source: "sleep_as_android" },
             "sleep_as_android",
           );
           await env.DB.prepare("DELETE FROM coach_cache WHERE user_id = ?").bind(userId).run().catch(() => {});
-          return json({ ok: true, event, date: today, sleep_minutes: minutes });
+          return json({ ok: true, event, date: today, sleep_minutes: totalMinutes, session_minutes: minutes });
         }
         return json({ ok: true, event, ignored: true, minutes });
       }
@@ -242,8 +283,8 @@ export const onRequestPost: PagesFunction<Env> = async ({ request, env }) => {
 
     const date = body.date && isIsoDate(body.date) ? body.date : today;
     let payload: ActivityPayload = body;
-    if (body.sleep_duration != null && body.sleep_minutes == null) {
-      const parsedMin = parseSleepDurationToMinutes(body.sleep_duration);
+    if ((body.sleep_duration != null || body.sleep_hours != null) && body.sleep_minutes == null) {
+      const parsedMin = parseSleepHoursToMinutes(body.sleep_hours) ?? parseSleepDurationToMinutes(body.sleep_duration);
       const hasOtherMetrics =
         body.steps != null ||
         body.active_minutes != null ||

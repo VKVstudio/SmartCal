@@ -363,6 +363,7 @@ function exerciseSheet(
   const swapEx = swapId ? findExerciseById(swapId) : undefined;
   const safetyNote = med?.workoutRules?.[0] || "";
   const exerciseImg = getExerciseImage(ex, userSex);
+  const imgKindClass = exerciseImg && /\/fit-[wm]\//.test(exerciseImg) ? "is-photo" : "is-diagram";
 
   return `
     <div class="sheet" data-close-sheet>
@@ -374,7 +375,7 @@ function exerciseSheet(
           </div>
           <button type="button" class="icon-btn" data-close-sheet aria-label="Закрыть">${icons.close(18)}</button>
         </div>
-        ${exerciseImg ? `<div class="exercise-media"><img src="${escapeHtml(exerciseImg)}" alt="${escapeHtml(ex.title)}" width="768" height="576" loading="lazy" class="exercise-img" /></div>` : ""}
+        ${exerciseImg ? `<div class="exercise-media"><img src="${escapeHtml(exerciseImg)}" alt="${escapeHtml(ex.title)}" width="768" height="576" loading="lazy" class="exercise-img ${imgKindClass}" /></div>` : ""}
         <div class="exercise-params">
           <div><span>Подходы</span><strong>${escapeHtml(ex.params.sets)}</strong></div>
           <div><span>Повторы</span><strong>${escapeHtml(ex.params.reps)}</strong></div>
@@ -399,7 +400,7 @@ function exerciseSheet(
         <div class="row wrap-gap">
           ${
             swapEx && ref?.weekStart && ref?.itemId != null && ref?.dayIndex != null
-              ? `<button type="button" class="btn secondary" data-swap-exercise="${escapeHtml(swapEx.id)}" data-week-start="${escapeHtml(ref.weekStart)}" data-day-index="${ref.dayIndex}" data-item-id="${escapeHtml(ref.itemId)}">Проще / безопаснее: ${escapeHtml(swapEx.title)}</button>`
+              ? `<button type="button" class="btn secondary wrap-btn" data-swap-exercise="${escapeHtml(swapEx.id)}" data-week-start="${escapeHtml(ref.weekStart)}" data-day-index="${ref.dayIndex}" data-item-id="${escapeHtml(ref.itemId)}">Проще / безопаснее: ${escapeHtml(swapEx.title)}</button>`
               : ""
           }
           <button type="button" class="btn ghost" data-close-sheet>Закрыть</button>

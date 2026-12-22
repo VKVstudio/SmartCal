@@ -2,8 +2,58 @@ import { escapeHtml } from "../format";
 import { icons } from "../icons";
 import { markerStatusLabel, ru } from "../i18n/ru";
 import { PASSWORD_MAX_LENGTH } from "../../shared/password";
+import { formatRuRange } from "../../shared/exercises";
 import { analyzeMedicalProfile } from "../../shared/medical-rules";
 import { calculateMifflinTargets, formatGoalTargetSummary } from "../../shared/nutrition";
+
+export type ActivityBridgeInfo = {
+  needed_extra_kcal: number;
+  suggested_steps_min: number;
+  suggested_steps_max: number;
+  suggested_workouts_per_week: number;
+  projected_months: number;
+  text: string;
+};
+
+export type MifflinExtendedInput = Parameters<typeof calculateMifflinTargets>[0] & {
+  training_venue?: string | null;
+  equipment?: string | null;
+  preferred_pace?: string | null;
+};
+
+export type MifflinExtendedResult = ReturnType<typeof calculateMifflinTargets> & {
+  activity_bridge?: ActivityBridgeInfo | null;
+};
+
+export function inferGoalMode(
+  currentGoalMode: string,
+  weightKg: number | null,
+  targetWeightKg: number | null,
+): "lose" | "maintain" | "gain" | "health" {
+  if (weightKg != null && Number.isFinite(weightKg) && targetWeightKg != null && Number.isFinite(targetWeightKg)) {
+    if (targetWeightKg < weightKg - 0.5) return "lose";
+    if (targetWeightKg > weightKg + 0.5) return "gain";
+  }
+  return currentGoalMode === "maintain" || currentGoalMode === "gain" || currentGoalMode === "health"
+    ? currentGoalMode
+    : "lose";
+}
+
+export function buildMedicalGuidance(settings: any, healthProfile: any, markers: any[]) {
+  const s = settings || {};
+  const p = healthProfile || {};
+  const markersText = (markers || [])
+    .map((m) => `${m.name}: ${m.value} ${m.unit || ""} (${m.status || ""})`)
+    .join("\n");
+  const injuriesText = String(p.injuries || "");
+  if (!s.module_medical && !injuriesText.trim()) return null;
+  return analyzeMedicalProfile(
+    s.module_medical ? p.medical_conditions || "" : "",
+    [s.module_medical ? p.medical_notes || "" : "", injuriesText].filter(Boolean).join("\n"),
+    s.module_medical ? markersText : "",
+    s.health_state || "calm",
+  );
+}
 
 function opt(value: string, label: string, current: string) {
   return `<option value="${value}" ${current === value ? "selected" : ""}>${label}</option>`;
@@ -34,37 +84,33 @@ export function profileView(state: {
   const s = state.me.settings;
   const p = state.healthProfile || {};
   const today = state.me.today || new Date().toISOString().slice(0, 10);
-  const markersText = (state.medicalMarkers || [])
-    .map((m) => `${m.name}: ${m.value} ${m.unit || ""} (${m.status || ""})`)
-    .join("\n");
-  const injuriesText = p.injuries || "";
-  const medGuidance =
-    s.module_medical || injuriesText.trim()
-      ? analyzeMedicalProfile(
-          s.module_medical ? p.medical_conditions || "" : "",
-          [s.module_medical ? p.medical_notes || "" : "", injuriesText].filter(Boolean).join("\n"),
-          s.module_medical ? markersText : "",
-          s.health_state || "calm",
-        )
-      : null;
+  const medGuidance = buildMedicalGuidance(s, p, state.medicalMarkers || []);
   const ageNow = u.birth_year ? Math.max(16, new Date().getFullYear() - Number(u.birth_year)) : 35;
-  const goalPreview =
-    u.height_cm && u.weight_kg
-      ? calculateMifflinTargets({
-          sex: u.sex || "male",
-          age: ageNow,
-          height_cm: Number(u.height_cm),
-          weight_kg: Number(u.weight_kg),
-          activity_level: s.activity_level || "sedentary",
-          goal_mode: s.goal_mode || "lose",
-          target_weight_kg: s.target_weight_kg ?? null,
-          target_months: s.target_months ?? null,
-          medical_flags: medGuidance?.flags ?? null,
-          health_state: s.health_state || "calm",
-        })
-      : null;
+  const weightNum = u.weight_kg != null && Number.isFinite(Number(u.weight_kg)) ? Number(u.weight_kg) : null;
+  const targetWeightNum =
+    s.target_weight_kg != null && Number.isFinite(Number(s.target_weight_kg)) ? Number(s.target_weight_kg) : null;
+  const effectiveGoalMode = inferGoalMode(s.goal_mode || "lose", weightNum, targetWeightNum);
+  const mifflinSex: "male" | "female" | "other" = u.sex === "male" || u.sex === "female" ? u.sex : "other";
+  const mifflinInput: MifflinExtendedInput = {
+    sex: mifflinSex,
+    age: ageNow,
+    height_cm: Number(u.height_cm),
+    weight_kg: Number(u.weight_kg),
+    activity_level: s.activity_level || "sedentary",
+    goal_mode: effectiveGoalMode,
+    target_weight_kg: s.target_weight_kg ?? null,
+    target_months: s.target_months ?? null,
+    steps_goal_min: s.steps_goal_min ?? null,
+    training_venue: s.training_venue ?? null,
+    equipment: p.equipment ?? null,
+    preferred_pace: p.preferred_pace ?? null,
+    medical_flags: medGuidance?.flags ?? null,
+    health_state: s.health_state || "calm",
+  };
+  const goalPreview: MifflinExtendedResult | null =
+    u.height_cm && u.weight_kg ? (calculateMifflinTargets(mifflinInput) as MifflinExtendedResult) : null;
   const goalSummaryText = formatGoalTargetSummary({
-    goalMode: s.goal_mode || "lose",
+    goalMode: effectiveGoalMode,
     currentWeightKg: u.weight_kg,
     targetWeightKg: s.target_weight_kg,
     targetMonths: s.target_months,
@@ -76,12 +122,20 @@ export function profileView(state: {
       <!-- Basic Params + Mifflin-St Jeor Calculator -->
       <form class="card span-6 stack" id="profile-form">
         <h2>${ru.profile}</h2>
+        <div class="spread wrap-gap">
+          <span class="field-caption">Состояние</span>
+          <div class="segmented" role="group" aria-label="Состояние здоровья">
+            <button type="button" class="${s.health_state !== "flare" ? "on" : ""}" data-health-state="calm">${ru.calmState}</button>
+            <button type="button" class="${s.health_state === "flare" ? "on" : ""}" data-health-state="flare">${ru.flareState}</button>
+          </div>
+        </div>
         <label class="field-label"><span>Имя</span><input class="field" name="display_name" value="${escapeHtml(u.display_name)}" /></label>
         <div class="row-grid-2">
           <label class="field-label"><span>Пол</span>
             <select class="field" name="sex">
-              ${opt("male", "Мужской", u.sex || "male")}
-              ${opt("female", "Женский", u.sex || "male")}
+              <option value="" ${!u.sex ? "selected" : ""}>Не указан</option>
+              ${opt("male", "Мужской", u.sex || "")}
+              ${opt("female", "Женский", u.sex || "")}
             </select>
           </label>
           <label class="field-label"><span>Год рождения</span><input class="field tnum" name="birth_year" inputmode="numeric" value="${u.birth_year ?? ""}" /></label>
@@ -101,10 +155,10 @@ export function profileView(state: {
           </label>
           <label class="field-label"><span>Цель</span>
             <select class="field" name="goal_mode">
-              ${opt("lose", "Похудение (дефицит)", s.goal_mode || "lose")}
-              ${opt("maintain", "Поддержание / рекомпозиция", s.goal_mode || "lose")}
-              ${opt("gain", "Набор массы (профицит)", s.goal_mode || "lose")}
-              ${opt("health", "Здоровье и энергия", s.goal_mode || "lose")}
+              ${opt("lose", "Похудение (дефицит)", effectiveGoalMode)}
+              ${opt("maintain", "Поддержание / рекомпозиция", effectiveGoalMode)}
+              ${opt("gain", "Набор массы (профицит)", effectiveGoalMode)}
+              ${opt("health", "Здоровье и энергия", effectiveGoalMode)}
             </select>
           </label>
         </div>
@@ -115,15 +169,15 @@ export function profileView(state: {
         <label class="field-label"><span>Желаемый результат (по желанию)</span><input class="field" name="goal_note" placeholder="например: −10 кг за 4–5 мес и больше энергии" value="${escapeHtml(s.goal_note || "")}" /></label>
         <div class="goal-cover-card">
           <div class="goal-cover-media">
-            <img src="/visuals/goal-${["lose", "maintain", "gain", "health"].includes(s.goal_mode) ? s.goal_mode : "lose"}.webp" alt="" width="768" height="576" loading="lazy" />
+            <img src="/visuals/goal-${effectiveGoalMode}.webp" alt="" width="768" height="576" loading="lazy" />
           </div>
           <div class="goal-cover-caption">
             <p class="muted tiny">${
-              s.goal_mode === "gain"
+              effectiveGoalMode === "gain"
                 ? "Фокус на комфортный профицит и энергоплотность без перегрузки ЖКТ."
-                : s.goal_mode === "maintain"
+                : effectiveGoalMode === "maintain"
                   ? "Фокус на 7-дневное среднее и стабильный белок."
-                  : s.goal_mode === "health"
+                  : effectiveGoalMode === "health"
                     ? "Без давления по дефициту: регулярность, мягкость и ровная энергия."
                     : "Фокус на сытость: белок, умеренная энергоплотность и контроль жиров."
             }</p>
@@ -136,9 +190,14 @@ export function profileView(state: {
               goalPreview
                 ? (() => {
                     const diffKcal = Math.abs(Number(s.kcal_target || 0) - goalPreview.kcal_target) > 20;
-                    const diffSteps =
-                      Number(s.steps_goal_min || 0) !== goalPreview.recommended_steps_min ||
-                      Number(s.steps_goal_max || 0) !== goalPreview.recommended_steps_max;
+                    const matchesRecommendedSteps =
+                      Number(s.steps_goal_min || 0) === goalPreview.recommended_steps_min &&
+                      Number(s.steps_goal_max || 0) === goalPreview.recommended_steps_max;
+                    const matchesBridgeSteps =
+                      Boolean(goalPreview.activity_bridge) &&
+                      Number(s.steps_goal_min || 0) === goalPreview.activity_bridge!.suggested_steps_min &&
+                      Number(s.steps_goal_max || 0) === goalPreview.activity_bridge!.suggested_steps_max;
+                    const diffSteps = !matchesRecommendedSteps && !matchesBridgeSteps;
                     const diffWater = Math.abs(Number(s.water_goal_ml || 0) - goalPreview.water_goal_ml) > 100;
                     const isUnapplied = diffKcal || diffSteps || diffWater;
                     return `<p class="tiny ${isUnapplied ? "goal-pace-warn" : "muted"} tnum"><strong>${isUnapplied ? "Предлагаемый расчёт (ещё не применён):" : "Расчёт совпадает с текущими нормами:"}</strong> ${goalPreview.kcal_target} ккал · Б ${goalPreview.protein_g} г · Ж ${goalPreview.fat_g} г · вода ${goalPreview.water_goal_ml} мл · шаги ${goalPreview.recommended_steps_min}–${goalPreview.recommended_steps_max}</p>${isUnapplied ? `<p class="tiny muted">Нажми «Рассчитать нормы» и «Сохранить» ниже, чтобы обновить дневные нормы во всём приложении.</p>` : ""}`;
@@ -153,6 +212,24 @@ export function profileView(state: {
             }
           </div>
         </div>
+        ${
+          goalPreview?.activity_bridge
+            ? `<div class="activity-bridge-card stack" data-activity-bridge>
+                 <div class="row tiny" style="font-weight:700;color:var(--accent-strong)">
+                   ${icons.steps(15)}<span>Мост к цели через движение</span>
+                 </div>
+                 <p class="tiny">${escapeHtml(goalPreview.activity_bridge.text)}</p>
+                 <div class="tiny muted tnum">
+                   Ориентир: ${escapeHtml(formatRuRange(goalPreview.activity_bridge.suggested_steps_min, goalPreview.activity_bridge.suggested_steps_max))} шагов · ${goalPreview.activity_bridge.suggested_workouts_per_week} трен./нед · ~${goalPreview.activity_bridge.projected_months} мес.
+                 </div>
+                 <button type="button" class="btn sm secondary wrap-btn" id="apply-activity-bridge-btn"
+                   data-bridge-steps-min="${goalPreview.activity_bridge.suggested_steps_min}"
+                   data-bridge-steps-max="${goalPreview.activity_bridge.suggested_steps_max}">
+                   Применить с шагами и залом
+                 </button>
+               </div>`
+            : ""
+        }
         <div class="row wrap-gap">
           <button class="btn" type="submit">${ru.save}</button>
           <button class="btn secondary" type="button" id="calc-mifflin-btn">${icons.sparkle(15)}<span>Рассчитать нормы</span></button>
@@ -246,9 +323,9 @@ export function profileView(state: {
           </label>
           <label class="field-label"><span>Темп</span>
             <select class="field" name="preferred_pace">
-              ${opt("gentle", "Мягкий", p.preferred_pace || "gentle")}
-              ${opt("moderate", "Умеренный", p.preferred_pace || "gentle")}
-              ${opt("steady", "Ровный", p.preferred_pace || "gentle")}
+              ${opt("gentle", "Лайт — восстановление / обострение", p.preferred_pace || "gentle")}
+              ${opt("moderate", "Рабочий — обычный темп к цели", p.preferred_pace || "gentle")}
+              ${opt("steady", "На максимум — плотная работа на результат", p.preferred_pace || "gentle")}
             </select>
           </label>
         </div>

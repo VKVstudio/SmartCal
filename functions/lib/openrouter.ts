@@ -6,12 +6,26 @@ interface ChatMessage {
   content: unknown;
 }
 
+export type ReasoningEffort = "none" | "minimal" | "low" | "medium";
+
 interface CompletionOptions {
   task?: AiTask;
   temperature?: number;
   maxTokens?: number;
   timeoutMs?: number;
   totalBudgetMs?: number;
+  reasoningEffort?: ReasoningEffort;
+}
+
+function defaultReasoningEffort(task: AiTask, maxTokens: number): ReasoningEffort {
+  if (task === "text" && maxTokens > 800) return "low";
+  return "none";
+}
+
+function defaultTimeouts(task: AiTask): { perAttemptCap: number; totalBudgetMs: number } {
+  if (task === "recalc") return { perAttemptCap: 15_000, totalBudgetMs: 32_000 };
+  if (task === "text") return { perAttemptCap: 25_000, totalBudgetMs: 46_000 };
+  return { perAttemptCap: 16_000, totalBudgetMs: 42_000 };
 }
 
 /**
@@ -48,19 +62,26 @@ export async function completeJson(
   const endpointUrl = llmChatCompletionsUrl(env);
   const headers = buildSterileLlmHeaders(env);
   const task = options.task ?? "vision";
-  const perAttemptCap = options.timeoutMs ?? (task === "recalc" ? 20_000 : 28_000);
-  const deadline = Date.now() + (options.totalBudgetMs ?? 55_000);
+  const maxTokens = options.maxTokens ?? 1800;
+  const reasoningEffort = options.reasoningEffort ?? defaultReasoningEffort(task, maxTokens);
+  const timeouts = defaultTimeouts(task);
+  const perAttemptCap = options.timeoutMs ?? timeouts.perAttemptCap;
+  const deadline = Date.now() + (options.totalBudgetMs ?? timeouts.totalBudgetMs);
   let lastError = "model_failed";
 
   for (const model of modelChainFor(env, task)) {
     const remaining = deadline - Date.now();
     if (remaining < 3_000) break;
     try {
-      const baseBody = {
+      const retryBody = {
         model,
         temperature: options.temperature ?? 0.15,
-        max_tokens: options.maxTokens ?? 1800,
+        max_tokens: maxTokens,
         messages,
+      };
+      const baseBody = {
+        ...retryBody,
+        reasoning: { effort: reasoningEffort },
       };
       let response = await fetchWithTimeout(
         endpointUrl,
@@ -79,14 +100,14 @@ export async function completeJson(
             {
               method: "POST",
               headers,
-              body: JSON.stringify(baseBody),
+              body: JSON.stringify(retryBody),
             },
             Math.min(perAttemptCap, retryRemaining),
           );
         }
       }
       if (!response.ok) {
-        lastError = "upstream_http_error";
+        lastError = `upstream_http_${response.status}`;
         continue;
       }
       const payload = (await response.json()) as {
@@ -116,30 +137,52 @@ export async function completeText(
   const endpointUrl = llmChatCompletionsUrl(env);
   const headers = buildSterileLlmHeaders(env);
   const task = options.task ?? "text";
-  const perAttemptCap = options.timeoutMs ?? 26_000;
-  const deadline = Date.now() + (options.totalBudgetMs ?? 45_000);
+  const maxTokens = options.maxTokens ?? 420;
+  const reasoningEffort = options.reasoningEffort ?? defaultReasoningEffort(task, maxTokens);
+  const timeouts = defaultTimeouts(task);
+  const perAttemptCap = options.timeoutMs ?? timeouts.perAttemptCap;
+  const deadline = Date.now() + (options.totalBudgetMs ?? timeouts.totalBudgetMs);
   let lastError = "model_failed";
 
   for (const model of modelChainFor(env, task)) {
     const remaining = deadline - Date.now();
     if (remaining < 3_000) break;
     try {
-      const response = await fetchWithTimeout(
+      const retryBody = {
+        model,
+        temperature: options.temperature ?? 0.45,
+        max_tokens: maxTokens,
+        messages,
+      };
+      const baseBody = {
+        ...retryBody,
+        reasoning: { effort: reasoningEffort },
+      };
+      let response = await fetchWithTimeout(
         endpointUrl,
         {
           method: "POST",
           headers,
-          body: JSON.stringify({
-            model,
-            temperature: options.temperature ?? 0.45,
-            max_tokens: options.maxTokens ?? 420,
-            messages,
-          }),
+          body: JSON.stringify(baseBody),
         },
         Math.min(perAttemptCap, remaining),
       );
+      if (response.status === 400) {
+        const retryRemaining = deadline - Date.now();
+        if (retryRemaining >= 3_000) {
+          response = await fetchWithTimeout(
+            endpointUrl,
+            {
+              method: "POST",
+              headers,
+              body: JSON.stringify(retryBody),
+            },
+            Math.min(perAttemptCap, retryRemaining),
+          );
+        }
+      }
       if (!response.ok) {
-        lastError = "upstream_http_error";
+        lastError = `upstream_http_${response.status}`;
         continue;
       }
       const payload = (await response.json()) as {

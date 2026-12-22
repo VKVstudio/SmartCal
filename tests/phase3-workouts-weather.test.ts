@@ -172,11 +172,19 @@ describe("phase 3 deterministic safe workouts and weather", () => {
     const plan = demoWorkoutPlan(ctx);
     expect(plan.title).toBe("Силовая неделя и прогрессия");
     expect(plan.days).toHaveLength(7);
-    expect(plan.days[0].sessions.filter((s) => s.kind === "strength")).toHaveLength(3);
-    expect(plan.days[2].sessions.filter((s) => s.kind === "strength")).toHaveLength(3);
-    expect(plan.days[4].sessions.filter((s) => s.kind === "strength")).toHaveLength(3);
+    expect(plan.days[0].sessions.filter((s) => s.kind === "strength")).toHaveLength(5);
+    expect(plan.days[2].sessions.filter((s) => s.kind === "strength")).toHaveLength(5);
+    expect(plan.days[4].sessions.filter((s) => s.kind === "strength")).toHaveLength(5);
     const allIds = plan.days.flatMap((d) => d.sessions).map((s) => s.exercise_id).filter(Boolean);
     expect(allIds.some((id) => EXERCISES.find((e) => e.id === id)?.level === "athletic")).toBe(true);
+
+    const steadyPlan = demoWorkoutPlan({
+      ...ctx,
+      profile: { ...ctx.profile, preferred_pace: "steady" },
+    });
+    expect(steadyPlan.days[0].sessions.filter((s) => s.kind === "strength")).toHaveLength(6);
+    expect(steadyPlan.days[2].sessions.filter((s) => s.kind === "strength")).toHaveLength(6);
+    expect(steadyPlan.days[4].sessions.filter((s) => s.kind === "strength")).toHaveLength(6);
   });
 
   it("enforces shoulder-injury protection even when medical_conditions is empty and healthState is calm", () => {
@@ -232,19 +240,19 @@ describe("phase 3 deterministic safe workouts and weather", () => {
     expect(safe.days[0].sessions.every((s) => s.exercise_id !== "gym_overhead_db_press" && s.exercise_id !== "home_bench_dips")).toBe(true);
   });
 
-  it("never gives athletic or unsafe exercises to medical profiles even with gym/intermediate settings", () => {
-    const valeriiCtx: CoachContext = {
-      ...makeCtx("рассеянный склероз; геморрой III стадии", "calm"),
+  it("gives safe gym split in calm remission and restricts safely without athletic exercises in flare", () => {
+    const valeriiCalmCtx: CoachContext = {
+      ...makeCtx("рассеянный склероз в ремиссии; геморрой III стадии", "calm"),
       venue: "gym",
       profile: {
         ...baseProfile,
-        medical_conditions: "рассеянный склероз; геморрой III стадии",
+        medical_conditions: "рассеянный склероз в ремиссии; геморрой III стадии",
         equipment: "gym",
         fitness_level: "intermediate",
         preferred_pace: "steady",
       },
     };
-    const annaCtx: CoachContext = {
+    const annaCalmCtx: CoachContext = {
       ...makeCtx("гастродуоденит, дгр, дсо, сдст", "calm"),
       venue: "gym",
       profile: {
@@ -255,10 +263,35 @@ describe("phase 3 deterministic safe workouts and weather", () => {
         preferred_pace: "steady",
       },
     };
-    for (const ctx of [valeriiCtx, annaCtx]) {
+
+    const valeriiCalmPlan = demoWorkoutPlan(valeriiCalmCtx);
+    expect(valeriiCalmPlan.title).toBe("Силовая неделя и прогрессия");
+    expect(valeriiCalmPlan.days[0].sessions.filter((s) => s.kind === "strength")).toHaveLength(6);
+
+    const annaCalmPlan = demoWorkoutPlan(annaCalmCtx);
+    expect(annaCalmPlan.title).toBe("Силовая неделя: ягодицы, верх тела и кор");
+    for (const s of annaCalmPlan.days.flatMap((d) => d.sessions)) {
+      const ex = EXERCISES.find((e) => e.id === s.exercise_id);
+      if (ex && annaCalmCtx.medicalGuidance) {
+        for (const cf of ex.contraFlags) {
+          expect(annaCalmCtx.medicalGuidance.flags[cf]).toBe(false);
+        }
+      }
+    }
+
+    const valeriiFlareCtx = {
+      ...valeriiCalmCtx,
+      healthState: "flare" as const,
+      medicalGuidance: analyzeMedicalProfile("рассеянный склероз; геморрой III стадии", "", "", "flare"),
+    };
+    const annaFlareCtx = {
+      ...annaCalmCtx,
+      healthState: "flare" as const,
+      medicalGuidance: analyzeMedicalProfile("гастродуоденит, дгр, дсо, сдст", "", "", "flare"),
+    };
+    for (const ctx of [valeriiFlareCtx, annaFlareCtx]) {
       const plan = demoWorkoutPlan(ctx);
-      expect(plan.title).not.toBe("Силовая неделя и прогрессия");
-      expect(plan.title).not.toBe("Силовая неделя: ноги, кор и баланс");
+      expect(plan.title).toBe("Щадящая неделя движения");
       for (const s of plan.days.flatMap((d) => d.sessions)) {
         const ex = EXERCISES.find((e) => e.id === s.exercise_id);
         expect(ex?.level).not.toBe("athletic");
@@ -278,13 +311,18 @@ describe("phase 3 deterministic safe workouts and weather", () => {
       expect(existsSync(diskPath), `missing image ${ex.image} for ${ex.id}`).toBe(true);
     }
 
-    const valeriiSafe = new Set(filterSafeExercises(analyzeMedicalProfile("рассеянный склероз; геморрой III стадии", "", "", "calm").flags, "gym").map((e) => e.id));
+    const valeriiCalmSafe = new Set(filterSafeExercises(analyzeMedicalProfile("рассеянный склероз в ремиссии; геморрой III стадии", "", "", "calm").flags, "gym").map((e) => e.id));
+    const valeriiFlareSafe = new Set(filterSafeExercises(analyzeMedicalProfile("рассеянный склероз; геморрой III стадии", "", "", "flare").flags, "gym").map((e) => e.id));
     const annaSafe = new Set(filterSafeExercises(analyzeMedicalProfile("гастродуоденит, дгр, дсо, сдст", "", "", "calm").flags, "gym").map((e) => e.id));
     const shoulderSafe = new Set(filterSafeExercises(analyzeMedicalProfile("", "травма плеча", "", "calm").flags, "gym").map((e) => e.id));
 
+    expect(valeriiCalmSafe.has("gym_barbell_squat")).toBe(true);
+    expect(valeriiCalmSafe.has("gym_goblet_squat")).toBe(true);
+    expect(valeriiCalmSafe.has("gym_barbell_bench_press")).toBe(true);
+
     for (const ex of gymStrength) {
       if (ex.contraFlags.includes("noValsalva") || ex.contraFlags.includes("noStraining")) {
-        expect(valeriiSafe.has(ex.id), `${ex.id} should be filtered for Valerii`).toBe(false);
+        expect(valeriiFlareSafe.has(ex.id), `${ex.id} should be filtered for Valerii in flare`).toBe(false);
       }
       if (ex.contraFlags.includes("noHyperextension") || ex.contraFlags.includes("noHeavyAxial")) {
         expect(annaSafe.has(ex.id), `${ex.id} should be filtered for Anna`).toBe(false);

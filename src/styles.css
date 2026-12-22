@@ -129,7 +129,8 @@ p { margin: 0; line-height: 1.48; }
 .row { display: flex; gap: 8px; align-items: center; }
 .wrap-gap { flex-wrap: wrap; }
 .spread { display: flex; justify-content: space-between; align-items: center; gap: 10px; }
-.stack { display: grid; gap: 12px; align-content: start; }
+.spread > * { min-width: 0; }
+.stack { display: grid; grid-template-columns: minmax(0, 1fr); gap: 12px; align-content: start; }
 .row-grid-2 { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
 .row-grid-3 { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px; }
 
@@ -349,6 +350,8 @@ p { margin: 0; line-height: 1.48; }
 /* Fields & Forms (16px prevents iOS Safari auto-zoom) */
 .field-label {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  min-width: 0;
   gap: 6px;
   font-size: 0.84rem;
   font-weight: 600;
@@ -363,6 +366,8 @@ p { margin: 0; line-height: 1.48; }
 
 .field {
   width: 100%;
+  min-width: 0;
+  max-width: 100%;
   min-height: 44px;
   padding: 9px 12px;
   border-radius: 13px;
@@ -458,6 +463,7 @@ body.sheet-open { overflow: hidden; }
 .date-chip {
   display: grid;
   justify-items: center;
+  min-width: 0;
   gap: 2px;
   padding: 6px 2px;
   border-radius: 12px;
@@ -750,6 +756,7 @@ textarea.auto-resize {
   display: inline-flex;
   align-items: center;
   justify-content: center;
+  min-width: 0;
   gap: 4px;
   border-radius: 14px;
   padding: 9px 6px;
@@ -800,8 +807,10 @@ textarea.auto-resize {
 /* Workouts */
 .adaptation-pill {
   display: flex;
+  grid-template-columns: minmax(0, 1fr);
   align-items: flex-start;
   gap: 8px;
+  min-width: 0;
   padding: 10px 12px;
   border-radius: 14px;
   background: var(--accent-soft);
@@ -947,6 +956,7 @@ textarea.auto-resize {
   border: 1px solid var(--line);
   background: var(--card-tint);
 }
+.marker-row > div:first-child { min-width: 0; }
 .med-rules-box {
   padding: 12px;
   border-radius: 16px;
@@ -1108,18 +1118,29 @@ textarea.auto-resize {
   inset: 0;
   background: rgba(15, 23, 42, 0.5);
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   align-items: end;
+  padding-top: max(16px, env(safe-area-inset-top));
   z-index: 50;
   animation: fadeIn 0.18s ease;
 }
 .sheet-card {
   width: min(680px, 100%);
+  max-width: 100%;
   margin: 0 auto;
   border-radius: 26px 26px 0 0;
   max-height: 92dvh;
-  overflow: auto;
+  overflow-x: hidden;
+  overflow-y: auto;
   padding-bottom: max(20px, env(safe-area-inset-bottom));
   animation: sheetUp 0.24s cubic-bezier(0.22, 1, 0.36, 1);
+}
+.sheet-card .btn {
+  max-width: 100%;
+  white-space: normal;
+  text-align: center;
+  height: auto;
+  min-height: 44px;
 }
 
 .photo-actions,
@@ -1181,6 +1202,7 @@ textarea.auto-resize {
   border: 1px solid var(--line);
   background: var(--card-tint);
 }
+.fav-row > div:first-child { min-width: 0; }
 
 /* AI Working Overlay */
 .ai-overlay {
@@ -1285,12 +1307,20 @@ textarea.auto-resize {
   .kcal-hero-grid { grid-template-columns: 1fr; }
   .brand-group .tagline { display: none; }
   .row-grid-3 { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-  .lab-row { grid-template-columns: 1fr 1fr; }
+  .lab-row { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .habit-ring { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .photo-go-actions { grid-template-columns: 1fr; }
   .meal-item { flex-direction: column; align-items: stretch; }
   .draft-item-row { flex-direction: column; align-items: stretch; }
   .item-actions { justify-content: space-between; }
   .btn.wrap-btn { width: 100%; }
+}
+
+@media (max-width: 600px) {
+  .meal-type-select,
+  .meal-time-input {
+    font-size: 16px;
+  }
 }
 
 /* Desktop (≥860px) */
@@ -1376,6 +1406,11 @@ textarea.auto-resize {
   display: grid;
   gap: 14px;
 }
+@media (max-width: 859px) {
+  .workouts-hero-top {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
 .bento-media-banner {
   margin: -16px -16px 0;
   width: calc(100% + 32px);
@@ -1403,20 +1438,97 @@ textarea.auto-resize {
 .exercise-media {
   width: 100%;
   aspect-ratio: 4 / 3;
-  max-height: 230px;
-  border-radius: 16px;
+  max-height: min(320px, 44dvh);
   overflow: hidden;
+  border-radius: 16px;
   border: 1px solid var(--line);
-  background: #eaf0f5;
-  display: flex;
-  align-items: center;
-  justify-content: center;
+  background: #f2f5f9;
 }
 .exercise-img {
   width: 100%;
   height: 100%;
   object-fit: contain;
   display: block;
+}
+.exercise-img.is-photo {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  object-position: center;
+  display: block;
+}
+.exercise-img.is-diagram {
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+  display: block;
+  background: #ffffff;
+}
+
+/* Workouts 4-pill venue switcher */
+.venue-switcher-card {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 6px;
+  background: var(--card);
+  border: 1px solid var(--line);
+  border-radius: 18px;
+  padding: 6px;
+  box-shadow: var(--shadow);
+  min-width: 0;
+}
+.venue-pills {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 6px;
+}
+.pace-pills {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 6px;
+}
+.venue-pill,
+.pace-pill {
+  min-height: 40px;
+  padding: 6px 8px;
+  border: 1px solid transparent;
+  border-radius: 12px;
+  background: var(--bg-soft);
+  color: var(--muted);
+  font-size: 0.84rem;
+  font-weight: 650;
+  text-align: center;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  transition: background 0.15s ease, color 0.15s ease, border-color 0.15s ease, transform 0.12s ease;
+}
+.pace-pill {
+  min-height: 36px;
+  font-size: 0.8rem;
+}
+.venue-pill:active,
+.pace-pill:active { transform: scale(0.97); }
+.venue-pill.on,
+.pace-pill.on {
+  background: var(--accent);
+  border-color: var(--accent);
+  color: #fff;
+  box-shadow: 0 2px 8px rgba(37, 99, 235, 0.22);
+}
+@media (max-width: 520px) {
+  .venue-pills {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+/* Profile activity bridge card */
+.activity-bridge-card {
+  padding: 12px;
+  border-radius: 14px;
+  background: var(--accent-soft);
+  border: 1px solid var(--accent-soft-2);
+  gap: 8px;
 }
 .exercise-params {
   display: grid;

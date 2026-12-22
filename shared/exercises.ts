@@ -14,6 +14,7 @@ export type ContraFlag =
   | "noHeadDown"
   | "noAbdominalCompression"
   | "noHeavyAxial"
+  | "noDeepKneeLoad"
   | "protectShoulder"
   | "noOverhead";
 
@@ -224,7 +225,7 @@ export const EXERCISES: ExerciseItem[] = [
   {
     id: "walk_home_15",
     title: "Ходьба дома на месте 15 мин",
-    venues: ["home", "mixed", "gym"],
+    venues: ["home", "mixed"],
     kind: "walk",
     category: "Ходьба дома",
     defaultDurationMin: 15,
@@ -261,7 +262,7 @@ export const EXERCISES: ExerciseItem[] = [
   {
     id: "breath_box_calm",
     title: "Спокойное дыхание 4-2-6",
-    venues: ["home", "outdoor", "gym", "mixed"],
+    venues: ["home", "outdoor", "mixed"],
     kind: "recovery",
     category: "Восстановление",
     defaultDurationMin: 5,
@@ -279,7 +280,7 @@ export const EXERCISES: ExerciseItem[] = [
   {
     id: "breath_exhale_long",
     title: "Дыхание с длинным выдохом 4-0-6",
-    venues: ["home", "outdoor", "gym", "mixed"],
+    venues: ["home", "outdoor", "mixed"],
     kind: "recovery",
     category: "Дыхание",
     defaultDurationMin: 5,
@@ -382,7 +383,7 @@ export const EXERCISES: ExerciseItem[] = [
   {
     id: "wall_pushup",
     title: "Отжимания от стены",
-    venues: ["home", "outdoor", "gym", "mixed"],
+    venues: ["home", "outdoor", "mixed"],
     kind: "strength",
     category: "Верх тела",
     defaultDurationMin: 12,
@@ -400,7 +401,7 @@ export const EXERCISES: ExerciseItem[] = [
   {
     id: "towel_row_standing",
     title: "Тяга полотенца или ленты к поясу",
-    venues: ["home", "gym", "mixed"],
+    venues: ["home", "mixed"],
     kind: "strength",
     category: "Спина",
     defaultDurationMin: 12,
@@ -435,7 +436,7 @@ export const EXERCISES: ExerciseItem[] = [
   {
     id: "glute_bridge_gentle",
     title: "Ягодичный мост с ровным выдохом",
-    venues: ["home", "gym", "mixed"],
+    venues: ["home", "mixed"],
     kind: "strength",
     category: "Ягодицы и опора",
     defaultDurationMin: 12,
@@ -569,7 +570,7 @@ export const EXERCISES: ExerciseItem[] = [
     ],
     easierId: "seated_leg_ext_iso",
     saferId: "heel_raise_support",
-    contraFlags: ["noDeepSquatDeadlift", "noValsalva", "noStraining", "noHeavyAxial"],
+    contraFlags: ["noDeepSquatDeadlift", "noValsalva", "noStraining", "noHeavyAxial", "noDeepKneeLoad"],
   },
   {
     id: "incline_dumbbell_row",
@@ -580,7 +581,7 @@ export const EXERCISES: ExerciseItem[] = [
     defaultDurationMin: 15,
     params: { sets: "3 подхода", reps: "10-12 на руку", tempo: "2-1-2", rest: "60 с" },
     start: "Опорное колено и ладонь ровно под тазом и плечом на устойчивой скамье, вторая стопа широко упирается в пол. Спина нейтральная от затылка до крестца, плечи опущены от ушей, кисть нейтральным хватом без излома.",
-    breathing: "Веди гантель по дуге к тазу (не вверх к плечу), начиная движение с отведения лопатки назад, и на этом усилии делай ровный выдох. На плавном опускании (2 с) спокойно вдыхай, не теряя контроля лопатки.",
+    breathing: "Веди гантель по дуге к тазу (не вверх к плечу), начиная движение с отведения лопатки назад, и на этом усилии делай ровный выдох без задержки дыхания. На плавном опускании (2 с) спокойно вдыхай, не теряя контроля лопатки.",
     mistakes: [
       "Скручивание плеча и грудной клетки вверх - держи оба плеча параллельно полу.",
       "Тяга бицепсом к груди - направляй локоть ближе к корпусу назад, к линии пояса.",
@@ -588,7 +589,7 @@ export const EXERCISES: ExerciseItem[] = [
     ],
     easierId: "towel_row_standing",
     saferId: "towel_row_standing",
-    contraFlags: ["noAxialLoad", "noHeavyAxial", "noStraining", "noValsalva", "protectShoulder"],
+    contraFlags: ["noHeavyAxial", "protectShoulder"],
   },
   {
     id: "gym_seated_row_machine",
@@ -599,7 +600,7 @@ export const EXERCISES: ExerciseItem[] = [
     defaultDurationMin: 15,
     params: { sets: "3 подхода", reps: "10-12 повторов", tempo: "2-1-2", rest: "60-75 с" },
     start: "Настрой высоту сиденья так, чтобы рукоять шла к нижней части груди или к верху живота, стопы уверенно на платформе, колени чуть мягкие. Спина вертикальна (или грудь плотно на подушке), плечи опущены, хват ровный без перегиба запястий.",
-    breathing: "Сначала мягко опусти и сведи лопатки, затем веди локти назад мимо рёбер на ровном выдохе (короткая пауза 1 с в пике). На возврате вдыхай и плавно отпускай вес, не округляя поясницу.",
+    breathing: "Сначала мягко опусти и сведи лопатки, затем веди локти назад мимо рёбер: ровный выдох на усилии, без задержки дыхания (короткая пауза 1 с в пике). На возврате вдыхай и плавно отпускай вес, не округляя поясницу.",
     mistakes: [
       "Раскачивание поясницей для помощи весу - зафиксируй угол корпуса и чуть сбавь плитку.",
       "Подъём плеч к ушам - держи шею длинной и тяни лопатки назад и вниз.",
@@ -607,7 +608,7 @@ export const EXERCISES: ExerciseItem[] = [
     ],
     easierId: "towel_row_standing",
     saferId: "scapula_squeeze",
-    contraFlags: ["noStraining", "noValsalva", "protectShoulder"],
+    contraFlags: ["protectShoulder"],
   },
   {
     id: "gym_chest_press_machine",
@@ -618,7 +619,7 @@ export const EXERCISES: ExerciseItem[] = [
     defaultDurationMin: 15,
     params: { sets: "3 подхода", reps: "10-12 повторов", tempo: "2-1-2", rest: "60-75 с" },
     start: "Отрегулируй сиденье так, чтобы рукояти находились на уровне середины груди, стопы полностью стоят на полу. Затылок, лопатки и таз прижаты к спинке, лопатки сведены и опущены, запястья прямые над предплечьями.",
-    breathing: "Выжимай рукояти вперёд по плавной дуге, оставляя локти чуть мягкими в конечной точке, с ровным выдохом без задержки. На контролируемом возврате (2 с) вдыхай до лёгкого растяжения грудных, без рывка и провала плеч.",
+    breathing: "Выжимай рукояти вперёд по плавной дуге, оставляя локти чуть мягкими в конечной точке — ровный выдох на усилии, без задержки дыхания. На контролируемом возврате (2 с) вдыхай до лёгкого растяжения грудных, без рывка и провала плеч.",
     mistakes: [
       "Жёсткое выпрямление локтей в замок - останавливайся за пару сантиметров до полного разгибания.",
       "Отрыв лопаток и плеч от спинки в конце - держи верх спины прижатым к подушке.",
@@ -626,7 +627,7 @@ export const EXERCISES: ExerciseItem[] = [
     ],
     easierId: "wall_pushup",
     saferId: "wall_pushup",
-    contraFlags: ["noStraining", "noValsalva", "noHyperextension", "protectShoulder"],
+    contraFlags: ["noHyperextension", "protectShoulder"],
   },
   {
     id: "gym_leg_curl_seated",
@@ -637,7 +638,7 @@ export const EXERCISES: ExerciseItem[] = [
     defaultDurationMin: 12,
     params: { sets: "2-3 подхода", reps: "12 повторов", tempo: "2-1-2", rest: "60 с" },
     start: "Выставь ось вращения тренажёра на уровне коленных суставов, спина и таз плотно прижаты к спинке. Верхний валик уверенно фиксирует бёдра выше коленей, нижний валик ложится на ахиллово сухожилие прямо над пятками.",
-    breathing: "Плавно сгибай колени вниз и под сиденье с ровным выдохом (пауза 1 с в нижней точке). На спокойном возврате (2 с) вдыхай, не отпуская стопы резким рывком.",
+    breathing: "Плавно сгибай колени вниз и под сиденье — ровный выдох на усилии, без задержки дыхания (пауза 1 с в нижней точке). На спокойном возврате (2 с) вдыхай, не отпуская стопы резким рывком.",
     mistakes: [
       "Отрыв таза и поясницы от спинки - снизь вес и держись уверенно за боковые рукояти.",
       "Резкое разгибание до щелчка в колене - останавливай вес за миг до полного выпрямления.",
@@ -645,7 +646,7 @@ export const EXERCISES: ExerciseItem[] = [
     ],
     easierId: "seated_leg_ext_iso",
     saferId: "seated_leg_ext_iso",
-    contraFlags: ["noStraining", "noValsalva"],
+    contraFlags: [],
   },
   {
     id: "band_external_rotation",
@@ -709,7 +710,7 @@ export const EXERCISES: ExerciseItem[] = [
     defaultDurationMin: 14,
     params: { sets: "3-4 подхода", reps: "8-12 повторов", tempo: "3-1-1", rest: "90 с" },
     start: "Стопы чуть шире плеч, носки развёрнуты на 15-30 градусов, вся стопа плотно прижата к полу. Гантель вертикально прижата к груди обеими ладонями, локти направлены вниз, лопатки мягко собраны, спина ровная.",
-    breathing: "Опускай таз вниз и слегка назад, разводя колени по линии носков (локти идут внутрь бёдер), на спокойном вдохе (3 с). После короткой паузы внизу мощно дави всей стопой вверх с ровным выдохом.",
+    breathing: "Опускай таз вниз и слегка назад, разводя колени по линии носков (локти идут внутрь бёдер), на спокойном вдохе (3 с). После короткой паузы внизу мощно дави всей стопой вверх — ровный выдох на усилии, без задержки дыхания.",
     mistakes: [
       "Отрыв пяток от пола - слегка расширь стойку и перенеси вес на середину стопы.",
       "Завал коленей внутрь на подъёме - активно толкай колени наружу в направлении носков.",
@@ -717,7 +718,7 @@ export const EXERCISES: ExerciseItem[] = [
     ],
     easierId: "chair_squat_controlled",
     saferId: "gym_leg_extension_machine",
-    contraFlags: ["protectShoulder", "noValsalva", "noStraining", "noDeepSquatDeadlift", "noHeavyAxial", "noAxialLoad"],
+    contraFlags: ["protectShoulder", "noStraining", "noDeepSquatDeadlift", "noHeavyAxial", "noAxialLoad", "noDeepKneeLoad"],
   },
   {
     id: "gym_rdl_dumbbell",
@@ -749,7 +750,7 @@ export const EXERCISES: ExerciseItem[] = [
     defaultDurationMin: 14,
     params: { sets: "3-4 подхода", reps: "8-12 повторов", tempo: "2-1-2", rest: "90 с" },
     start: "Выставь спинку скамьи на 30 градусов, обе стопы жёстко стоят на полу, таз, лопатки и затылок прижаты к подушке. Лопатки сведены и опущены, гантели над верхней частью груди, запястья прямые ровно над предплечьями.",
-    breathing: "Опускай гантели по контролируемой траектории с локтями под углом около 45 градусов к корпусу до линии верхней груди (вдох, 2 с). Выжимай вверх по лёгкой дуге без стука гантелей с ровным выдохом.",
+    breathing: "Опускай гантели по контролируемой траектории с локтями под углом около 45 градусов к корпусу до линии верхней груди (вдох, 2 с). Выжимай вверх по лёгкой дуге без стука гантелей — ровный выдох на усилии, без задержки дыхания.",
     mistakes: [
       "Разведение локтей под 90 градусов - слегка поверни ладони и веди локти ближе к 45 градусам.",
       "Излишний угол скамьи 45-60 градусов - опусти на 30 градусов, чтобы работала именно верхняя часть груди.",
@@ -757,7 +758,7 @@ export const EXERCISES: ExerciseItem[] = [
     ],
     easierId: "gym_chest_press_machine",
     saferId: "wall_pushup",
-    contraFlags: ["protectShoulder", "noValsalva", "noStraining", "noHyperextension"],
+    contraFlags: ["protectShoulder", "noHyperextension"],
   },
   {
     id: "gym_lat_pulldown",
@@ -769,7 +770,7 @@ export const EXERCISES: ExerciseItem[] = [
     defaultDurationMin: 14,
     params: { sets: "3-4 подхода", reps: "10-12 повторов", tempo: "2-1-2", rest: "75-90 с" },
     start: "Плотно зафиксируй бёдра под валиками, стопы ровно на полу. Хват чуть шире плеч, грудь слегка раскрыта, поясница нейтральна (лёгкий естественный наклон корпуса назад на 10-15 градусов).",
-    breathing: "Сначала опусти плечи и сведи лопатки вниз, затем тяни гриф перед собой к верхней части груди (выдох, пауза 1 с). Плавно возвращай руки вверх на вдохе (2 с), сохраняя лёгкий контроль плечевого пояса.",
+    breathing: "Сначала опусти плечи и сведи лопатки вниз, затем тяни гриф перед собой к верхней части груди — ровный выдох на усилии, без задержки дыхания (пауза 1 с). Плавно возвращай руки вверх на вдохе (2 с), сохраняя лёгкий контроль плечевого пояса.",
     mistakes: [
       "Сильное отклонение корпуса назад рывком - держи угол корпуса стабильным весь подход.",
       "Тяга за голову - всегда тяни перед собой к ключицам и верхней части груди.",
@@ -777,7 +778,7 @@ export const EXERCISES: ExerciseItem[] = [
     ],
     easierId: "gym_seated_row_machine",
     saferId: "scapula_squeeze",
-    contraFlags: ["protectShoulder", "noOverhead", "noValsalva", "noStraining"],
+    contraFlags: ["protectShoulder", "noOverhead"],
   },
   {
     id: "gym_overhead_db_press",
@@ -789,7 +790,7 @@ export const EXERCISES: ExerciseItem[] = [
     defaultDurationMin: 12,
     params: { sets: "3 подхода", reps: "8-12 повторов", tempo: "2-1-2", rest: "90 с" },
     start: "Поставь спинку скамьи почти вертикально (75-85 градусов), стопы устойчиво на полу, таз, спина и голова на опоре. Гантели на уровне ушей или скул, локти выведены чуть вперёд на 20-30 градусов (плоскость лопатки), запястья прямые.",
-    breathing: "Выжимай гантели вертикально вверх без переразгибания поясницы и без удара друг о друга на ровном выдохе. Плавно опускай на вдохе (2 с) до линии подбородка, сохраняя плечи опущенными от ушей.",
+    breathing: "Выжимай гантели вертикально вверх без переразгибания поясницы и без удара друг о друга — ровный выдох на усилии, без задержки дыхания. Плавно опускай на вдохе (2 с) до линии подбородка, сохраняя плечи опущенными от ушей.",
     mistakes: [
       "Прогиб в пояснице вместо работы плеч - прижми рёбра вниз и напряги пресс.",
       "Локти строго в стороны по одной линии с головой - слегка выведи их вперёд для комфорта сустава.",
@@ -797,7 +798,7 @@ export const EXERCISES: ExerciseItem[] = [
     ],
     easierId: "band_external_rotation",
     saferId: "scapula_squeeze",
-    contraFlags: ["protectShoulder", "noOverhead", "noValsalva", "noStraining", "noHeavyAxial", "noAxialLoad"],
+    contraFlags: ["protectShoulder", "noOverhead", "noHeavyAxial", "noAxialLoad"],
   },
   {
     id: "gym_bulgarian_split_squat",
@@ -817,7 +818,7 @@ export const EXERCISES: ExerciseItem[] = [
     ],
     easierId: "chair_squat_controlled",
     saferId: "gym_leg_extension_machine",
-    contraFlags: ["protectShoulder", "noValsalva", "noStraining", "noDeepSquatDeadlift", "noHeavyAxial", "noAxialLoad", "noHyperextension"],
+    contraFlags: ["protectShoulder", "noStraining", "noDeepSquatDeadlift", "noHeavyAxial", "noAxialLoad", "noHyperextension", "noDeepKneeLoad"],
   },
   {
     id: "gym_face_pull",
@@ -829,7 +830,7 @@ export const EXERCISES: ExerciseItem[] = [
     defaultDurationMin: 10,
     params: { sets: "3 подхода", reps: "12-15 повторов", tempo: "2-1-2", rest: "60 с" },
     start: "Закрепи канат на уровне лба или чуть выше, возьмись нейтральным хватом (большие пальцы смотрят назад). Отойди на шаг в устойчивую стойку (одна стопа чуть впереди), корпус прямой, рёбра собраны.",
-    breathing: "Тяни канат к линии висков и лба, одновременно разводя кисти в стороны и слегка наружу (вращение плеч), с выдохом и паузой 1 с. Плавно возвращай руки вперёд на вдохе, не теряя осанки.",
+    breathing: "Тяни канат к линии висков и лба, одновременно разводя кисти в стороны и слегка наружу (вращение плеч) — ровный выдох на усилии, без задержки дыхания (пауза 1 с). Плавно возвращай руки вперёд на вдохе, не теряя осанки.",
     mistakes: [
       "Рывок поясницей и наклон назад - снизь вес на плитке и держи корпус неподвижным.",
       "Подъём плеч к ушам - держи шею длинной и веди локти назад на уровне плеч.",
@@ -837,7 +838,7 @@ export const EXERCISES: ExerciseItem[] = [
     ],
     easierId: "scapula_squeeze",
     saferId: "band_external_rotation",
-    contraFlags: ["protectShoulder", "noStraining"],
+    contraFlags: ["protectShoulder"],
   },
   {
     id: "gym_arms_superset",
@@ -849,7 +850,7 @@ export const EXERCISES: ExerciseItem[] = [
     defaultDurationMin: 12,
     params: { sets: "3 подхода", reps: "10-12 на каждое", tempo: "2-1-2", rest: "60 с" },
     start: "Поставь рукоять или канат для нижнего и верхнего блока, стойка устойчивая (стопы на ширине таза), колени мягкие. Плечи опущены, грудь раскрыта, локти зафиксированы у боков корпуса.",
-    breathing: "Сначала выполни сгибание на бицепс, затем без паузы разгибание на трицепс; на каждом усилии ровный выдох, на контролируемом возврате (2 с) спокойный вдох без раскачки спиной.",
+    breathing: "Сначала выполни сгибание на бицепс, затем без паузы разгибание на трицепс; ровный выдох на усилии, без задержки дыхания, на контролируемом возврате (2 с) спокойный вдох без раскачки спиной.",
     mistakes: [
       "Раскачка корпусом на последних повторах - уменьши вес и зафиксируй пресс.",
       "Гуляющие локти вперёд-назад - держи плечевую кость неподвижной у рёбер.",
@@ -857,7 +858,7 @@ export const EXERCISES: ExerciseItem[] = [
     ],
     easierId: "wall_pushup",
     saferId: "scapula_squeeze",
-    contraFlags: ["protectShoulder", "noStraining", "noValsalva"],
+    contraFlags: ["protectShoulder"],
   },
   {
     id: "home_pushup_full",
@@ -954,7 +955,7 @@ export const EXERCISES: ExerciseItem[] = [
     ],
     easierId: "gym_leg_extension_machine",
     saferId: "seated_leg_ext_iso",
-    contraFlags: ["noValsalva", "noStraining", "noDeepSquatDeadlift", "noHeavyAxial", "noHyperextension"],
+    contraFlags: ["noValsalva", "noStraining", "noDeepSquatDeadlift", "noHeavyAxial", "noHyperextension", "noDeepKneeLoad"],
   },
   {
     id: "gym_leg_extension_machine",
@@ -966,7 +967,7 @@ export const EXERCISES: ExerciseItem[] = [
     defaultDurationMin: 12,
     params: { sets: "3 подхода", reps: "12-15 повторов", tempo: "2-1-2", rest: "60-75 с" },
     start: "Выставь спинку так, чтобы подколенный сгиб плотно лежал у края сиденья, а ось шарнира совпадала с коленом. Нижний валик ложится на переднюю поверхность голени прямо над подъёмом стопы, руки держат боковые рукояти.",
-    breathing: "Плавно разгибай колени вперёд и вверх до почти прямой линии (без жёсткого переразгибания) с ровным выдохом и паузой 1 с вверху. Контролируемо опускай вес на вдохе (2 с).",
+    breathing: "Плавно разгибай колени вперёд и вверх до почти прямой линии (без жёсткого переразгибания) — ровный выдох на усилии, без задержки дыхания и пауза 1 с вверху. Контролируемо опускай вес на вдохе (2 с).",
     mistakes: [
       "Махи с инерцией и отрыв таза от сиденья - снизь вес и держи темп 2-1-2.",
       "Рывок с переразгибанием колена в замок - работай в комфортной амплитуде без щелчков.",
@@ -974,7 +975,7 @@ export const EXERCISES: ExerciseItem[] = [
     ],
     easierId: "seated_leg_ext_iso",
     saferId: "seated_leg_ext_iso",
-    contraFlags: ["noValsalva", "noStraining", "noHyperextension"],
+    contraFlags: ["noHyperextension"],
   },
   {
     id: "home_reverse_lunge",
@@ -993,7 +994,7 @@ export const EXERCISES: ExerciseItem[] = [
     ],
     easierId: "chair_squat_controlled",
     saferId: "heel_raise_support",
-    contraFlags: ["noDeepSquatDeadlift", "noValsalva", "noStraining", "noHeavyAxial", "noHyperextension"],
+    contraFlags: ["noDeepSquatDeadlift", "noValsalva", "noStraining", "noHeavyAxial", "noHyperextension", "noDeepKneeLoad"],
   },
   {
     id: "home_split_squat_bw",
@@ -1012,7 +1013,7 @@ export const EXERCISES: ExerciseItem[] = [
     ],
     easierId: "chair_squat_controlled",
     saferId: "seated_leg_ext_iso",
-    contraFlags: ["noDeepSquatDeadlift", "noValsalva", "noStraining", "noHeavyAxial", "noHyperextension"],
+    contraFlags: ["noDeepSquatDeadlift", "noValsalva", "noStraining", "noHeavyAxial", "noHyperextension", "noDeepKneeLoad"],
   },
   {
     id: "core_deadbug_controlled",
@@ -1071,7 +1072,7 @@ export const EXERCISES: ExerciseItem[] = [
     ],
     easierId: "gym_goblet_squat",
     saferId: "gym_leg_press",
-    contraFlags: ["protectShoulder", "noValsalva", "noStraining", "noDeepSquatDeadlift", "noHeavyAxial", "noAxialLoad"],
+    contraFlags: ["protectShoulder", "noValsalva", "noStraining", "noDeepSquatDeadlift", "noHeavyAxial", "noAxialLoad", "noDeepKneeLoad"],
   },
   {
     id: "gym_hip_thrust",
@@ -1083,7 +1084,7 @@ export const EXERCISES: ExerciseItem[] = [
     defaultDurationMin: 14,
     params: { sets: "3-4 подхода", reps: "8-12 повторов", tempo: "2-1-2", rest: "90 с" },
     start: "Нижний край лопаток устойчиво опирается о край скамьи, стопы полностью стоят на полу на ширине таза. Штанга с мягкой накладкой лежит ровно в тазобедренной складке, обе кисти спокойно страхуют гриф.",
-    breathing: "Толкай таз вертикально вверх до прямой линии колени-таз-плечи (голени вертикальны под 90 градусов) на ровном выдохе, фиксируя ягодицы на 1 с. Плавно опускай таз вниз на вдохе (2 с), взгляд держи чуть вперёд.",
+    breathing: "Толкай таз вертикально вверх до прямой линии колени-таз-плечи (голени вертикальны под 90 градусов) — ровный выдох на усилии, без задержки дыхания, фиксируя ягодицы на 1 с. Плавно опускай таз вниз на вдохе (2 с), взгляд держи чуть вперёд.",
     mistakes: [
       "Переразгибание в пояснице в верхней точке - держи рёбра опущенными и подкручивай таз.",
       "Слишком близкая или далёкая постановка стоп - голень должна быть строго вертикальной наверху.",
@@ -1091,7 +1092,7 @@ export const EXERCISES: ExerciseItem[] = [
     ],
     easierId: "glute_bridge_gentle",
     saferId: "glute_bridge_gentle",
-    contraFlags: ["noValsalva", "noStraining", "noAbdominalCompression"],
+    contraFlags: ["noStraining", "noAbdominalCompression"],
   },
   {
     id: "gym_leg_curl_lying",
@@ -1103,7 +1104,7 @@ export const EXERCISES: ExerciseItem[] = [
     defaultDurationMin: 12,
     params: { sets: "3 подхода", reps: "10-12 повторов", tempo: "2-1-2", rest: "60-75 с" },
     start: "Ляг на живот так, чтобы колени выходили чуть за нижний край скамьи, а нижний валик лежал над пятками (выше ахилла). Таз, живот и грудь плотно лежат на подушке, шея нейтральная, кисти спокойно держат рукояти.",
-    breathing: "Сгибай обе ноги вверх к ягодицам (выдох, пауза 1 с в верхней точке), не отрывая таз от скамьи. Плавно возвращай голени вниз на вдохе (2 с), не бросая вес.",
+    breathing: "Сгибай обе ноги вверх к ягодицам — ровный выдох на усилии, без задержки дыхания (пауза 1 с в верхней точке), не отрывая таз от скамьи. Плавно возвращай голени вниз на вдохе (2 с), не бросая вес.",
     mistakes: [
       "Отрыв таза от скамьи и прогиб поясницы - сбавь вес и активно прижимай бёдра к подушке.",
       "Слишком быстрое опускание с ударом плитками - контролируй всю негативную фазу.",
@@ -1111,7 +1112,7 @@ export const EXERCISES: ExerciseItem[] = [
     ],
     easierId: "gym_leg_curl_seated",
     saferId: "gym_leg_curl_seated",
-    contraFlags: ["noValsalva", "noStraining", "noAbdominalCompression"],
+    contraFlags: ["noAbdominalCompression"],
   },
   {
     id: "gym_calf_raise_machine",
@@ -1123,7 +1124,7 @@ export const EXERCISES: ExerciseItem[] = [
     defaultDurationMin: 10,
     params: { sets: "3-4 подхода", reps: "12-15 повторов", tempo: "2-1-2", rest: "60 с" },
     start: "Поставь переднюю треть обеих стоп (подушечки под пальцами) на край платформы, пятки свободно опущены ниже уровня опоры. Плечевые упоры плотно лежат на трапециях, спина и ноги вытянуты в ровную вертикаль, колени почти прямые (без жёсткого замка).",
-    breathing: "Медленно поднимись максимально высоко на носки через основание большого пальца (выдох, пауза 1 с). Плавно опусти пятки до комфортного натяжения икр (вдох, пауза 1 с), полностью гася инерцию.",
+    breathing: "Медленно поднимись максимально высоко на носки через основание большого пальца — ровный выдох на усилии, без задержки дыхания (пауза 1 с). Плавно опусти пятки до комфортного натяжения икр (вдох, пауза 1 с), полностью гася инерцию.",
     mistakes: [
       "Пружинящие отскоки внизу - всегда делай секундную паузу в нижней и верхней точке.",
       "Сгибание коленей на подъёме - держи ноги выпрямленными, чтобы работали именно икроножные мышцы.",
@@ -1131,7 +1132,7 @@ export const EXERCISES: ExerciseItem[] = [
     ],
     easierId: "heel_raise_support",
     saferId: "heel_raise_support",
-    contraFlags: ["noStraining", "noHeavyAxial"],
+    contraFlags: ["noHeavyAxial"],
   },
   {
     id: "gym_barbell_bench_press",
@@ -1163,7 +1164,7 @@ export const EXERCISES: ExerciseItem[] = [
     defaultDurationMin: 10,
     params: { sets: "3 подхода", reps: "12-15 повторов", tempo: "2-1-2", rest: "60 с" },
     start: "Настрой сиденье так, чтобы рукояти находились на уровне середины груди, стопы полностью стоят на полу. Затылок, лопатки и таз прижаты к спинке, плечи опущены, локти мягко согнуты и фиксируют один угол на весь подход.",
-    breathing: "Своди руки перед собой по широкой дуге, будто обнимаешь дерево, с ровным выдохом (пауза 1 с в точке сближения). На спокойном вдохе (2 с) разводи руки обратно только до линии плеч.",
+    breathing: "Своди руки перед собой по широкой дуге, будто обнимаешь дерево — ровный выдох на усилии, без задержки дыхания (пауза 1 с в точке сближения). На спокойном вдохе (2 с) разводи руки обратно только до линии плеч.",
     mistakes: [
       "Чрезмерный отвод рук далеко за линию спины - останавливайся, когда плечо параллельно груди.",
       "Разгибание и сгибание локтей как в жиме - угол в локте остаётся постоянным.",
@@ -1171,7 +1172,7 @@ export const EXERCISES: ExerciseItem[] = [
     ],
     easierId: "gym_chest_press_machine",
     saferId: "wall_pushup",
-    contraFlags: ["protectShoulder", "noStraining", "noHyperextension"],
+    contraFlags: ["protectShoulder", "noHyperextension"],
   },
   {
     id: "gym_dips_machine",
@@ -1203,7 +1204,7 @@ export const EXERCISES: ExerciseItem[] = [
     defaultDurationMin: 14,
     params: { sets: "3-4 подхода", reps: "10-12 повторов", tempo: "2-1-2", rest: "75 с" },
     start: "Выставь высоту сиденья так, чтобы верхний край подушки приходился ровно под ключицы, стопы прочно на платформе. Грудь и рёбра плотно лежат на упоре, руки вытянуты к рукоятям без округления поясницы, шея в линию со спиной.",
-    breathing: "Начни движение с мягкого сведения лопаток, затем веди локти назад к линии корпуса с ровным выдохом (пауза 1 с). Плавно возвращай руки вперёд на вдохе (2 с), не отрывая грудь от подушки.",
+    breathing: "Начни движение с мягкого сведения лопаток, затем веди локти назад к линии корпуса — ровный выдох на усилии, без задержки дыхания (пауза 1 с). Плавно возвращай руки вперёд на вдохе (2 с), не отрывая грудь от подушки.",
     mistakes: [
       "Отрыв груди от упора для помощи поясницей - снизь вес и сохраняй постоянный контакт с подушкой.",
       "Подъём плеч к ушам - держи лопатки опущенными вниз.",
@@ -1211,7 +1212,7 @@ export const EXERCISES: ExerciseItem[] = [
     ],
     easierId: "gym_seated_row_machine",
     saferId: "scapula_squeeze",
-    contraFlags: ["protectShoulder", "noValsalva", "noStraining"],
+    contraFlags: ["protectShoulder"],
   },
   {
     id: "gym_assisted_pullup",
@@ -1223,7 +1224,7 @@ export const EXERCISES: ExerciseItem[] = [
     defaultDurationMin: 14,
     params: { sets: "3-4 подхода", reps: "8-12 повторов", tempo: "2-1-2", rest: "90 с" },
     start: "Подбери противовес в гравитроне, чтобы уверенно делать 8-12 чистых повторов. Колени или стопы ровно на платформе, хват чуть шире плеч, корпус собран и чуть вытянут грудью вверх.",
-    breathing: "Сначала опусти плечи и сведи лопатки вниз, затем подтягивай верх груди к рукоятям на ровном выдохе (пауза 1 с вверху). Плавно опускайся вниз на вдохе (2 с), не повисая без контроля на суставах.",
+    breathing: "Сначала опусти плечи и сведи лопатки вниз, затем подтягивай верх груди к рукоятям — ровный выдох на усилии, без задержки дыхания (пауза 1 с вверху). Плавно опускайся вниз на вдохе (2 с), не повисая без контроля на суставах.",
     mistakes: [
       "Полное расслабление и вис на связках внизу - оставляй плечи чуть активными.",
       "Выдвижение подбородка вперёд вместо подъёма груди - тянись именно грудной клеткой к перекладине.",
@@ -1231,7 +1232,7 @@ export const EXERCISES: ExerciseItem[] = [
     ],
     easierId: "gym_lat_pulldown",
     saferId: "scapula_squeeze",
-    contraFlags: ["protectShoulder", "noOverhead", "noValsalva", "noStraining"],
+    contraFlags: ["protectShoulder", "noOverhead"],
   },
   {
     id: "gym_back_extension",
@@ -1243,7 +1244,7 @@ export const EXERCISES: ExerciseItem[] = [
     defaultDurationMin: 10,
     params: { sets: "3 подхода", reps: "12-15 повторов", tempo: "2-1-2", rest: "60 с" },
     start: "Настрой валик тренажёра чуть ниже тазобедренной складки, чтобы таз свободно сгибался, голени и пятки плотно упираются в задний фиксатор. Спина идеально ровная, руки скрещены на груди, подбородок слегка опущен.",
-    breathing: "Плавно опускай ровный корпус вниз на вдохе (2 с) только до лёгкого натяжения задней поверхности бедра. Поднимайся вверх за счёт сжатия ягодиц на ровном выдохе строго до прямой линии тела.",
+    breathing: "Плавно опускай ровный корпус вниз на вдохе (2 с) только до лёгкого натяжения задней поверхности бедра. Поднимайся вверх за счёт сжатия ягодиц — ровный выдох на усилии, без задержки дыхания, строго до прямой линии тела.",
     mistakes: [
       "Переразгибание поясницы вверх «лодочкой» - останавливайся на прямой линии от пяток до затылка.",
       "Округление спины внизу - двигайся только в тазобедренном суставе.",
@@ -1251,7 +1252,7 @@ export const EXERCISES: ExerciseItem[] = [
     ],
     easierId: "glute_bridge_gentle",
     saferId: "glute_bridge_gentle",
-    contraFlags: ["noValsalva", "noStraining", "noHeadDown", "noAbdominalCompression", "noHyperextension"],
+    contraFlags: ["noHeadDown", "noAbdominalCompression", "noHyperextension"],
   },
   {
     id: "gym_lateral_raise",
@@ -1263,7 +1264,7 @@ export const EXERCISES: ExerciseItem[] = [
     defaultDurationMin: 10,
     params: { sets: "3 подхода", reps: "12-15 повторов", tempo: "2-1-2", rest: "60 с" },
     start: "Стопы на ширине таза, колени чуть мягкие, корпус наклонён вперёд на 5-10 градусов. Гантели у боков бёдер, локти слегка согнуты, шея длинная и плечи свободно опущены.",
-    breathing: "Поднимай гантели в стороны и слегка вперёд (в плоскости лопатки, примерно на 30 градусов от боковой линии) до уровня плеч на ровном выдохе. Плавно опускай вниз на вдохе (2 с), не роняя руки.",
+    breathing: "Поднимай гантели в стороны и слегка вперёд (в плоскости лопатки, примерно на 30 градусов от боковой линии) до уровня плеч — ровный выдох на усилии, без задержки дыхания. Плавно опускай вниз на вдохе (2 с), не роняя руки.",
     mistakes: [
       "Раскачка корпусом и рывок поясницей - возьми вес поменьше и зафиксируй пресс.",
       "Подъём выше уровня плеч и зажим шеи - останавливай локти ровно на линии плеч.",
@@ -1271,7 +1272,7 @@ export const EXERCISES: ExerciseItem[] = [
     ],
     easierId: "band_external_rotation",
     saferId: "scapula_squeeze",
-    contraFlags: ["protectShoulder", "noStraining"],
+    contraFlags: ["protectShoulder"],
   },
   {
     id: "gym_rear_delt_fly",
@@ -1283,7 +1284,7 @@ export const EXERCISES: ExerciseItem[] = [
     defaultDurationMin: 10,
     params: { sets: "3 подхода", reps: "12-15 повторов", tempo: "2-1-2", rest: "60 с" },
     start: "Сядь лицом к спинке тренажёра, отрегулируй сиденье так, чтобы рукояти находились на уровне плеч. Грудь плотно прижата к подушке, стопы устойчиво на полу, локти чуть мягкие, хват нейтральный или прямой.",
-    breathing: "Плавно разводи руки в стороны и назад до линии спины с ровным выдохом (пауза 1 с), чувствуя заднюю поверхность плеч. Контролируемо возвращай рукояти вперёд на вдохе (2 с) без удара плитками.",
+    breathing: "Плавно разводи руки в стороны и назад до линии спины — ровный выдох на усилии, без задержки дыхания (пауза 1 с), чувствуя заднюю поверхность плеч. Контролируемо возвращай рукояти вперёд на вдохе (2 с) без удара плитками.",
     mistakes: [
       "Подъём плеч к ушам - держи шею длинной и лопатки опущенными.",
       "Рывок весом за счёт разгибания поясницы - не отрывай грудь от подушки.",
@@ -1291,7 +1292,7 @@ export const EXERCISES: ExerciseItem[] = [
     ],
     easierId: "gym_face_pull",
     saferId: "scapula_squeeze",
-    contraFlags: ["protectShoulder", "noStraining"],
+    contraFlags: ["protectShoulder"],
   },
   {
     id: "gym_biceps_curl",
@@ -1303,7 +1304,7 @@ export const EXERCISES: ExerciseItem[] = [
     defaultDurationMin: 10,
     params: { sets: "3 подхода", reps: "10-12 повторов", tempo: "2-1-2", rest: "60 с" },
     start: "Встань ровно, стопы на ширине таза, колени мягкие, лопатки спокойно собраны и опущены. Гантели в опущенных руках ладонями вперёд, локти прижаты к бокам корпуса, запястья ровные.",
-    breathing: "Плавно сгибай руки к плечам (выдох, пауза 1 с вверху), не уводя локти вперёд. Контролируемо опускай гантели почти до прямых рук на вдохе (2 с), сохраняя напряжение.",
+    breathing: "Плавно сгибай руки к плечам — ровный выдох на усилии, без задержки дыхания (пауза 1 с вверху), не уводя локти вперёд. Контролируемо опускай гантели почти до прямых рук на вдохе (2 с), сохраняя напряжение.",
     mistakes: [
       "Раскачка поясницей на подъёме - прижмись мысленно спиной к стене и сбавь вес.",
       "Уход локтей далеко вперёд - держи плечевую кость почти вертикально у боков.",
@@ -1311,7 +1312,7 @@ export const EXERCISES: ExerciseItem[] = [
     ],
     easierId: "gym_hammer_curl",
     saferId: "scapula_squeeze",
-    contraFlags: ["protectShoulder", "noStraining", "noValsalva"],
+    contraFlags: ["protectShoulder"],
   },
   {
     id: "gym_hammer_curl",
@@ -1323,7 +1324,7 @@ export const EXERCISES: ExerciseItem[] = [
     defaultDurationMin: 10,
     params: { sets: "3 подхода", reps: "10-12 повторов", tempo: "2-1-2", rest: "60 с" },
     start: "Встань ровно, стопы на ширине таза, лопатки мягко собраны, пресс умеренно подтянут. Гантели нейтральным хватом (ладони обращены друг к другу), локти зафиксированы у боков корпуса, кисти прямые.",
-    breathing: "Плавно поднимай гантели вверх вдоль нейтральной оси предплечья с ровным выдохом (пауза 1 с вверху). Опускай медленно на вдохе (2 с), сохраняя контроль до почти полного разгибания.",
+    breathing: "Плавно поднимай гантели вверх вдоль нейтральной оси предплечья — ровный выдох на усилии, без задержки дыхания (пауза 1 с вверху). Опускай медленно на вдохе (2 с), сохраняя контроль до почти полного разгибания.",
     mistakes: [
       "Сгибание кистей вверх или в стороны - держи запястье жёстким и ровным.",
       "Рывки плечами и поясницей - уменьши вес и зафиксируй корпус.",
@@ -1331,7 +1332,7 @@ export const EXERCISES: ExerciseItem[] = [
     ],
     easierId: "gym_biceps_curl",
     saferId: "scapula_squeeze",
-    contraFlags: ["protectShoulder", "noStraining", "noValsalva"],
+    contraFlags: ["protectShoulder"],
   },
   {
     id: "gym_triceps_rope_pushdown",
@@ -1343,7 +1344,7 @@ export const EXERCISES: ExerciseItem[] = [
     defaultDurationMin: 10,
     params: { sets: "3 подхода", reps: "12-15 повторов", tempo: "2-1-2", rest: "60 с" },
     start: "Закрепи канат на верхнем блоке, встань близко к тросу, стопы на ширине таза (или одна чуть впереди). Корпус слегка наклонён вперёд на 10-15 градусов, грудь раскрыта, плечи опущены, локти плотно прижаты к бокам рёбер.",
-    breathing: "Разгибай предплечья вниз до полного выпрямления, в самом низу плавно разводя концы каната в стороны (выдох, пауза 1 с). Медленно возвращай руки до угла 90 градусов на вдохе (2 с), не давая локтям уезжать вперёд.",
+    breathing: "Разгибай предплечья вниз до полного выпрямления, в самом низу плавно разводя концы каната в стороны — ровный выдох на усилии, без задержки дыхания (пауза 1 с). Медленно возвращай руки до угла 90 градусов на вдохе (2 с), не давая локтям уезжать вперёд.",
     mistakes: [
       "Гуляющие локти вперёд-назад - держи их как шарниры строго у рёбер.",
       "Навал весом тела сверху вниз - работай только за счёт разгибания в локтевом суставе.",
@@ -1351,7 +1352,7 @@ export const EXERCISES: ExerciseItem[] = [
     ],
     easierId: "wall_pushup",
     saferId: "scapula_squeeze",
-    contraFlags: ["protectShoulder", "noStraining"],
+    contraFlags: ["protectShoulder"],
   },
   {
     id: "gym_cable_crunch",
@@ -1383,7 +1384,7 @@ export const EXERCISES: ExerciseItem[] = [
     defaultDurationMin: 10,
     params: { sets: "3 подхода", reps: "10-12 на сторону", tempo: "2-2-2", rest: "45-60 с" },
     start: "Установи рукоять блока на уровне середины груди и встань боком на таком расстоянии, чтобы трос был слегка натянут. Стопы на ширине плеч, колени чуть мягкие, таз и плечи смотрят строго вперёд, рукоять обеими руками прижата к груди.",
-    breathing: "Плавно выпрямляй руки строго вперёд перед центром груди (выдох), удерживай паузу 2 секунды, не позволяя тросу развернуть корпус вбок. Контролируемо возвращай руки к груди на вдохе.",
+    breathing: "Плавно выпрямляй руки строго вперёд перед центром груди — ровный выдох на усилии, без задержки дыхания, удерживай паузу 2 секунды, не позволяя тросу развернуть корпус вбок. Контролируемо возвращай руки к груди на вдохе.",
     mistakes: [
       "Поворот плеч или таза в сторону блока - держи оба плеча строго в одной плоскости.",
       "Смещение рук вбок вместо прямой линии по центру - жми строго перед грудиной.",
@@ -1391,7 +1392,7 @@ export const EXERCISES: ExerciseItem[] = [
     ],
     easierId: "core_deadbug_controlled",
     saferId: "core_deadbug_controlled",
-    contraFlags: ["noValsalva", "noStraining", "noAbdominalCompression"],
+    contraFlags: ["noAbdominalCompression"],
   },
   {
     id: "gym_captains_chair_knee_raise",
@@ -1450,7 +1451,7 @@ export const EXERCISES: ExerciseItem[] = [
     ],
     easierId: "mobility_ankle_hip",
     saferId: "balance_single_leg_support",
-    contraFlags: ["noDeepSquatDeadlift", "noHyperextension", "noStraining"],
+    contraFlags: ["noDeepSquatDeadlift", "noHyperextension", "noStraining", "noDeepKneeLoad"],
   },
   {
     id: "ma_single_leg_rdl_reach",
@@ -1705,6 +1706,10 @@ export function pickSafeReplacement(
   };
   const primary = sortPreferred(filterSafeExercises(flags, venue, preferredKind).filter((e) => !usedIds.has(e.id)));
   if (primary.length) return primary[0];
+  if (venue === "gym" && preferredKind === "walk") {
+    const gymWalk = sortPreferred(filterSafeExercises(flags, "gym", "walk"));
+    if (gymWalk.length) return gymWalk[0];
+  }
   const anyVenueKind = sortPreferred(filterSafeExercises(flags, "mixed", preferredKind).filter((e) => !usedIds.has(e.id)));
   if (anyVenueKind.length) return anyVenueKind[0];
   const anySafe = sortPreferred(filterSafeExercises(flags, venue).filter((e) => !usedIds.has(e.id)));

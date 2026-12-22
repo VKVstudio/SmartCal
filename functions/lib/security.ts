@@ -8,7 +8,9 @@ const MUTATING_METHODS = new Set(["POST", "PUT", "PATCH", "DELETE"]);
 const AI_PROTECTED_PREFIXES = ["/api/analyze/", "/api/coach/", "/api/medical/parse"];
 
 export function maxBodyBytesForPath(pathname: string): number {
-  if (pathname === "/api/medical/parse") return MEDICAL_PARSE_MAX_BODY_BYTES;
+  if (pathname === "/api/medical/parse" || pathname === "/api/analyze/photo") {
+    return MEDICAL_PARSE_MAX_BODY_BYTES;
+  }
   return DEFAULT_MAX_BODY_BYTES;
 }
 

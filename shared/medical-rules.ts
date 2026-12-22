@@ -31,6 +31,7 @@ export interface MedicalFlags {
   noImpact: boolean;
   noEndRangeStretch: boolean;
   noHeavyAxial: boolean;
+  noDeepKneeLoad: boolean;
   postMealPause: boolean;
   noHeadDown: boolean;
   noAbdominalCompression: boolean;
@@ -56,6 +57,37 @@ export interface MedicalGuidance {
 
 const FLARE_RE = /(?:^|[^\p{L}])(обострени\p{L}*|об-е|спазм\p{L}*|кровит|кровотечен\p{L}*)(?=$|[^\p{L}])/iu;
 
+function stripNegatedOrHistoricalFlareClauses(text: string): string {
+  return text
+    .replace(/полн\p{L}*\s+клиническ\p{L}*\s+ремисси\p{L}*|в\s+ремисси\p{L}*/giu, " ")
+    .replace(/\(\s*[^)]*(?:реже|редк\p{L}*|при\s+обострени\p{L}*)[^)]*\)/giu, " ")
+    .replace(
+      /(?:^|[^\p{L}])(?:вне|без|после|в\s+прошлом|ранее(?:\s+(?:было|были))?)(?:\s+(?:признаков|фазы|было|были))?\s+(?:обострени\p{L}*|кровотечен\p{L}*|кровит|спазм\p{L}*)/giu,
+      " ",
+    )
+    .replace(
+      /(?:обострени\p{L}*|кровотечен\p{L}*|кровит|спазм\p{L}*)[^.;,\n]{0,20}(?:прошл\p{L}*|прекратил\p{L}*|нет|отсутств\p{L}*|в\s+прошлом|ранее)/giu,
+      " ",
+    );
+}
+
+function stripHistoricalLesionClauses(text: string): string {
+  return text
+    .replace(
+      /(?:^|[^\p{L}])в\s+(?:январ|феврал|март|апрел|ма[ея]|июн|июл|август|сентябр|октябр|ноябр|декабр)\p{L}*[^.;,\n]{0,80}/giu,
+      " ",
+    )
+    .replace(
+      /(?:^|[^\p{L}])(?:ранее|в\s+прошлом|был\p{L}*)[^.;,\n]{0,40}(?:активн\p{L}*\s+очаг\p{L}*|очаг\p{L}*\s+на\s+мрт)/giu,
+      " ",
+    )
+    .replace(
+      /(?:активн\p{L}*\s+очаг\p{L}*|очаг\p{L}*\s+на\s+мрт)[^.;,\n]{0,40}без\s+ухудшен\p{L}*/giu,
+      " ",
+    )
+    .replace(/(?:нет|без|отсутств\p{L}*)\s+(?:новых\s+|активн\p{L}*\s+)?очаг\p{L}*[^.;,\n]{0,25}/giu, " ");
+}
+
 function pushUnique(target: string[], items: string[]) {
   for (const item of items) {
     if (!target.includes(item)) target.push(item);
@@ -75,6 +107,7 @@ export function analyzeMedicalProfile(
   healthState: HealthState = "calm",
 ): MedicalGuidance {
   const combined = `${conditionsText}\n${notesText}\n${markersText}`.toLowerCase();
+  const flareText = stripNegatedOrHistoricalFlareClauses(combined);
   const explicitFlare = healthState === "flare";
   const profiles: ActiveMedicalRule[] = [];
   const nutritionRules: string[] = [];
@@ -95,6 +128,7 @@ export function analyzeMedicalProfile(
     noImpact: false,
     noEndRangeStretch: false,
     noHeavyAxial: false,
+    noDeepKneeLoad: false,
     postMealPause: false,
     noHeadDown: false,
     noAbdominalCompression: false,
@@ -106,7 +140,7 @@ export function analyzeMedicalProfile(
     ironDeficiency: false,
     protectShoulder: false,
     noOverhead: false,
-    flareMode: explicitFlare || FLARE_RE.test(combined),
+    flareMode: explicitFlare || FLARE_RE.test(flareText),
   };
 
   if (!combined.trim()) {
@@ -120,7 +154,7 @@ export function analyzeMedicalProfile(
     const flare =
       explicitFlare ||
       hasNauseaOrVomiting ||
-      /гастродуоденит[^\n;.]{0,40}обострени|дгр[^\n;.]{0,30}обострени|рефлюкс[^\n;.]{0,30}обострени|гастрит[^\n;.]{0,30}обострени/iu.test(combined);
+      /гастродуоденит[^\n;.]{0,40}обострени|дгр[^\n;.]{0,30}обострени|рефлюкс[^\n;.]{0,30}обострени|гастрит[^\n;.]{0,30}обострени/iu.test(flareText);
     flags.gentleGi = true;
     flags.postMealPause = true;
     flags.noHeadDown = true;
@@ -164,7 +198,7 @@ export function analyzeMedicalProfile(
   if (/джвп|дсо|сфинктер\p{L}*\s+одди|биллиардн|билиарн|сладж|холецистит|желчн/iu.test(combined)) {
     const flare =
       explicitFlare ||
-      /дсо[^\n;.]{0,30}(?:обострени|об-е)|одди[^\n;.]{0,40}обострени|спазм\p{L}*\s+сфинктер|джвп[^\n;.]{0,30}(?:обострени|об-е)/iu.test(combined);
+      /дсо[^\n;.]{0,30}(?:обострени|об-е)|одди[^\n;.]{0,40}обострени|спазм\p{L}*\s+сфинктер|джвп[^\n;.]{0,30}(?:обострени|об-е)/iu.test(flareText);
     flags.gentleGi = true;
     flags.postMealPause = true;
     flags.regularFractionalMeals = true;
@@ -221,47 +255,66 @@ export function analyzeMedicalProfile(
     ]);
   }
 
-  // 4. Connective tissue dysplasia / arthritis / joints
-  if (/дисплази\p{L}*\s+соединительн|(?:^|[^\p{L}])с?дст(?=$|[^\p{L}])|артрит|гипермобильн|сустав/iu.test(combined)) {
-    const flare = explicitFlare || /артрит[^\n;.]{0,30}обострени/iu.test(combined);
+  // 4. Connective tissue dysplasia / arthritis / joints / knee
+  const hasCtdOrArthritis = /дисплази\p{L}*\s+соединительн|(?:^|[^\p{L}])с?дст(?=$|[^\p{L}])|артрит|гипермобильн|сустав/iu.test(combined);
+  const hasKnee = /колен|мениск|гонартроз/iu.test(combined);
+  if (hasCtdOrArthritis || hasKnee) {
+    const flare = explicitFlare || /(?:артрит|колен\p{L}*|мениск)[^\n;.]{0,30}обострени/iu.test(flareText);
     flags.protectJoints = true;
     flags.noHyperextension = true;
     flags.noImpact = true;
     flags.noEndRangeStretch = true;
     flags.noHeavyAxial = true;
+    if (hasKnee) flags.noDeepKneeLoad = true;
     profiles.push({
       id: "ctd_joints",
-      label: "Защита суставов (СДСТ / артрит)",
+      label: hasKnee && !hasCtdOrArthritis ? "Бережный режим для коленей" : "Защита суставов (СДСТ / артрит)",
       flare,
-      summary: "Стабилизация, изометрия и средняя амплитуда; без прыжков, переразгибания и предельной растяжки.",
+      summary: hasKnee
+        ? "Упор на ягодицы, заднюю цепь, верх тела и кор; без прыжков, ударной нагрузки и глубоких приседов."
+        : "Стабилизация, изометрия и средняя амплитуда; без прыжков, переразгибания и предельной растяжки.",
     });
     pushUnique(nutritionRules, [
       "Стабильный полноценный белок каждый день и овощи/фрукты с витамином C (без самоназначения БАДов).",
     ]);
     pushUnique(workoutRules, [
-      "Акцент на мышечный корсет, стабилизацию суставов, изометрию, спокойный контролируемый темп в средней амплитуде, ходьбу и плавание.",
+      hasKnee
+        ? "Бережный режим для коленей: акцент на ягодицы, заднюю цепь, верх тела и кор, контролируемый темп в комфортной амплитуде без боли."
+        : "Акцент на мышечный корсет, стабилизацию суставов, изометрию, спокойный контролируемый темп в средней амплитуде, ходьбу и плавание.",
     ]);
     pushUnique(workoutForbidden, [
       "прыжки, берпи, бег по твёрдому покрытию и ударная нагрузка",
-      "глубокие пассивные растяжки, шпагаты, переразгибание суставов и тяжёлая осевая нагрузка",
+      hasKnee
+        ? "глубокие приседания, резкие выпады и скручивающая нагрузка на колено"
+        : "глубокие пассивные растяжки, шпагаты, переразгибание суставов и тяжёлая осевая нагрузка",
     ]);
   }
 
   // 5. Multiple sclerosis / immunomodulatory therapy
   if (/рассеянн\p{L}*\s+склероз|(?:^|[^\p{L}])g35(?=$|[^\p{L}])|окревус|окрелизумаб|ритуксимаб|ацеллби|реддитукс|непереносим\p{L}*\s+жар|edss|питрс/iu.test(combined)) {
-    const activeLesion = /активн\p{L}*\s+очаг|очаг\p{L}*\s+на\s+мрт/iu.test(combined);
+    const lesionText = stripHistoricalLesionClauses(combined);
+    const activeLesion = /активн\p{L}*\s+очаг|очаг\p{L}*\s+на\s+мрт/iu.test(lesionText);
+    const hasMsRemission = /полн\p{L}*\s+клиническ\p{L}*\s+ремисси|в\s+ремисси|ремисси/iu.test(combined);
+    const activeRelapseOrFatigue = /(?:^|[^\p{L}])(?:обострени\p{L}*|утомляем\p{L}*|хроническ\p{L}*\s+усталост)/iu.test(flareText);
     const flare = explicitFlare || activeLesion;
-    flags.noOverheating = true;
+    const hardMsBlock = flare || !hasMsRemission || activeRelapseOrFatigue;
     flags.heatSensitive = true;
-    flags.fatigable = true;
+    flags.noOverheating = hardMsBlock;
+    flags.fatigable = hardMsBlock;
     if (activeLesion) flags.flareMode = true;
     profiles.push({
       id: "ms_neuro",
-      label: activeLesion ? "Без перегрева и стресса (РС, активный очаг)" : "Без перегрева и паузы (РС)",
+      label: activeLesion
+        ? "Без перегрева и стресса (РС, активный очаг)"
+        : hardMsBlock
+          ? "Без перегрева и паузы (РС)"
+          : "Контроль охлаждения (РС, ремиссия)",
       flare,
       summary: activeLesion
         ? "Усиленно бережный режим: прохлада, вода, короткие блоки без перегрузок, стресса и тренировок до отказа."
-        : "Охлаждающий режим, вода, короткие блоки, усилие не выше 6/10; без тренировок до отказа и ВИИТ.",
+        : hardMsBlock
+          ? "Охлаждающий режим, вода, короткие блоки, усилие не выше 6/10; без тренировок до отказа и ВИИТ."
+          : "Спокойный тренировочный режим в прохладном зале, вода рядом и паузы между подходами.",
     });
     pushUnique(nutritionRules, [
       "Противовоспалительный рацион: рыба (омега-3), овощи, цельные продукты и достаточный белок.",
@@ -272,40 +325,52 @@ export function analyzeMedicalProfile(
       "сырая рыба, сырое мясо и непастеризованные молочные продукты",
       "иммуностимуляторы и непроверенные травяные добавки",
     ]);
-    pushUnique(workoutRules, [
-      "Строго избегай перегрева (особенно при +22 °C и выше): прохладное помещение, вода рядом, никаких тренировок в жару или до отказа.",
-      "Дроби нагрузку на короткие блоки с паузами отдыха, держи субъективное усилие не выше 6 из 10.",
-      "При усталости, жаре или недосыпе снижай объём нагрузки на 30-50% без чувства вины.",
-    ]);
-    if (flare) {
+    if (hardMsBlock) {
       pushUnique(workoutRules, [
-        "Дополнительная бережность при активности по МРТ или обострении: никаких стрессовых перегрузок, перегрева и тренировок до отказа.",
+        "Строго избегай перегрева (особенно при +22 °C и выше): прохладное помещение, вода рядом, никаких тренировок в жару или до отказа.",
+        "Дроби нагрузку на короткие блоки с паузами отдыха, держи субъективное усилие не выше 6 из 10.",
+        "При усталости, жаре или недосыпе снижай объём нагрузки на 30-50% без чувства вины.",
+      ]);
+      if (flare) {
+        pushUnique(workoutRules, [
+          "Дополнительная бережность при активности по МРТ или обострении: никаких стрессовых перегрузок, перегрева и тренировок до отказа.",
+        ]);
+      }
+      pushUnique(workoutForbidden, [
+        "ВИИТ/табата, интервальные тренировки до изнеможения, спринт и интенсивный бег с перегревом",
+      ]);
+    } else {
+      pushUnique(workoutRules, [
+        "Пей воду на тренировке, поддерживай прохладу в зале и делай комфортные паузы между подходами.",
       ]);
     }
-    pushUnique(workoutForbidden, [
-      "ВИИТ/табата, интервальные тренировки до изнеможения, спринт и интенсивный бег с перегревом",
-    ]);
   }
 
   // 6. Hemorrhoids / prolapse / bleeding episodes
   if (/геморро|кровоточ|выпаден\p{L}*\s+узл/iu.test(combined)) {
     const advancedOrProlapse = /iii\s*стад|3\s*стад|iv\s*стад|4\s*стад|выпаден\p{L}*\s+узл|вправлен/iu.test(combined);
-    const flare = explicitFlare || /геморро[^\n;.]{0,40}(?:обострени|кровит|кровотечен)|кровоточ/iu.test(combined);
-    const strictLoadBan = flare || advancedOrProlapse;
-    flags.noValsalva = true;
+    const activeProlapseFlare = /выпаден\p{L}*\s+узл[^\n;.]{0,25}(?:сейчас|остр|кровит|обострени|боль)|остр\p{L}*\s+(?:геморро|тромбоз|выпаден)/iu.test(flareText);
+    const flare =
+      explicitFlare ||
+      activeProlapseFlare ||
+      /геморро[^\n;.]{0,40}(?:обострени|кровит|кровотечен)|(?:^|[^\p{L}])кровит(?=$|[^\p{L}])/iu.test(flareText);
+    const strictLoadBan = flare;
+    flags.noValsalva = strictLoadBan;
     flags.noStraining = strictLoadBan;
     flags.noAxialLoad = strictLoadBan;
     flags.noDeepSquatDeadlift = strictLoadBan;
     flags.noSaddle = strictLoadBan;
     profiles.push({
       id: "hemorrhoids",
-      label: advancedOrProlapse ? "Без натуживания и осевой нагрузки (III+ стадия)" : "Без натуживания и мягкий стул",
+      label: flare
+        ? advancedOrProlapse
+          ? "Без натуживания и осевой нагрузки (обострение)"
+          : "Без натуживания (обострение)"
+        : "Ровный выдох и мягкий стул (ремиссия)",
       flare,
-      summary: advancedOrProlapse
-        ? "Постоянно без натуживания, осевых весов, глубоких приседаний и жёсткого седла; в обострении только спокойная ходьба и дыхание."
-        : flare
-          ? "В обострении: только спокойная ходьба, мягкая мобильность и контроль выдоха. Без осевых весов, глубоких приседаний и седла."
-          : "Ровный выдох без задержки дыхания, вода и мягкая клетчатка; без тяжёлой Вальсальвы.",
+      summary: flare
+        ? "В обострении: без натуживания, осевых весов, глубоких приседаний и жёсткого седла; только спокойная ходьба и мягкое движение."
+        : "Ровный выдох на усилии без задержки дыхания, вода и мягкая клетчатка; без жёстких ограничений в зале.",
     });
     pushUnique(nutritionRules, [
       "Профилактика запоров: регулярная вода в течение дня и мягкая растворимая клетчатка (овсянка, тушёные овощи, киви, чернослив по переносимости).",
@@ -316,18 +381,18 @@ export function analyzeMedicalProfile(
       "тяжёлая, крепящая пища и переедание в период обострения",
     ]);
     pushUnique(workoutRules, [
-      "Ровный выдох на каждом усилии без задержки дыхания; приоритет - спокойная ходьба.",
-      advancedOrProlapse
-        ? "При выпадении узлов / III-IV стадии постоянно исключай рост внутрибрюшного давления, осевые веса, глубокие приседания и жёсткое седло; в обострении оставляй только спокойную ходьбу и дыхание."
-        : flare
-          ? "Сейчас фаза обострения: только спокойная прогулка, мягкая мобильность и дыхание без давления на таз."
-          : "Вне обострения избегай тяжёлой задержки дыхания и пиковых натуживаний.",
+      "Выдох на усилии без задержки дыхания.",
+      flare
+        ? "Сейчас фаза обострения: исключи рост внутрибрюшного давления, осевые веса, глубокие приседания и жёсткое седло; оставляй спокойную ходьбу и дыхание."
+        : "В спокойном состоянии ориентируйся на технику дыхания без задержки воздуха на пике усилия.",
     ]);
-    pushUnique(workoutForbidden, [
-      "натуживание (приём Вальсальвы) и задержка дыхания под нагрузкой",
-      "тяжёлые приседания с весом/штангой, становая тяга и резкий рост внутрибрюшного давления",
-      "тяжёлые упражнения на пресс/скручивания и велотренажёр или гребля с жёстким седлом",
-    ]);
+    if (strictLoadBan) {
+      pushUnique(workoutForbidden, [
+        "натуживание (приём Вальсальвы) и задержка дыхания под нагрузкой",
+        "тяжёлые приседания с весом/штангой, становая тяга и резкий рост внутрибрюшного давления",
+        "тяжёлые упражнения на пресс/скручивания и велотренажёр или гребля с жёстким седлом",
+      ]);
+    }
   }
 
   // 7. Low ferritin / iron deficiency / anemia

@@ -5,19 +5,23 @@ export const HEIC_UNSUPPORTED =
   "Этот браузер не умеет открыть HEIC/HEIF. Сохраните фото как JPEG или PNG и выберите его снова.";
 export const BAD_IMAGE_TYPE = "Нужен снимок JPEG, PNG или WebP. HEIC подойдёт, только если браузер умеет его открыть.";
 
+function fileNameOf(file: Blob): string {
+  return "name" in file && typeof file.name === "string" ? file.name : "";
+}
+
 function extensionOf(name: string): string {
   const match = name.toLowerCase().match(/\.[a-z0-9]+$/);
   return match ? match[0] : "";
 }
 
-export function isHeicFile(file: File): boolean {
-  const ext = extensionOf(file.name);
+export function isHeicFile(file: Blob): boolean {
+  const ext = extensionOf(fileNameOf(file));
   const type = (file.type || "").toLowerCase();
   return type.includes("heic") || type.includes("heif") || ext === ".heic" || ext === ".heif";
 }
 
-export function validateImageFile(file: File): string | null {
-  const ext = extensionOf(file.name);
+export function validateImageFile(file: Blob): string | null {
+  const ext = extensionOf(fileNameOf(file));
   const type = (file.type || "").toLowerCase();
   if (type && !type.startsWith("image/") && !ALLOWED_MIME.includes(type)) return BAD_IMAGE_TYPE;
   if (type && ALLOWED_MIME.includes(type)) return null;
@@ -27,7 +31,22 @@ export function validateImageFile(file: File): string | null {
   return BAD_IMAGE_TYPE;
 }
 
-async function decodeBitmap(file: File): Promise<ImageBitmap> {
+export function blobToDataUrl(blob: Blob): Promise<string> {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => {
+      if (typeof reader.result === "string") {
+        resolve(reader.result);
+      } else {
+        reject(new Error("Не удалось прочитать изображение"));
+      }
+    };
+    reader.onerror = () => reject(reader.error || new Error("Не удалось прочитать изображение"));
+    reader.readAsDataURL(blob);
+  });
+}
+
+async function decodeBitmap(file: Blob): Promise<ImageBitmap> {
   try {
     return await createImageBitmap(file, { imageOrientation: "from-image" } as ImageBitmapOptions);
   } catch {
@@ -40,7 +59,7 @@ async function decodeBitmap(file: File): Promise<ImageBitmap> {
   }
 }
 
-async function decodeViaCanvas(file: File): Promise<{ width: number; height: number; draw: (ctx: CanvasRenderingContext2D, w: number, h: number) => void }> {
+async function decodeViaCanvas(file: Blob): Promise<{ width: number; height: number; draw: (ctx: CanvasRenderingContext2D, w: number, h: number) => void }> {
   const url = URL.createObjectURL(file);
   try {
     const image = await new Promise<HTMLImageElement>((resolve, reject) => {
@@ -59,12 +78,12 @@ async function decodeViaCanvas(file: File): Promise<{ width: number; height: num
   }
 }
 
-/** Resize food photos to <=1024px max side and JPEG ~0.78 (targeting <=400 KB) for unstable mobile networks. */
+/** Resize food photos to <=960px max side and JPEG ~0.76 (targeting <=220 KB) for unstable mobile networks. */
 export async function compressImage(
-  file: File,
-  maxSide = 1024,
-  quality = 0.78,
-  targetMaxBytes = 400_000,
+  file: Blob,
+  maxSide = 960,
+  quality = 0.76,
+  targetMaxBytes = 220_000,
 ): Promise<Blob> {
   const invalid = validateImageFile(file);
   if (invalid) throw new Error(invalid);
@@ -104,13 +123,13 @@ export async function compressImage(
 
   if (blob.size > targetMaxBytes) {
     const retryBlob = await new Promise<Blob | null>((resolve) =>
-      canvas.toBlob(resolve, "image/jpeg", Math.max(0.58, quality - 0.14)),
+      canvas.toBlob(resolve, "image/jpeg", Math.max(0.5, quality - 0.14)),
     );
     if (retryBlob && retryBlob.size < blob.size) blob = retryBlob;
   }
 
-  if (blob.size > targetMaxBytes * 1.25 && Math.max(outW, outH) > 800) {
-    const shrink = Math.min(896, Math.round(maxSide * 0.85)) / Math.max(outW, outH);
+  if (blob.size > Math.max(260_000, targetMaxBytes) && Math.max(outW, outH) > 768) {
+    const shrink = Math.min(768, maxSide) / Math.max(outW, outH);
     const smallCanvas = document.createElement("canvas");
     smallCanvas.width = Math.max(1, Math.round(outW * shrink));
     smallCanvas.height = Math.max(1, Math.round(outH * shrink));

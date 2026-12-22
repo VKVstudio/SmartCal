@@ -397,6 +397,33 @@ const ACTIVITY_FACTORS: Record<ActivityLevel, number> = {
   active: 1.725,
 };
 
+export interface ActivityBridge {
+  needed_extra_kcal: number;
+  suggested_steps_min: number;
+  suggested_steps_max: number;
+  suggested_workouts_per_week: number;
+  projected_months: number;
+  text: string;
+}
+
+export interface MifflinInput {
+  sex: Sex | null;
+  age: number;
+  height_cm: number;
+  weight_kg: number;
+  activity_level: ActivityLevel;
+  goal_mode: GoalMode;
+  target_weight_kg?: number | null;
+  target_months?: number | null;
+  has_gentle_medical?: boolean;
+  medical_flags?: Partial<MedicalFlags> | null;
+  health_state?: HealthState | null;
+  steps_goal_min?: number | null;
+  training_venue?: string | null;
+  equipment?: string | null;
+  preferred_pace?: string | null;
+}
+
 export interface MifflinTargetsResult {
   bmr: number;
   maintenance_kcal: number;
@@ -413,28 +440,67 @@ export interface MifflinTargetsResult {
   pace_warning: string | null;
   summary_text: string;
   health_adjustments: string[];
+  activity_bridge?: ActivityBridge | null;
+}
+
+export type MifflinTargets = MifflinTargetsResult;
+
+function formatRuInt(value: number): string {
+  return new Intl.NumberFormat("ru-RU").format(Math.round(value));
 }
 
 export function recommendStepsRange(
   activity: ActivityLevel,
   goalMode: GoalMode,
-  hasGentleMedical = false,
+  _hasGentleMedical = false,
+  isGym = false,
+  preferredPace: string | null = "moderate",
 ): { min: number; max: number } {
+  if (preferredPace === "steady") {
+    const steadyMap: Record<ActivityLevel, [number, number]> = {
+      sedentary: isGym || goalMode === "lose" ? [9000, 13000] : [8500, 12000],
+      light: [9500, 13500],
+      moderate: [10000, 14000],
+      active: [10500, 14500],
+    };
+    const [min, max] = steadyMap[activity] ?? steadyMap.sedentary;
+    return { min, max };
+  }
+  if (preferredPace === "gentle") {
+    const gentleMap: Record<ActivityLevel, [number, number]> = {
+      sedentary: [5500, 8500],
+      light: [5500, 8500],
+      moderate: [6500, 9500],
+      active: [6500, 9500],
+    };
+    const [min, max] = gentleMap[activity] ?? gentleMap.sedentary;
+    return { min, max };
+  }
   const base: Record<ActivityLevel, [number, number]> = {
-    sedentary: [5500, 8000],
-    light: [6500, 9500],
-    moderate: [7500, 10500],
-    active: [8500, 12000],
+    sedentary: [7000, 10000],
+    light: [8000, 11000],
+    moderate: [8500, 12000],
+    active: [9500, 13000],
   };
   let [min, max] = base[activity] ?? base.sedentary;
-  if (goalMode === "lose" && activity === "sedentary") {
-    [min, max] = hasGentleMedical ? [5500, 8000] : [6000, 9000];
-  } else if (goalMode === "gain" || goalMode === "health") {
-    if (activity === "sedentary" || activity === "light") {
-      [min, max] = [5500, 8000];
+  if (goalMode === "lose") {
+    if (activity === "sedentary") {
+      [min, max] = isGym ? [7500, 10500] : [7000, 10000];
+    } else if (activity === "light") {
+      [min, max] = [8000, 11000];
+    } else if (activity === "moderate") {
+      [min, max] = [8500, 12000];
     } else {
-      max = Math.min(max, 9000);
-      min = Math.min(min, max - 1500);
+      [min, max] = [9500, 13000];
+    }
+  } else if (goalMode === "gain" || goalMode === "health") {
+    if (activity === "sedentary") {
+      [min, max] = isGym ? [6500, 9000] : [6000, 8500];
+    } else if (activity === "light") {
+      [min, max] = [6500, 9000];
+    } else {
+      max = Math.min(max, 10000);
+      min = Math.min(min, max - 2000);
     }
   }
   return { min, max };
@@ -478,65 +544,13 @@ export function formatGoalTargetSummary(input: {
 /**
  * Mifflin-St Jeor daily calorie, macro & realistic step target calculator.
  */
-export function calculateMifflinTargets(input: {
-  sex: Sex | null;
-  age: number;
-  height_cm: number;
-  weight_kg: number;
-  activity_level: ActivityLevel;
-  goal_mode: GoalMode;
-  target_weight_kg?: number | null;
-  target_months?: number | null;
-  has_gentle_medical?: boolean;
-  medical_flags?: Partial<MedicalFlags> | null;
-  health_state?: HealthState | null;
-  steps_goal_min?: number | null;
-}): MifflinTargetsResult {
+export function calculateMifflinTargets(input: MifflinInput): MifflinTargetsResult {
   const weight = clamp(Number(input.weight_kg) || 70, 35, 250);
   const height = clamp(Number(input.height_cm) || 170, 130, 225);
   const age = clamp(Number(input.age) || 35, 14, 95);
   const sexOffset = input.sex === "female" ? -161 : input.sex === "male" ? 5 : -78;
   const bmr = 10 * weight + 6.25 * height - 5 * age + sexOffset;
   const factor = ACTIVITY_FACTORS[input.activity_level] ?? 1.2;
-
-  const isFlare = input.health_state === "flare" || Boolean(input.medical_flags?.flareMode);
-  const hasIron = Boolean(input.medical_flags?.ironDeficiency);
-  const hasGentle = Boolean(
-    input.has_gentle_medical ||
-      input.medical_flags?.fatigable ||
-      input.medical_flags?.heatSensitive ||
-      input.medical_flags?.noValsalva ||
-      input.medical_flags?.gentleGi,
-  );
-  const health_adjustments: string[] = [];
-
-  let steps = recommendStepsRange(input.activity_level, input.goal_mode, hasGentle || hasIron || isFlare);
-  if (isFlare) {
-    steps = { min: Math.min(steps.min, 3500), max: Math.min(steps.max, 6000) };
-  } else if (hasIron) {
-    steps = { min: Math.min(steps.min, 6000), max: Math.min(steps.max, 8500) };
-  }
-
-  let walkBonusKcal = 0;
-  if (input.activity_level === "sedentary" && !isFlare) {
-    const recMid = Math.round((steps.min + steps.max) / 2);
-    const plannedStepsMid =
-      input.steps_goal_min != null && Number.isFinite(Number(input.steps_goal_min)) && Number(input.steps_goal_min) > recMid
-        ? Number(input.steps_goal_min)
-        : recMid;
-    const extraSteps = Math.max(0, Math.min(5000, plannedStepsMid - 3000));
-    walkBonusKcal = extraSteps > 0 ? Math.round(((extraSteps / 1000) * weight * 0.45) / 10) * 10 : 0;
-  }
-
-  const maintenance = Math.round((bmr * factor + walkBonusKcal) / 10) * 10;
-
-  const baseMinSafe = input.sex === "female" ? 1250 : input.sex === "male" ? 1500 : 1400;
-  const minSafeKcal =
-    hasIron || isFlare
-      ? Math.min(maintenance, input.sex === "female" ? 1400 : input.sex === "male" ? 1650 : 1500)
-      : baseMinSafe;
-  const maxDeficit = isFlare ? 250 : hasIron ? 380 : hasGentle ? 600 : 800;
-  const maxSurplus = 450;
 
   const targetWeightRaw =
     input.target_weight_kg != null && Number.isFinite(Number(input.target_weight_kg))
@@ -547,9 +561,69 @@ export function calculateMifflinTargets(input: {
       ? clamp(Number(input.target_months), 0.5, 36)
       : null;
 
+  // Auto-infer effective direction from target_weight_kg vs weight_kg when both exist
+  const effectiveGoalMode: GoalMode =
+    targetWeightRaw != null
+      ? targetWeightRaw < weight - 0.5
+        ? "lose"
+        : targetWeightRaw > weight + 0.5
+          ? "gain"
+          : input.goal_mode
+      : input.goal_mode;
+
+  const isFlare = input.health_state === "flare" || Boolean(input.medical_flags?.flareMode);
+  const hasIron = Boolean(input.medical_flags?.ironDeficiency);
+  const hasGentle = Boolean(
+    input.has_gentle_medical ||
+      input.medical_flags?.fatigable ||
+      input.medical_flags?.noOverheating ||
+      input.medical_flags?.noValsalva ||
+      input.medical_flags?.gentleGi,
+  );
+  const health_adjustments: string[] = [];
+
+  const isGym = input.training_venue === "gym" || input.equipment === "gym";
+  const isHomeGear = !isGym && input.equipment === "home_gear";
+  const pace = input.preferred_pace === "steady" || input.preferred_pace === "gentle" ? input.preferred_pace : "moderate";
+
+  let steps = recommendStepsRange(input.activity_level, effectiveGoalMode, hasGentle || hasIron || isFlare, isGym, pace);
+  if (isFlare) {
+    steps = { min: Math.min(steps.min, 3500), max: Math.min(steps.max, 6000) };
+  } else if (hasIron) {
+    steps = { min: Math.min(steps.min, 6000), max: Math.min(steps.max, 8500) };
+  }
+
+  let walkBonusKcal = 0;
+  let trainingBonusKcal = 0;
+  if (input.activity_level === "sedentary" && !isFlare) {
+    const recMid = Math.round((steps.min + steps.max) / 2);
+    const plannedStepsMid =
+      input.steps_goal_min != null && Number.isFinite(Number(input.steps_goal_min)) && Number(input.steps_goal_min) > recMid
+        ? Number(input.steps_goal_min)
+        : recMid;
+    const extraSteps = Math.max(0, Math.min(9000, plannedStepsMid - 3000));
+    walkBonusKcal = extraSteps > 0 ? Math.round(((extraSteps / 1000) * weight * 0.45) / 10) * 10 : 0;
+    if (isGym) {
+      trainingBonusKcal = pace === "steady" ? 200 : pace === "gentle" ? 90 : 140;
+    } else if (isHomeGear) {
+      trainingBonusKcal = pace === "steady" ? 130 : pace === "gentle" ? 60 : 90;
+    }
+  }
+
+  const maintenance = Math.round((bmr * factor + walkBonusKcal + trainingBonusKcal) / 10) * 10;
+
+  const baseMinSafe = input.sex === "female" ? 1250 : input.sex === "male" ? 1500 : 1400;
+  const minSafeKcal =
+    hasIron || isFlare
+      ? Math.min(maintenance, input.sex === "female" ? 1400 : input.sex === "male" ? 1650 : 1500)
+      : baseMinSafe;
+  const maxDeficit = isFlare ? 250 : hasIron ? 380 : hasGentle ? 600 : 800;
+  const maxSurplus = 450;
+
   let target = maintenance;
   let pace_warning: string | null = null;
   let realistic_months: number | null = targetMonthsRaw;
+  let activity_bridge: ActivityBridge | null = null;
 
   if (targetWeightRaw != null && targetMonthsRaw != null) {
     const deltaKg = round1(targetWeightRaw - weight);
@@ -561,6 +635,31 @@ export function calculateMifflinTargets(input: {
       const clampedDeficit = clamp(desiredDeficit, 200, maxDeficit);
       target = Math.max(minSafeKcal, Math.round((maintenance - clampedDeficit) / 10) * 10);
       const appliedDeficit = Math.max(0, maintenance - target);
+      if (desiredDeficit > appliedDeficit + 60 && !isFlare) {
+        const needed_extra_kcal = Math.max(70, Math.round((desiredDeficit - appliedDeficit) / 10) * 10);
+        const kcalPer1kSteps = Math.max(25, weight * 0.45);
+        const workoutDailyBridge = trainingBonusKcal > 0 ? 0 : 120;
+        const stepKcalNeeded = Math.max(60, needed_extra_kcal - workoutDailyBridge);
+        const extraStepsNeeded = Math.ceil(((stepKcalNeeded / kcalPer1kSteps) * 1000) / 500) * 500;
+        const baseSteps = Math.max(steps.min, Number(input.steps_goal_min) || steps.min);
+        const suggested_steps_min = Math.round(clamp(baseSteps + extraStepsNeeded, Math.max(9000, baseSteps + 1000), 12000) / 500) * 500;
+        const suggested_steps_max = Math.round(clamp(suggested_steps_min + 2000, suggested_steps_min + 1500, 14000) / 500) * 500;
+        const extraStepsGain = Math.max(0, suggested_steps_min - baseSteps);
+        const bridgedExtraKcal = Math.round((extraStepsGain / 1000) * kcalPer1kSteps) + workoutDailyBridge;
+        const effectiveTotalDeficit = Math.min(desiredDeficit, appliedDeficit + bridgedExtraKcal);
+        const projected_months =
+          effectiveTotalDeficit >= 150
+            ? round1((Math.abs(deltaKg) * 7700) / effectiveTotalDeficit / 30)
+            : targetMonthsRaw;
+        activity_bridge = {
+          needed_extra_kcal,
+          suggested_steps_min,
+          suggested_steps_max,
+          suggested_workouts_per_week: 3,
+          projected_months,
+          text: `Чтобы приблизиться к сроку ${projected_months} мес. без урезания еды, добавь ~${needed_extra_kcal} ккал/день движением: подними шаги до ${formatRuInt(suggested_steps_min)}–${formatRuInt(suggested_steps_max)} и держи 3 тренировки в неделю.`,
+        };
+      }
       if (desiredDeficit > appliedDeficit + 80) {
         realistic_months =
           appliedDeficit >= 150
@@ -582,7 +681,7 @@ export function calculateMifflinTargets(input: {
       target = maintenance;
     }
   } else {
-    if (input.goal_mode === "lose") {
+    if (effectiveGoalMode === "lose") {
       if (isFlare) {
         target = maintenance;
       } else if (hasIron) {
@@ -591,12 +690,12 @@ export function calculateMifflinTargets(input: {
       } else {
         target = Math.max(minSafeKcal, Math.round((maintenance * 0.82) / 10) * 10);
       }
-    } else if (input.goal_mode === "gain") {
+    } else if (effectiveGoalMode === "gain") {
       target = Math.round((maintenance * 1.1) / 10) * 10;
     }
   }
 
-  if (isFlare && (input.goal_mode === "lose" || (targetWeightRaw != null && targetWeightRaw < weight - 0.2))) {
+  if (isFlare && (effectiveGoalMode === "lose" || (targetWeightRaw != null && targetWeightRaw < weight - 0.2))) {
     health_adjustments.push("Фаза обострения: дефицит смягчён или поставлен на паузу ради восстановления.");
   }
   if (hasIron) {
@@ -612,11 +711,11 @@ export function calculateMifflinTargets(input: {
     ? Math.min(weight, targetWeightRaw + (weight - targetWeightRaw) * 0.4)
     : weight;
   let proteinPerKg =
-    input.goal_mode === "lose" || isLosingToTarget
+    effectiveGoalMode === "lose" || isLosingToTarget
       ? 1.55
-      : input.goal_mode === "gain"
+      : effectiveGoalMode === "gain"
         ? 1.65
-        : input.goal_mode === "health"
+        : effectiveGoalMode === "health"
           ? 1.3
           : 1.35;
   if (input.medical_flags?.gentleGi && isFlare) {
@@ -630,7 +729,7 @@ export function calculateMifflinTargets(input: {
     protein_g = Math.max(protein_g, Math.round(clamp(proteinRefWeight * 1.45, 80, 190)));
   }
 
-  const fatShare = input.goal_mode === "health" ? 0.29 : 0.28;
+  const fatShare = effectiveGoalMode === "health" ? 0.29 : 0.28;
   let fat_g = Math.round(clamp((target * fatShare) / 9, 45, 110));
   if (input.medical_flags?.fatNotZero) {
     fat_g = Math.max(fat_g, 48);
@@ -678,6 +777,7 @@ export function calculateMifflinTargets(input: {
     pace_warning,
     summary_text,
     health_adjustments,
+    activity_bridge,
   };
 }
 

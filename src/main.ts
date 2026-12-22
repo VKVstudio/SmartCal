@@ -24,7 +24,7 @@ import { PASSWORD_MAX_LENGTH } from "../shared/password";
 import { canSavePhotoDraft } from "../shared/photo";
 import { ruDate } from "./format";
 import { avatarInitial, loginView, onboardingView } from "./views/login";
-import { profileView } from "./views/profile";
+import { buildMedicalGuidance, inferGoalMode, profileView, type MifflinExtendedInput } from "./views/profile";
 import { progressView } from "./views/progress";
 import { sheetView, type SheetType } from "./views/sheets";
 import { kbjuLine, sourceBadge, todayView } from "./views/today";
@@ -409,13 +409,37 @@ function buildPhotoComment(): string {
   return parts.join(", ");
 }
 
+function resolveEquipmentForVenue(venue: string, currentEquipment?: string | null): string {
+  const cur = currentEquipment || "walking_only";
+  if (venue === "gym") return "gym";
+  if (venue === "outdoor") return "walking_only";
+  if (venue === "home") {
+    return cur === "home_bodyweight" || cur === "home_gear" ? cur : "home_gear";
+  }
+  if (venue === "mixed") {
+    return cur === "walking_only" ? "home_gear" : cur;
+  }
+  return cur;
+}
+
 async function runPhotoAnalyze(skipNotes: boolean) {
   if (!state.photoBlob || state.aiBusyLabel) return;
   const comment = skipNotes ? "" : buildPhotoComment();
   state.aiBusyLabel = ru.aiWorkingTitle;
   render();
   try {
-    const draft = await client.analyzePhoto(state.photoBlob, comment, state.photoMode);
+    let draft: any;
+    try {
+      draft = await client.analyzePhoto(state.photoBlob, comment, state.photoMode);
+    } catch (err) {
+      const isTransient =
+        (err instanceof ApiError && [408, 502, 503, 504, 520, 522, 524].includes(err.status)) ||
+        err instanceof TypeError;
+      if (!isTransient || !state.photoBlob) throw err;
+      const smaller = await compressImage(state.photoBlob, 768, 0.6, 160_000);
+      state.photoBlob = smaller;
+      draft = await client.analyzePhoto(smaller, comment, state.photoMode);
+    }
     if (!canSavePhotoDraft(draft)) {
       toast(draft.reject_message || draft.notes || "Не получилось разобрать фото. Выбери другой снимок.");
       return;
@@ -1393,6 +1417,77 @@ function bindShell() {
   app.querySelector("#refresh-advice")?.addEventListener("click", () => fetchCoachAdvice(true));
 
   // Workouts
+  app.querySelectorAll<HTMLButtonElement>("[data-venue-switch]").forEach((btn) => {
+    btn.onclick = async () => {
+      const venue = btn.dataset.venueSwitch;
+      if (!venue || state.aiBusyLabel) return;
+      const curVenue = state.me?.settings?.training_venue || "mixed";
+      const curEquip = state.healthProfile?.equipment || state.me?.health_profile?.equipment || "walking_only";
+      const nextEquipment = resolveEquipmentForVenue(venue, curEquip);
+      if (curVenue === venue && curEquip === nextEquipment && state.plan) return;
+
+      const venueNames: Record<string, string> = {
+        gym: "Зал",
+        home: "Дома",
+        outdoor: "Улица / шаги",
+        mixed: "Смешанный",
+      };
+      state.aiBusyLabel = "Перестраиваю план тренировок…";
+      render();
+      try {
+        await Promise.all([
+          client.settingsSave({ training_venue: venue }),
+          client.saveHealthProfile({ equipment: nextEquipment }),
+        ]);
+        const [meRes, hpRes] = await Promise.all([
+          client.me(),
+          client.healthProfile().catch(() => ({ profile: null })),
+        ]);
+        state.me = meRes;
+        state.healthProfile = hpRes.profile ?? meRes.health_profile ?? state.healthProfile;
+        const planRes = await client.planMake();
+        state.plan = planRes.plan;
+        state.planToday = planRes.today ?? state.me?.today ?? state.planToday;
+        toast(`Площадка «${venueNames[venue] || venue}» сохранена, план обновлён`);
+      } catch (err) {
+        toast(err instanceof Error ? err.message : ru.errorGeneric);
+      } finally {
+        state.aiBusyLabel = null;
+        render();
+      }
+    };
+  });
+  app.querySelectorAll<HTMLButtonElement>("[data-pace-switch]").forEach((btn) => {
+    btn.onclick = async () => {
+      const pace = btn.dataset.paceSwitch;
+      if (!pace || state.aiBusyLabel) return;
+      const curPace = state.healthProfile?.preferred_pace || state.me?.health_profile?.preferred_pace || "moderate";
+      if (curPace === pace && state.plan) return;
+
+      const paceNames: Record<string, string> = {
+        gentle: "Лайт",
+        moderate: "Рабочий",
+        steady: "На максимум",
+      };
+      state.aiBusyLabel = "Перестраиваю план тренировок…";
+      render();
+      try {
+        const hpRes = await client.saveHealthProfile({ preferred_pace: pace });
+        const freshHp = hpRes?.profile ?? (await client.healthProfile().catch(() => ({ profile: null }))).profile;
+        state.healthProfile = freshHp ?? { ...(state.healthProfile || {}), preferred_pace: pace };
+        if (state.me?.health_profile) state.me.health_profile = state.healthProfile;
+        const planRes = await client.planMake();
+        state.plan = planRes.plan;
+        state.planToday = planRes.today ?? state.me?.today ?? state.planToday;
+        toast(`Режим обновлён: ${paceNames[pace] || pace}`);
+      } catch (err) {
+        toast(err instanceof Error ? err.message : ru.errorGeneric);
+      } finally {
+        state.aiBusyLabel = null;
+        render();
+      }
+    };
+  });
   app.querySelector("#make-plan")?.addEventListener("click", async () => {
     state.aiBusyLabel = "Собираю план движения…";
     render();
@@ -1593,9 +1688,21 @@ function bindShell() {
   app.querySelector<HTMLSelectElement>("#training-venue-select")?.addEventListener("change", async (e) => {
     const val = (e.currentTarget as HTMLSelectElement).value;
     try {
-      const res = await client.settingsSave({ training_venue: val });
-      state.me.settings = res.settings;
-      toast("Площадка сохранена");
+      const nextEquipment = resolveEquipmentForVenue(val, state.healthProfile?.equipment);
+      const [settingsRes, hpRes] = await Promise.all([
+        client.settingsSave({ training_venue: val }),
+        client.saveHealthProfile({ equipment: nextEquipment }),
+      ]);
+      state.me.settings = settingsRes.settings;
+      if (hpRes?.profile) {
+        state.healthProfile = hpRes.profile;
+      } else if (state.healthProfile) {
+        state.healthProfile.equipment = nextEquipment;
+      }
+      const equipSelect = app.querySelector<HTMLSelectElement>('#health-form select[name="equipment"]');
+      if (equipSelect) equipSelect.value = nextEquipment;
+      state.plan = null;
+      toast("Площадка и инвентарь сохранены");
     } catch (err) {
       toast(err instanceof Error ? err.message : ru.errorGeneric);
     }
@@ -1697,26 +1804,51 @@ function bindShell() {
   });
 
   // Profile forms
+  const syncProfileGoalMode = () => {
+    const form = app.querySelector<HTMLFormElement>("#profile-form");
+    if (!form) return;
+    const weightEl = form.querySelector<HTMLInputElement>('input[name="weight_kg"]');
+    const targetEl = form.querySelector<HTMLInputElement>('input[name="target_weight_kg"]');
+    const goalEl = form.querySelector<HTMLSelectElement>('select[name="goal_mode"]');
+    if (!weightEl || !targetEl || !goalEl) return;
+    const w = parseLocaleNum(weightEl.value);
+    const tw = parseLocaleNum(targetEl.value);
+    const nextGoal = inferGoalMode(goalEl.value, Number.isFinite(w) ? w : null, Number.isFinite(tw) ? tw : null);
+    if (goalEl.value !== nextGoal) goalEl.value = nextGoal;
+  };
+  app
+    .querySelectorAll<HTMLInputElement>('#profile-form input[name="weight_kg"], #profile-form input[name="target_weight_kg"]')
+    .forEach((inp) => {
+      inp.addEventListener("input", syncProfileGoalMode);
+      inp.addEventListener("change", syncProfileGoalMode);
+    });
+
   app.querySelector<HTMLFormElement>("#profile-form")?.addEventListener("submit", async (e) => {
     e.preventDefault();
+    syncProfileGoalMode();
     const fd = new FormData(e.currentTarget as HTMLFormElement);
+    const sexRaw = String(fd.get("sex") || "").trim();
+    const weightVal = fd.get("weight_kg") ? parseLocaleNum(fd.get("weight_kg")) : null;
+    const targetWeightRaw = String(fd.get("target_weight_kg") || "").trim();
+    const targetWeightVal = targetWeightRaw ? parseLocaleNum(targetWeightRaw) : null;
+    const goalMode = inferGoalMode(
+      String(fd.get("goal_mode") || "lose"),
+      weightVal != null && Number.isFinite(weightVal) ? weightVal : null,
+      targetWeightVal != null && Number.isFinite(targetWeightVal) ? targetWeightVal : null,
+    );
     try {
       await client.profileSave({
         display_name: fd.get("display_name"),
-        sex: fd.get("sex"),
+        ...(sexRaw ? { sex: sexRaw } : {}),
         birth_year: fd.get("birth_year") ? Number(fd.get("birth_year")) : null,
-        height_cm: fd.get("height_cm") ? Number(String(fd.get("height_cm")).replace(",", ".")) : null,
-        weight_kg: fd.get("weight_kg") ? Number(String(fd.get("weight_kg")).replace(",", ".")) : null,
+        height_cm: fd.get("height_cm") ? parseLocaleNum(fd.get("height_cm")) : null,
+        weight_kg: weightVal,
       });
       await client.settingsSave({
         activity_level: fd.get("activity_level"),
-        goal_mode: fd.get("goal_mode"),
-        target_weight_kg: String(fd.get("target_weight_kg") || "").trim()
-          ? Number(String(fd.get("target_weight_kg")).replace(",", "."))
-          : null,
-        target_months: String(fd.get("target_months") || "").trim()
-          ? Number(String(fd.get("target_months")).replace(",", "."))
-          : null,
+        goal_mode: goalMode,
+        target_weight_kg: targetWeightVal,
+        target_months: String(fd.get("target_months") || "").trim() ? parseLocaleNum(fd.get("target_months")) : null,
         goal_note: String(fd.get("goal_note") || "").trim() || null,
       });
       state.me = await client.me();
@@ -1733,32 +1865,45 @@ function bindShell() {
   app.querySelector("#calc-mifflin-btn")?.addEventListener("click", async () => {
     const form = app.querySelector<HTMLFormElement>("#profile-form");
     if (!form) return;
+    syncProfileGoalMode();
     const fd = new FormData(form);
-    const height_cm = Number(String(fd.get("height_cm") || "").replace(",", "."));
-    const weight_kg = Number(String(fd.get("weight_kg") || "").replace(",", "."));
+    const height_cm = parseLocaleNum(fd.get("height_cm"));
+    const weight_kg = parseLocaleNum(fd.get("weight_kg"));
     const birth = Number(fd.get("birth_year") || 1990);
-    if (!height_cm || !weight_kg) return toast("Укажи рост и вес для расчёта.");
+    if (!Number.isFinite(height_cm) || !height_cm || !Number.isFinite(weight_kg) || !weight_kg) {
+      return toast("Укажи рост и вес для расчёта.");
+    }
     const targetWeightRaw = String(fd.get("target_weight_kg") || "").trim();
     const targetMonthsRaw = String(fd.get("target_months") || "").trim();
+    const targetWeightVal = targetWeightRaw ? parseLocaleNum(targetWeightRaw) : null;
+    const targetMonthsVal = targetMonthsRaw ? parseLocaleNum(targetMonthsRaw) : null;
     const s = state.me?.settings || {};
-    const markersText = (state.medicalMarkers || [])
-      .map((m: any) => `${m.name}: ${m.value} ${m.unit || ""} (${m.status || ""})`)
-      .join("\n");
-    const med = s.module_medical
-      ? analyzeMedicalProfile(state.healthProfile?.medical_conditions || "", state.healthProfile?.medical_notes || "", markersText, s.health_state || "calm")
-      : null;
-    const calc = calculateMifflinTargets({
-      sex: (fd.get("sex") as "male" | "female") || "male",
+    const p = state.healthProfile || {};
+    const med = buildMedicalGuidance(s, p, state.medicalMarkers || []);
+    const sexRaw = String(fd.get("sex") || "").trim();
+    const mifflinSex: "male" | "female" | "other" = sexRaw === "male" || sexRaw === "female" ? sexRaw : "other";
+    const goalMode = inferGoalMode(
+      String(fd.get("goal_mode") || "lose"),
+      weight_kg,
+      targetWeightVal != null && Number.isFinite(targetWeightVal) ? targetWeightVal : null,
+    );
+    const mifflinInput: MifflinExtendedInput = {
+      sex: mifflinSex,
       age: Math.max(16, new Date().getFullYear() - birth),
       height_cm,
       weight_kg,
       activity_level: (fd.get("activity_level") as any) || "sedentary",
-      goal_mode: (fd.get("goal_mode") as any) || "lose",
-      target_weight_kg: targetWeightRaw ? Number(targetWeightRaw.replace(",", ".")) : null,
-      target_months: targetMonthsRaw ? Number(targetMonthsRaw.replace(",", ".")) : null,
+      goal_mode: goalMode,
+      target_weight_kg: targetWeightVal != null && Number.isFinite(targetWeightVal) ? targetWeightVal : null,
+      target_months: targetMonthsVal != null && Number.isFinite(targetMonthsVal) ? targetMonthsVal : null,
+      steps_goal_min: s.steps_goal_min ?? null,
+      training_venue: s.training_venue ?? null,
+      equipment: p.equipment ?? null,
+      preferred_pace: p.preferred_pace ?? null,
       medical_flags: med?.flags ?? null,
       health_state: s.health_state || "calm",
-    });
+    };
+    const calc = calculateMifflinTargets(mifflinInput);
     const settingsForm = app.querySelector<HTMLFormElement>("#settings-form");
     if (settingsForm) {
       (settingsForm.querySelector("[name=kcal_target]") as HTMLInputElement).value = String(calc.kcal_target);
@@ -1780,6 +1925,101 @@ function bindShell() {
       toast(
         `Рассчитано: ${calc.kcal_target} ккал · Б ${calc.protein_g} г · вода ${calc.water_goal_ml} мл · шаги ${calc.recommended_steps_min}–${calc.recommended_steps_max}.${extra ? ` ${extra}` : ""} Проверь и нажми «Сохранить».`,
       );
+    }
+  });
+  app.querySelector<HTMLButtonElement>("#apply-activity-bridge-btn")?.addEventListener("click", async (e) => {
+    const btn = e.currentTarget as HTMLButtonElement;
+    const stepsMin = Number(btn.dataset.bridgeStepsMin || 0);
+    const stepsMax = Number(btn.dataset.bridgeStepsMax || 0);
+    if (!stepsMin || !stepsMax) return;
+
+    const form = app.querySelector<HTMLFormElement>("#profile-form");
+    const u = state.me?.user || {};
+    const s = state.me?.settings || {};
+    const p = state.healthProfile || {};
+    const fd = form ? new FormData(form) : null;
+    const height_cm = fd ? parseLocaleNum(fd.get("height_cm")) : Number(u.height_cm);
+    const weight_kg = fd ? parseLocaleNum(fd.get("weight_kg")) : Number(u.weight_kg);
+    const birth = Number((fd ? fd.get("birth_year") : u.birth_year) || 1990);
+    if (!Number.isFinite(height_cm) || !height_cm || !Number.isFinite(weight_kg) || !weight_kg) {
+      return toast("Укажи рост и вес.");
+    }
+    const targetWeightRaw = fd ? String(fd.get("target_weight_kg") || "").trim() : String(s.target_weight_kg ?? "");
+    const targetMonthsRaw = fd ? String(fd.get("target_months") || "").trim() : String(s.target_months ?? "");
+    const targetWeightVal = targetWeightRaw ? parseLocaleNum(targetWeightRaw) : null;
+    const targetMonthsVal = targetMonthsRaw ? parseLocaleNum(targetMonthsRaw) : null;
+    const sexRaw = fd ? String(fd.get("sex") || "").trim() : String(u.sex || "");
+    const mifflinSex: "male" | "female" | "other" = sexRaw === "male" || sexRaw === "female" ? sexRaw : "other";
+    const activityLevel = (fd ? (fd.get("activity_level") as any) : s.activity_level) || "sedentary";
+    const goalMode = inferGoalMode(
+      fd ? String(fd.get("goal_mode") || "lose") : String(s.goal_mode || "lose"),
+      weight_kg,
+      targetWeightVal != null && Number.isFinite(targetWeightVal) ? targetWeightVal : null,
+    );
+    const med = buildMedicalGuidance(s, p, state.medicalMarkers || []);
+    const isFlare = s.health_state === "flare" || Boolean(med?.flags?.flareMode);
+    const switchToGym = !isFlare;
+    const nextVenue = switchToGym ? "gym" : s.training_venue || "mixed";
+    const nextEquipment = switchToGym ? "gym" : p.equipment || "walking_only";
+
+    const mifflinInput: MifflinExtendedInput = {
+      sex: mifflinSex,
+      age: Math.max(16, new Date().getFullYear() - birth),
+      height_cm,
+      weight_kg,
+      activity_level: activityLevel,
+      goal_mode: goalMode,
+      target_weight_kg: targetWeightVal != null && Number.isFinite(targetWeightVal) ? targetWeightVal : null,
+      target_months: targetMonthsVal != null && Number.isFinite(targetMonthsVal) ? targetMonthsVal : null,
+      steps_goal_min: stepsMin,
+      training_venue: nextVenue,
+      equipment: nextEquipment,
+      preferred_pace: p.preferred_pace ?? null,
+      medical_flags: med?.flags ?? null,
+      health_state: s.health_state || "calm",
+    };
+    const recalc = calculateMifflinTargets(mifflinInput);
+
+    btn.disabled = true;
+    try {
+      const tasks: Array<Promise<any>> = [
+        client.settingsSave({
+          kcal_target: recalc.kcal_target,
+          maintenance_kcal: recalc.maintenance_kcal,
+          protein_g: recalc.protein_g,
+          fat_g: recalc.fat_g,
+          carbs_g: recalc.carbs_g,
+          water_goal_ml: recalc.water_goal_ml,
+          steps_goal_min: stepsMin,
+          steps_goal_max: stepsMax,
+          activity_level: activityLevel,
+          goal_mode: goalMode,
+          target_weight_kg: targetWeightVal != null && Number.isFinite(targetWeightVal) ? targetWeightVal : null,
+          target_months: targetMonthsVal != null && Number.isFinite(targetMonthsVal) ? targetMonthsVal : null,
+          ...(switchToGym && s.training_venue !== "gym" ? { training_venue: "gym" } : {}),
+        }),
+      ];
+      if (switchToGym && p.equipment !== "gym") {
+        tasks.push(client.saveHealthProfile({ equipment: "gym" }));
+      }
+      await Promise.all(tasks);
+      const [meRes, hpRes] = await Promise.all([
+        client.me(),
+        client.healthProfile().catch(() => ({ profile: null })),
+      ]);
+      state.me = meRes;
+      state.healthProfile = hpRes.profile ?? meRes.health_profile ?? state.healthProfile;
+      state.advice = "";
+      state.history = null;
+      state.plan = null;
+      await refreshDay();
+      toast(
+        `Применено: шаги ${stepsMin}–${stepsMax}${switchToGym ? ", площадка Зал" : ""}, норма ${recalc.kcal_target} ккал`,
+      );
+      render();
+    } catch (err) {
+      toast(err instanceof Error ? err.message : ru.errorGeneric);
+      btn.disabled = false;
     }
   });
 

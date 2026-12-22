@@ -1,5 +1,6 @@
 import {
   DAY_FOCUS_POOL,
+  filterSafeExercises,
   findExerciseById,
   findExerciseByTitle,
   formatRuNumber,
@@ -201,8 +202,8 @@ function combineNotesWithInjuries(profile: Pick<HealthProfile, "medical_notes" |
 
 export function demoWorkoutPlan(ctx: CoachContext): WorkoutPlanPayload {
   const eq = normalizeEquipment(ctx.profile.equipment);
-  const walkingOnly = eq === "walking_only";
   const venue = effectiveVenue(ctx);
+  const walkingOnly = eq === "walking_only" && ctx.venue !== "gym";
   const med =
     ctx.medicalGuidance ??
     analyzeMedicalProfile(
@@ -212,16 +213,26 @@ export function demoWorkoutPlan(ctx: CoachContext): WorkoutPlanPayload {
       ctx.healthState || "calm",
     );
   const constraintsText = `${ctx.profile.injuries} ${ctx.profile.constraints_notes} ${ctx.medicalFlags || ""}`;
+  const inActiveFlare = ctx.healthState === "flare" || med.flags.flareMode;
   const gentleMedical =
     med.flags.noOverheating ||
     med.flags.noValsalva ||
+    med.flags.fatigable ||
     /гипертон|давлен|сердц|аритм|анем|ферритин|астм|диабет|варикоз|головокруж/i.test(constraintsText);
+  const hasBreathingCue =
+    med.flags.noValsalva ||
+    med.profiles.some((p) => p.id === "hemorrhoids") ||
+    /гипертон|давлен|сердц|аритм/i.test(constraintsText);
+  const hasCoolingCue = med.flags.heatSensitive || med.flags.noOverheating;
   const pauseNote = med.flags.postMealPause ? "Пауза после еды от 90 мин." : "";
-  const coolNote = med.flags.noOverheating ? "Прохладный темп, вода и паузы отдыха." : "";
-  const breathSafetyNote =
-    med.flags.noValsalva || gentleMedical ? "Ровный выдох, без задержки дыхания и натуживания." : "";
+  const coolNote = med.flags.noOverheating
+    ? "Прохладный темп, вода и паузы отдыха."
+    : hasCoolingCue
+      ? "Вода рядом, комфортный прохладный темп."
+      : "";
+  const breathSafetyNote = hasBreathingCue ? "Ровный выдох, без задержки дыхания и натуживания." : "";
   const stepsLabel = `${formatRuRange(ctx.stepsGoalMin, ctx.stepsGoalMax)} шагов`;
-  const recoveryMode = steepDeficit(ctx) || ctx.healthState === "flare";
+  const recoveryMode = steepDeficit(ctx) || inActiveFlare;
   const martialArtsMode =
     !gentleMedical &&
     !recoveryMode &&
@@ -231,8 +242,10 @@ export function demoWorkoutPlan(ctx: CoachContext): WorkoutPlanPayload {
     /карате|каратэ|единоборств|бокс|кикбокс|тхэквондо|дзюдо|самбо|мма|борьб|татами/iu.test(
       `${ctx.profile.constraints_notes || ""} ${ctx.goalNote || ""}`,
     );
+  const gymSplitMode = !martialArtsMode && !walkingOnly && !inActiveFlare && (venue === "gym" || eq === "gym");
   const athleticMode =
     !martialArtsMode &&
+    !gymSplitMode &&
     !gentleMedical &&
     !recoveryMode &&
     !walkingOnly &&
@@ -240,9 +253,7 @@ export function demoWorkoutPlan(ctx: CoachContext): WorkoutPlanPayload {
     !med.flags.ironDeficiency &&
     (ctx.profile.fitness_level === "intermediate" ||
       ctx.profile.fitness_level === "advanced" ||
-      eq === "gym" ||
       eq === "home_gear" ||
-      venue === "gym" ||
       ctx.goalMode === "gain" ||
       ctx.profile.preferred_pace === "steady");
 
@@ -366,6 +377,291 @@ export function demoWorkoutPlan(ctx: CoachContext): WorkoutPlanPayload {
       summary: `Дополнительная программа под регулярные тренировки: подвижность таза и грудного отдела, кор, баланс, работа стоп и восстановление без перегруза ног. Шаги: ${stepsLabel}.`,
       days,
     };
+  }
+
+  if (gymSplitMode) {
+    const gymVenue: TrainingVenue = "gym";
+    const pace =
+      ctx.profile.preferred_pace === "steady" || ctx.profile.preferred_pace === "gentle"
+        ? ctx.profile.preferred_pace
+        : "moderate";
+    const slotCount = pace === "steady" ? 6 : pace === "gentle" ? 4 : 5;
+    const paceTag =
+      pace === "steady" ? "На максимум (прогресс)" : pace === "gentle" ? "Лайт (восстановление)" : "Рабочий (обычный)";
+    const walkExForBlocks = pickPreferred(["walk_treadmill_25", "walk_calm_30", "walk_cool_25"], "walk", gymVenue);
+    const walkPaceNote =
+      pace === "steady"
+        ? "Бодрый темп, держи пульс в рабочей зоне, можно лёгкий уклон."
+        : pace === "gentle"
+          ? "Лайт-темп для восстановления и ровного самочувствия."
+          : "Уверенный рабочий шаг на дорожке или улице, стабильный ритм.";
+    const buildWalks = (dayIndex: number, hasOtherWorkout: boolean, note = walkPaceNote) => {
+      const blocks = splitWalkBlocks(ctx.stepsGoalMin, { gentle: gentleMedical || pace === "gentle", flare: false, hasOtherWorkout });
+      return buildDayWalkSessions(walkExForBlocks, dayIndex, blocks, [note, coolNote, pauseNote].filter(Boolean).join(" "));
+    };
+
+    const pickGymSlot = (candidates: string[], dayUsed: Set<string>, weekUsed: Set<string>): ExerciseItem | null => {
+      for (const allowWeekReuse of [false, true]) {
+        for (const id of candidates) {
+          const ex = findExerciseById(id);
+          if (!ex || dayUsed.has(ex.id)) continue;
+          if (!allowWeekReuse && weekUsed.has(ex.id)) continue;
+          if (!ex.venues.includes("gym") && !ex.venues.includes("mixed")) continue;
+          if (!isExerciseSafe(ex, med.flags)) continue;
+          dayUsed.add(ex.id);
+          weekUsed.add(ex.id);
+          return ex;
+        }
+      }
+      const pool = filterSafeExercises(med.flags, "gym", "strength").sort(
+        (a, b) => Number(b.level === "athletic") - Number(a.level === "athletic"),
+      );
+      for (const allowWeekReuse of [false, true]) {
+        const hit = pool.find((ex) => !dayUsed.has(ex.id) && (allowWeekReuse || !weekUsed.has(ex.id)));
+        if (hit) {
+          dayUsed.add(hit.id);
+          weekUsed.add(hit.id);
+          return hit;
+        }
+      }
+      return null;
+    };
+
+    type GymSlotSpec = { candidates: string[]; durationMin?: number; note?: string };
+    type GymDaySpec = { focus: string; slots: GymSlotSpec[] };
+
+    let title = "Силовая неделя и прогрессия";
+    let summary = `Формат: ${equipmentRuLabel(ctx.profile.equipment)}, режим «${paceTag}». Три силовых дня в зале (пн, ср, пт) по ${slotCount} упражнений, между ними дорожка и мобильность. Шаги: ${stepsLabel}.`;
+    let monSpec: GymDaySpec;
+    let wedSpec: GymDaySpec;
+    let friSpec: GymDaySpec;
+    const softCue = [breathSafetyNote, coolNote].filter(Boolean).join(" ");
+    const steadyBoost = pace === "steady" ? "Плотная работа в темпе, контролируй технику и прогрессию." : "";
+
+    if (med.flags.protectShoulder) {
+      title = "Силовая неделя: ноги, кор и баланс";
+      summary = `Формат: ${equipmentRuLabel(ctx.profile.equipment)}, режим «${paceTag}». Акцент на силу ног, ягодиц, кора и стабильность верха спины в зале (пн, ср, пт). Шаги: ${stepsLabel}.`;
+      monSpec = {
+        focus: "Сила ног и квадрицепсы",
+        slots: [
+          { candidates: ["gym_leg_press", "gym_leg_extension_machine", "home_split_squat_bw"], durationMin: 12, note: "Уверенный рабочий темп, без замка в коленях." },
+          { candidates: ["gym_leg_extension_machine", "home_split_squat_bw", "chair_squat_controlled"], durationMin: 11, note: "Ровный выдох на усилии, отдых 75-90 с." },
+          { candidates: ["home_split_squat_bw", "home_reverse_lunge", "seated_leg_ext_iso"], durationMin: 11, note: "Контроль колена и плавная негативная фаза." },
+          { candidates: ["gym_calf_raise_machine", "heel_raise_support"], durationMin: 9, note: "Пауза в нижней и верхней точке." },
+          { candidates: ["gym_pallof_press", "core_deadbug_controlled"], durationMin: 9, note: "Плотный контроль корпуса без натуживания." },
+          { candidates: ["band_side_step", "gym_leg_curl_seated"], durationMin: 9, note: "Стабильность таза и контроль темпа." },
+        ],
+      };
+      wedSpec = {
+        focus: "Кор, баланс и стабилизация лопатки",
+        slots: [
+          { candidates: ["core_deadbug_controlled", "gym_pallof_press"], durationMin: 10, note: "Медленный контроль поясницы и выдоха." },
+          { candidates: ["band_external_rotation"], durationMin: 10, note: "Лёгкая лента и только комфортная амплитуда." },
+          { candidates: ["scapula_squeeze"], durationMin: 9, note: "Плечи вниз от ушей, мягкий контроль." },
+          { candidates: ["ma_single_leg_rdl_reach", "balance_single_leg_support"], durationMin: 11, note: "Устойчивая стопа и ровный таз." },
+          { candidates: ["band_side_step", "side_lying_clamshell"], durationMin: 10, note: "Плавное движение без рывков корпусом." },
+          { candidates: ["gym_calf_raise_machine", "heel_raise_support"], durationMin: 9, note: "Устойчивая опора стопы." },
+        ],
+      };
+      friSpec = {
+        focus: "Ягодицы, задняя цепь и опора",
+        slots: [
+          { candidates: ["gym_hip_thrust", "glute_bridge_gentle", "gym_leg_curl_seated"], durationMin: 12, note: "Сильный выжим через пятки без прогиба поясницы." },
+          { candidates: ["gym_leg_curl_seated", "gym_leg_curl_lying"], durationMin: 11, note: "Контролируемое возвращение веса 2 секунды." },
+          { candidates: ["gym_leg_curl_lying", "gym_back_extension", "side_lying_clamshell"], durationMin: 10, note: "Таз плотно прижат к опоре." },
+          { candidates: ["gym_back_extension", "home_reverse_lunge", "heel_raise_support"], durationMin: 10, note: "Ровная спина, работа от ягодиц." },
+          { candidates: ["home_reverse_lunge", "heel_raise_support", "band_side_step"], durationMin: 10, note: "До лёгкого жжения без отказа." },
+          { candidates: ["gym_pallof_press", "core_deadbug_controlled"], durationMin: 9, note: "Контроль корпуса на выдохе." },
+        ],
+      };
+    } else if (med.flags.protectJoints) {
+      title = "Силовая неделя: ягодицы, верх тела и кор";
+      summary = `Формат: ${equipmentRuLabel(ctx.profile.equipment)}, режим «${paceTag}». 3-дневный сплит в зале (пн, ср, пт) с акцентом на ягодицы, заднюю цепь, спину и кор без ударной нагрузки и глубоких приседов. Шаги: ${stepsLabel}.`;
+      monSpec = {
+        focus: "Ягодицы, задняя цепь и кор",
+        slots: [
+          { candidates: ["gym_hip_thrust", "gym_leg_curl_seated"], durationMin: 12, note: "Стабильная стопа и комфортная амплитуда без боли." },
+          { candidates: ["gym_leg_curl_seated", "band_side_step"], durationMin: 11, note: "Плавное сгибание без резкого разгибания колена." },
+          { candidates: ["gym_calf_raise_machine", "heel_raise_support"], durationMin: 9, note: "Контроль голеностопа без пружины." },
+          { candidates: ["band_side_step", "side_lying_clamshell"], durationMin: 10, note: "Стабилизация таза и коленей." },
+          { candidates: ["gym_pallof_press", "core_deadbug_controlled"], durationMin: 10, note: "Ровный выдох, таз и плечи зафиксированы." },
+          { candidates: ["gym_back_extension", "side_lying_clamshell"], durationMin: 9, note: "Плавная работа задней цепи без рывков." },
+        ],
+      };
+      wedSpec = {
+        focus: "Спина, плечи и осанка",
+        slots: [
+          { candidates: ["gym_lat_pulldown", "gym_assisted_pullup"], durationMin: 11, note: "Начинай тягу с опускания лопаток." },
+          { candidates: ["gym_seated_row_machine", "gym_chest_supported_row"], durationMin: 11, note: "Ровная спина, пауза 1 с в пике." },
+          { candidates: ["gym_chest_supported_row", "incline_dumbbell_row"], durationMin: 10, note: "Без раскачивания поясницей." },
+          { candidates: ["gym_face_pull", "gym_rear_delt_fly"], durationMin: 9, note: "Комфортная амплитуда, плечи внизу." },
+          { candidates: ["gym_lateral_raise", "scapula_squeeze"], durationMin: 9, note: "Рабочий вес, плавный подъём." },
+          { candidates: ["gym_biceps_curl", "gym_hammer_curl"], durationMin: 9, note: "Локти у боков, чёткий контроль." },
+        ],
+      };
+      friSpec = {
+        focus: "Задняя цепь, руки и стабилизация",
+        slots: [
+          { candidates: ["gym_leg_curl_lying", "gym_leg_curl_seated"], durationMin: 11, note: "Без переразгибания в нижней точке." },
+          { candidates: ["side_lying_clamshell", "band_side_step"], durationMin: 10, note: "Средняя контролируемая амплитуда." },
+          { candidates: ["gym_biceps_curl", "gym_hammer_curl"], durationMin: 10, note: "Локти у боков, без раскачки." },
+          { candidates: ["gym_triceps_rope_pushdown", "gym_arms_superset"], durationMin: 10, note: "Плечи опущены, ровный выдох." },
+          { candidates: ["core_deadbug_controlled", "gym_pallof_press"], durationMin: 10, note: "Контролируемый темп 3-1-2." },
+          { candidates: ["gym_rear_delt_fly", "scapula_squeeze"], durationMin: 9, note: "Осанка и стабильность плечевого пояса." },
+        ],
+      };
+    } else if (gentleMedical) {
+      title = "Силовая неделя в зале (контроль дыхания и темпа)";
+      summary = `Формат: ${equipmentRuLabel(ctx.profile.equipment)}, режим «${paceTag}». Три силовых дня в зале (пн, ср, пт) на тренажёрах и блоках с ровным дыханием и паузами 90 с. Шаги: ${stepsLabel}.`;
+      const safeTail = [breathSafetyNote || "Ровный выдох на усилии, без задержки дыхания.", "Пауза отдыха 90 с.", coolNote].filter(Boolean).join(" ");
+      monSpec = {
+        focus: "Грудь, плечи и трицепс (тренажёры)",
+        slots: [
+          { candidates: ["gym_chest_press_machine", "gym_incline_db_press"], durationMin: 11, note: safeTail },
+          { candidates: ["gym_incline_db_press", "gym_pec_deck_fly"], durationMin: 11, note: safeTail },
+          { candidates: ["gym_pec_deck_fly", "gym_chest_press_machine"], durationMin: 9, note: safeTail },
+          { candidates: ["gym_lateral_raise", "gym_rear_delt_fly"], durationMin: 9, note: safeTail },
+          { candidates: ["gym_triceps_rope_pushdown", "gym_arms_superset"], durationMin: 9, note: safeTail },
+          { candidates: ["gym_face_pull", "scapula_squeeze"], durationMin: 9, note: safeTail },
+        ],
+      };
+      wedSpec = {
+        focus: "Спина, задняя дельта и бицепс",
+        slots: [
+          { candidates: ["gym_lat_pulldown", "gym_assisted_pullup"], durationMin: 11, note: safeTail },
+          { candidates: ["gym_seated_row_machine", "gym_chest_supported_row"], durationMin: 11, note: safeTail },
+          { candidates: ["gym_chest_supported_row", "incline_dumbbell_row"], durationMin: 10, note: safeTail },
+          { candidates: ["gym_face_pull", "gym_rear_delt_fly"], durationMin: 9, note: safeTail },
+          { candidates: ["gym_biceps_curl", "gym_hammer_curl"], durationMin: 9, note: safeTail },
+          { candidates: ["gym_rear_delt_fly", "gym_hammer_curl"], durationMin: 9, note: safeTail },
+        ],
+      };
+      friSpec = {
+        focus: "Ноги без осевой нагрузки и кор",
+        slots: [
+          { candidates: ["gym_leg_extension_machine", "seated_leg_ext_iso"], durationMin: 11, note: safeTail },
+          { candidates: ["gym_leg_curl_seated", "gym_leg_curl_lying"], durationMin: 11, note: safeTail },
+          { candidates: ["gym_leg_curl_lying", "gym_back_extension"], durationMin: 10, note: safeTail },
+          { candidates: ["gym_calf_raise_machine", "heel_raise_support"], durationMin: 9, note: safeTail },
+          { candidates: ["gym_pallof_press", "core_deadbug_controlled"], durationMin: 10, note: safeTail },
+          { candidates: ["band_side_step", "gym_back_extension"], durationMin: 9, note: safeTail },
+        ],
+      };
+    } else {
+      const isBeginner = ctx.profile.fitness_level === "beginner";
+      monSpec = {
+        focus: "Грудь, плечи и трицепс",
+        slots: [
+          { candidates: isBeginner ? ["gym_chest_press_machine", "gym_barbell_bench_press"] : ["gym_barbell_bench_press", "gym_incline_db_press"], durationMin: pace === "steady" ? 12 : 11, note: [pace === "steady" ? "4 рабочих подхода с прогрессией, запас 1-2 повтора." : "Запас 1-2 повтора, лопатки собраны.", softCue].filter(Boolean).join(" ") },
+          { candidates: ["gym_incline_db_press", "gym_chest_press_machine"], durationMin: 10, note: ["Локти около 45 градусов к корпусу.", softCue].filter(Boolean).join(" ") },
+          { candidates: ["gym_pec_deck_fly", "gym_dips_machine"], durationMin: 9, note: "Чёткое сведение с паузой 1 с." },
+          { candidates: ["gym_overhead_db_press", "gym_lateral_raise"], durationMin: 10, note: ["Без прогиба в пояснице.", steadyBoost || softCue].filter(Boolean).join(" ") },
+          { candidates: ["gym_lateral_raise", "gym_face_pull"], durationMin: 9, note: "Плавный подъём в плоскости лопатки." },
+          { candidates: ["gym_triceps_rope_pushdown", "gym_arms_superset"], durationMin: 9, note: "Локти зафиксированы у рёбер." },
+        ],
+      };
+      wedSpec = {
+        focus: "Спина, задняя дельта и бицепс",
+        slots: [
+          { candidates: ["gym_lat_pulldown", "gym_assisted_pullup"], durationMin: pace === "steady" ? 12 : 10, note: [pace === "steady" ? "4 подхода, тяни к верхней груди от лопаток." : "Тяни к верхней груди, начиная с лопаток.", softCue].filter(Boolean).join(" ") },
+          { candidates: ["gym_chest_supported_row", "gym_seated_row_machine"], durationMin: 10, note: "Грудь прижата к упору, без рывков." },
+          { candidates: ["incline_dumbbell_row", "gym_seated_row_machine"], durationMin: 10, note: ["Веди гантель к тазу с ровной спиной.", steadyBoost || softCue].filter(Boolean).join(" ") },
+          { candidates: ["gym_rear_delt_fly", "gym_face_pull"], durationMin: 9, note: "Акцент на заднюю поверхность плеч." },
+          { candidates: ["gym_face_pull", "scapula_squeeze"], durationMin: 8, note: "Разводи кисти у лба для осанки." },
+          { candidates: ["gym_biceps_curl", "gym_hammer_curl"], durationMin: 9, note: "Полный контроль негативной фазы." },
+        ],
+      };
+      friSpec = {
+        focus: "Ноги, ягодицы и кор",
+        slots: [
+          { candidates: isBeginner ? ["gym_goblet_squat", "gym_leg_press"] : ["gym_barbell_squat", "gym_goblet_squat"], durationMin: pace === "steady" ? 12 : 11, note: [pace === "steady" ? "4 рабочих подхода, полная стопа на опоре." : "Полная стопа на опоре, колени по носкам.", softCue].filter(Boolean).join(" ") },
+          { candidates: ["gym_rdl_dumbbell", "gym_hip_thrust"], durationMin: 10, note: ["Отводи таз назад с прямой спиной.", softCue].filter(Boolean).join(" ") },
+          { candidates: ["gym_leg_press", "gym_bulgarian_split_squat"], durationMin: 10, note: ["Без выключения коленей в замок.", steadyBoost].filter(Boolean).join(" ") },
+          { candidates: ["gym_leg_curl_seated", "gym_leg_curl_lying"], durationMin: 9, note: "Плавный возврат 2 с." },
+          { candidates: ["gym_calf_raise_machine", "heel_raise_support"], durationMin: 8, note: "Секундная пауза в нижней точке." },
+          { candidates: ["gym_pallof_press", "gym_captains_chair_knee_raise", "gym_cable_crunch"], durationMin: 10, note: ["Ровный выдох и плотный контроль корпуса.", softCue].filter(Boolean).join(" ") },
+        ],
+      };
+    }
+
+    const days: WorkoutDayPlan[] = [];
+    const buildGymDay = (dayIndex: number, date: string, weekday: string, spec: GymDaySpec): WorkoutDayPlan => {
+      const dayUsed = new Set<string>();
+      const sessions: WorkoutSession[] = [];
+      spec.slots.slice(0, slotCount).forEach((slot, idx) => {
+        const ex = pickGymSlot(slot.candidates, dayUsed, usedIds);
+        if (!ex) return;
+        const dur =
+          pace === "gentle" && slot.durationMin ? Math.max(8, slot.durationMin - 2) : slot.durationMin;
+        sessions.push(
+          sessionFromExercise(ex, `gym-d${dayIndex}-${idx + 1}`, dayIndex, slot.note || softCue, dur),
+        );
+      });
+      return { date, weekday, focus: spec.focus, sessions };
+    };
+
+    for (let i = 0; i < 7; i++) {
+      const date = addDaysIso(ctx.weekStart, i);
+      const weekday = weekdayLabel(date);
+      if (i === 0) {
+        days.push(buildGymDay(i, date, weekday, monSpec));
+      } else if (i === 1) {
+        const mobEx = pickPreferred(["ma_hip_mobility_90_90", "mobility_ankle_hip"], "mobility", gymVenue);
+        days.push({
+          date,
+          weekday,
+          focus: "Шаги и мобильность таза",
+          sessions: [
+            ...buildWalks(i, true, walkPaceNote),
+            sessionFromExercise(mobEx, "gym-mob-tue", i, ["Плавная амплитуда без боли.", pauseNote].filter(Boolean).join(" ")),
+          ],
+        });
+      } else if (i === 2) {
+        days.push(buildGymDay(i, date, weekday, wedSpec));
+      } else if (i === 3) {
+        const mobEx = pickPreferred(["ma_thoracic_rotation_open", "thoracic_open_wall", "scapula_squeeze"], "mobility", gymVenue);
+        const canIntervals = pace === "steady" && !med.flags.noOverheating && !med.flags.protectJoints && !med.flags.noValsalva;
+        const cardioSessions = canIntervals
+          ? [sessionFromExercise(pickPreferred(["cardio_brisk_intervals", "walk_treadmill_25"], "cardio", gymVenue), "gym-cardio-thu", i, "Бодрый темп, держи пульс в рабочей зоне.")]
+          : buildWalks(i, true, walkPaceNote);
+        days.push({
+          date,
+          weekday,
+          focus: "Дорожка и грудной отдел",
+          sessions: [
+            ...cardioSessions,
+            sessionFromExercise(mobEx, "gym-mob-thu", i, ["Раскрой грудной отдел и сними зажим со спины.", pauseNote].filter(Boolean).join(" ")),
+          ],
+        });
+      } else if (i === 4) {
+        days.push(buildGymDay(i, date, weekday, friSpec));
+      } else if (i === 5) {
+        const mobEx = pickPreferred(["mobility_ankle_hip", "neck_shoulders_release"], "mobility", gymVenue);
+        days.push({
+          date,
+          weekday,
+          focus: "Прогулка и подвижность",
+          sessions: [
+            ...buildWalks(i, false, walkPaceNote),
+            sessionFromExercise(mobEx, "gym-mob-sat", i, "Подвижность суставов в комфортной амплитуде."),
+          ],
+        });
+      } else {
+        const recEx = pickPreferred(["breath_box_calm", "breath_exhale_long"], "recovery", "home");
+        const neckEx = pickPreferred(["neck_shoulders_release", "posture_chin_tuck"], "mobility", "home");
+        days.push({
+          date,
+          weekday,
+          focus: "Лёгкое восстановление",
+          sessions: [
+            sessionFromExercise(recEx, "gym-rec-sun", i, "Восстановление нервной системы и дыхание перед новой неделей."),
+            sessionFromExercise(neckEx, "gym-neck-sun", i, "Сними напряжение с шеи и плеч."),
+          ],
+        });
+      }
+    }
+
+    return { week_start: ctx.weekStart, title, summary, days };
   }
 
   if (athleticMode) {
@@ -698,15 +994,15 @@ export function demoWorkoutPlan(ctx: CoachContext): WorkoutPlanPayload {
   return { week_start: ctx.weekStart, title, summary, days };
 }
 
-const UNSAFE_VALSALVA_RE = /присед|станов|штанга|пресс|скручиван|планк|вело|гребл|выпад|тяж[её]л\p{L}*\s+вес|натуж/iu;
+const UNSAFE_VALSALVA_RE = /натуж|вальсальв|задержк.*дыхан|станов.*тяг|присед.*со.*штангой|жим.*ногами.*тяж|тяж[её]л.*жим.*л[её]жа|скручиван.*с.*весом/iu;
 const UNSAFE_HEAT_RE = /виит|hiit|табат|интервал|спринт|бег|до отказа|берпи|бёрпи|скакалк/iu;
-const UNSAFE_JOINTS_RE = /прыжк|берпи|бёрпи|скакалк|бег|глубок\p{L}*\s+растяж|шпагат|баллист|выпад/iu;
+const UNSAFE_JOINTS_RE = /прыжк|берпи|бёрпи|скакалк|бег|глубок\p{L}*\s+растяж|глубок\p{L}*\s+присед|шпагат|баллист|выпад/iu;
 const UNSAFE_SHOULDER_RE = /жим\p{L}*\s+над\s+голов|армейск|брусь|отжиман\p{L}*\s+(?:от\s+пола|уголком)|подтягиван|жим\s+л[её]жа|тяга\s+верхн|махи\s+гантел|бабочк|сведени\p{L}*\s+рук|бицепс|трицепс|гравитрон/iu;
 const PLACEHOLDER_RE = /заменено ради безопасности/i;
 
 export function enforcePlanConstraints(plan: WorkoutPlanPayload, ctx: CoachContext): WorkoutPlanPayload {
-  const walkingOnly = normalizeEquipment(ctx.profile.equipment) === "walking_only";
   const venue = effectiveVenue(ctx);
+  const walkingOnly = normalizeEquipment(ctx.profile.equipment) === "walking_only" && ctx.venue !== "gym";
   const med =
     ctx.medicalGuidance ??
     analyzeMedicalProfile(
@@ -715,6 +1011,7 @@ export function enforcePlanConstraints(plan: WorkoutPlanPayload, ctx: CoachConte
       ctx.medicalFlags || "",
       ctx.healthState || "calm",
     );
+  const inActiveFlare = ctx.healthState === "flare" || med.flags.flareMode;
 
   const usedIds = new Set<string>();
   const days = plan.days.map((day, dayIndex) => {
@@ -724,6 +1021,12 @@ export function enforcePlanConstraints(plan: WorkoutPlanPayload, ctx: CoachConte
     for (let sIdx = 0; sIdx < day.sessions.length; sIdx++) {
       const raw = day.sessions[sIdx];
       const text = `${raw.title} ${raw.notes}`;
+      const negatedItem =
+        "(?:задержк\\p{L}*\\s+дыхан\\p{L}*|натуживан\\p{L}*|(?:(?:глубок\\p{L}*|тяж[её]л\\p{L}*)\\s+)?приседани\\p{L}*|осевой\\s+нагрузк\\p{L}*)";
+      const affirmativeText = text.replace(
+        new RegExp(`без\\s+${negatedItem}(?:\\s*(?:,|и)\\s*${negatedItem})*`, "giu"),
+        "",
+      );
       const matched = findExerciseById(raw.exercise_id) || findExerciseByTitle(raw.title);
 
       const isWalkingViolation =
@@ -736,32 +1039,40 @@ export function enforcePlanConstraints(plan: WorkoutPlanPayload, ctx: CoachConte
         continue;
       }
 
-      const unsafeValsalva = med.flags.noValsalva && UNSAFE_VALSALVA_RE.test(text);
-      const unsafeHeat = med.flags.noOverheating && UNSAFE_HEAT_RE.test(text);
-      const unsafeJoints = med.flags.protectJoints && UNSAFE_JOINTS_RE.test(text);
-      const unsafeShoulder = med.flags.protectShoulder && UNSAFE_SHOULDER_RE.test(text);
+      const unsafeValsalva = med.flags.noValsalva && UNSAFE_VALSALVA_RE.test(affirmativeText);
+      const unsafeSaddle = med.flags.noSaddle && /вело|сайкл|гребл/iu.test(affirmativeText);
+      const unsafeHeat = med.flags.noOverheating && UNSAFE_HEAT_RE.test(affirmativeText);
+      const unsafeJoints = med.flags.protectJoints && UNSAFE_JOINTS_RE.test(affirmativeText);
+      const unsafeShoulder = med.flags.protectShoulder && UNSAFE_SHOULDER_RE.test(affirmativeText);
       const unsafeCatalog = matched ? !isExerciseSafe(matched, med.flags) : false;
       const isPlaceholder = PLACEHOLDER_RE.test(text);
 
-      if (unsafeValsalva || unsafeHeat || unsafeJoints || unsafeShoulder || unsafeCatalog || isPlaceholder) {
+      if (unsafeValsalva || unsafeSaddle || unsafeHeat || unsafeJoints || unsafeShoulder || unsafeCatalog || isPlaceholder) {
         stripped = true;
+        const keepGymStrength = venue === "gym" && raw.kind === "strength" && !inActiveFlare && !walkingOnly;
         const shoulderOnly =
-          unsafeShoulder && !unsafeValsalva && !unsafeHeat && !unsafeJoints && !med.flags.noOverheating && !med.flags.noValsalva;
-        const safeKind: WorkoutKind = shoulderOnly
-          ? "strength"
-          : med.flags.noOverheating || unsafeValsalva
-            ? "walk"
-            : "mobility";
+          unsafeShoulder && !unsafeValsalva && !unsafeSaddle && !unsafeHeat && !unsafeJoints && !med.flags.noOverheating && !med.flags.noValsalva;
+        const safeKind: WorkoutKind =
+          keepGymStrength || shoulderOnly
+            ? "strength"
+            : med.flags.noOverheating || unsafeValsalva || unsafeSaddle
+              ? "walk"
+              : "mobility";
         const preferAthletic =
-          shoulderOnly &&
-          !med.flags.protectJoints &&
-          !med.flags.ironDeficiency &&
-          (ctx.profile.fitness_level === "intermediate" ||
-            ctx.profile.fitness_level === "advanced" ||
-            venue === "gym" ||
-            normalizeEquipment(ctx.profile.equipment) === "gym" ||
-            ctx.goalMode === "gain");
-        const replacement = pickSafeReplacement(usedIds, med.flags, venue, safeKind, preferAthletic);
+          keepGymStrength ||
+          (shoulderOnly &&
+            !med.flags.protectJoints &&
+            !med.flags.ironDeficiency &&
+            (ctx.profile.fitness_level === "intermediate" ||
+              ctx.profile.fitness_level === "advanced" ||
+              venue === "gym" ||
+              normalizeEquipment(ctx.profile.equipment) === "gym" ||
+              ctx.goalMode === "gain"));
+        let replacement = pickSafeReplacement(usedIds, med.flags, venue, safeKind, preferAthletic);
+        if (keepGymStrength && replacement.kind !== "strength") {
+          const gymPool = filterSafeExercises(med.flags, "gym", "strength");
+          if (gymPool.length) replacement = gymPool[sIdx % gymPool.length];
+        }
         usedIds.add(replacement.id);
         const noteParts: string[] = [];
         if (med.flags.protectShoulder) noteParts.push("акцент на ноги, кор и стабильность лопатки");
@@ -964,7 +1275,7 @@ export function planUserPrompt(ctx: CoachContext): string {
 Режим поддержки/праздников: ${ctx.holidayMode ? "да" : "нет"}
 Подготовка: ${ctx.profile.fitness_level === "advanced" ? "опытный" : ctx.profile.fitness_level === "intermediate" ? "средний" : "новичок"}
 Инвентарь: ${equipmentRuLabel(ctx.profile.equipment)}
-Темп: ${ctx.profile.preferred_pace === "steady" ? "ровный" : ctx.profile.preferred_pace === "moderate" ? "умеренный" : "мягкий"}
+Темп: ${ctx.profile.preferred_pace === "steady" ? "На максимум (прогресс)" : ctx.profile.preferred_pace === "moderate" ? "Рабочий (обычный)" : "Лайт (восстановление)"}
 Ограничения и травмы: ${ctx.profile.injuries || "нет"}; ${ctx.profile.constraints_notes || ""}
 Заболевания, состояния и медпоказатели (строго учитывать при подборе нагрузки): ${ctx.medicalFlags || "не указаны"}
 ${medBlock ? `\n${medBlock}` : ""}

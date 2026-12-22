@@ -143,14 +143,29 @@ describe("anonymized medical safety rules engine", () => {
     expect(safe.days[0].sessions[0].notes).toMatch(/стабилизац|амплитуд/i);
   });
 
-  it("keeps strict load bans in calm state for stage III prolapse hemorrhoids", () => {
-    const guidance = analyzeMedicalProfile("геморрой 3 стадии, выпадение узлов", "", "", "calm");
-    expect(guidance.flags.noValsalva).toBe(true);
-    expect(guidance.flags.noStraining).toBe(true);
-    expect(guidance.flags.noAxialLoad).toBe(true);
-    expect(guidance.flags.noDeepSquatDeadlift).toBe(true);
-    expect(guidance.flags.noSaddle).toBe(true);
-    expect(formatMedicalGuidanceForPrompt(guidance, "workout")).toMatch(/выпадении узлов|III-IV стадии/i);
+  it("allows gym training in calm remission for stage III prolapse hemorrhoids and enforces strict load bans in flare", () => {
+    const calm = analyzeMedicalProfile("геморрой 3 стадии, выпадение узлов", "", "", "calm");
+    expect(calm.flags.flareMode).toBe(false);
+    expect(calm.flags.noValsalva).toBe(false);
+    expect(calm.flags.noStraining).toBe(false);
+    expect(calm.flags.noAxialLoad).toBe(false);
+    expect(calm.flags.noDeepSquatDeadlift).toBe(false);
+    expect(calm.flags.noSaddle).toBe(false);
+    expect(formatMedicalGuidanceForPrompt(calm, "workout")).toMatch(/без задержки дыхания/i);
+
+    const flare = analyzeMedicalProfile("геморрой 3 стадии, выпадение узлов", "", "", "flare");
+    expect(flare.flags.flareMode).toBe(true);
+    expect(flare.flags.noValsalva).toBe(true);
+    expect(flare.flags.noStraining).toBe(true);
+    expect(flare.flags.noAxialLoad).toBe(true);
+    expect(flare.flags.noDeepSquatDeadlift).toBe(true);
+    expect(flare.flags.noSaddle).toBe(true);
+    expect(formatMedicalGuidanceForPrompt(flare, "workout")).toMatch(/обострения|Вальсальвы/i);
+
+    const bleedingFlare = analyzeMedicalProfile("геморрой 3 стадии, выпадение узлов, сейчас кровит", "", "", "calm");
+    expect(bleedingFlare.flags.flareMode).toBe(true);
+    expect(bleedingFlare.flags.noValsalva).toBe(true);
+    expect(bleedingFlare.flags.noStraining).toBe(true);
   });
 
   it("marks MS flare mode when active MRI lesion or rituximab/heat intolerance is mentioned", () => {

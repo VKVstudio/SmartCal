@@ -1,3 +1,5 @@
+import { blobToDataUrl } from "./image";
+
 export class ApiError extends Error {
   status: number;
   constructor(message: string, status: number) {
@@ -35,10 +37,19 @@ export async function api<T>(path: string, init: RequestInit = {}): Promise<T> {
   }
   const data = await parse(response);
   if (!response.ok) {
-    const message =
-      typeof data === "object" && data && "error" in data
-        ? String((data as { error: string }).error)
-        : "Ошибка запроса";
+    let message: string;
+    if (typeof data === "object" && data && "error" in data && (data as { error?: unknown }).error) {
+      message = String((data as { error: string }).error);
+    } else if (response.status === 403) {
+      message =
+        "Доступ заблокирован сетью или встроенным браузером (код 403). Попробуй открыть SmartCal напрямую в Safari/Chrome.";
+    } else if (response.status === 413) {
+      message = "Файл слишком большой (код 413). Попробуй выбрать другое фото.";
+    } else if ([502, 503, 504, 520, 522, 524].includes(response.status)) {
+      message = `Сервер временно не ответил (код ${response.status}). Попробуй ещё раз.`;
+    } else {
+      message = `Ошибка сервера (код ${response.status}). Попробуй ещё раз.`;
+    }
     throw new ApiError(message, response.status);
   }
   return data as T;
@@ -57,12 +68,12 @@ export const client = {
   history: (days: number) => api<any>(`/api/history?days=${days}`),
   analyzeText: (text: string, source: "text" | "voice") =>
     api<any>("/api/analyze/text", { method: "POST", body: JSON.stringify({ text, source }) }),
-  analyzePhoto: (file: Blob, comment: string, mode = "auto") => {
-    const form = new FormData();
-    form.set("image", file, "meal.jpg");
-    form.set("comment", comment);
-    form.set("mode", mode);
-    return api<any>("/api/analyze/photo", { method: "POST", body: form });
+  analyzePhoto: async (file: Blob, comment: string, mode = "auto") => {
+    const image = await blobToDataUrl(file);
+    return api<any>("/api/analyze/photo", {
+      method: "POST",
+      body: JSON.stringify({ image, comment, mode }),
+    });
   },
   recalcDraft: (items: unknown[], correction: string) =>
     api<any>("/api/analyze/recalc", { method: "POST", body: JSON.stringify({ items, correction }) }),
