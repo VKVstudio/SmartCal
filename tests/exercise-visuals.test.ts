@@ -27,9 +27,18 @@ describe("exercise sex-aware visuals", () => {
   it("falls back to default diagram or sex-aware venue visual when no exercise photo override exists", () => {
     const wallPushup = findExerciseById("wall_pushup");
     expect(wallPushup).toBeDefined();
-    expect(getExerciseImage(wallPushup!, "male")).toBe(wallPushup!.image);
+    expect(getExerciseImage(wallPushup!, "male", 0)).toBe("/visuals/fit-w/wall-pushup.webp");
+    expect(getExerciseImage(wallPushup!, "male", 1)).toBe("/visuals/fit-w/wall-pushup-2.webp");
+    expect(getExerciseImage(wallPushup!, "male", 2)).toBe("/visuals/fit-w/wall-pushup-3.webp");
+    expect(getExerciseImage(wallPushup!, "male", 3)).toBe("/visuals/fit-w/wall-pushup-4.webp");
     expect(getExerciseImage(wallPushup!, "female", 0)).toBe("/visuals/fit-m/wall-pushup.webp");
     expect(getExerciseImage(wallPushup!, "female", 1)).toBe("/visuals/fit-m/wall-pushup-2.webp");
+    expect(getExerciseImage(wallPushup!, null)).toBe(wallPushup!.image);
+
+    const breathExhale = findExerciseById("breath_exhale_long");
+    expect(breathExhale).toBeDefined();
+    expect(getExerciseImage(breathExhale!, "male", 0)).toBe("/visuals/fit-w/breath-box-calm.webp");
+    expect(getExerciseImage(breathExhale!, "male", 3)).toBe("/visuals/fit-w/breath-box-calm-4.webp");
 
     const armsSuperset = findExerciseById("gym_arms_superset");
     expect(armsSuperset).toBeDefined();
