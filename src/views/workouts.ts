@@ -342,7 +342,6 @@ export function workoutsView(state: {
                         type="button"
                         role="tab"
                         aria-selected="${isSelected}"
-                        aria-pressed="${isSelected}"
                         class="workout-day-chip ${isSelected ? "on" : ""} ${isToday ? "is-today" : ""} ${m.allDone ? "is-done" : ""}"
                         data-select-workout-day="${idx}"
                       >

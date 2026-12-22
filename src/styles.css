@@ -838,7 +838,7 @@ textarea.auto-resize {
   font-weight: 700;
   text-transform: uppercase;
 }
-.weekday-pill.on { background: var(--accent); color: #fff; }
+.weekday-pill.on { background: var(--accent-btn, var(--accent)); color: var(--accent-btn-ink, #fff); }
 .kind-chip {
   font-size: 0.7rem;
   font-weight: 600;
@@ -857,7 +857,7 @@ textarea.auto-resize {
   border-top: 1px solid var(--line);
 }
 .session.done { opacity: 0.65; }
-.session-body { flex: 1; min-width: 0; display: grid; gap: 3px; }
+.session-body { flex: 1; min-width: 0; display: grid; grid-template-columns: minmax(0, 1fr); gap: 3px; }
 
 /* Progress Charts */
 .segmented {
@@ -1708,7 +1708,8 @@ textarea.auto-resize {
 }
 .pace-pill {
   min-height: 34px;
-  font-size: 0.79rem;
+  font-size: 0.77rem;
+  padding: 6px 4px;
 }
 .venue-pill:active,
 .pace-pill:active { transform: scale(0.97); }
@@ -1890,8 +1891,11 @@ textarea.auto-resize {
   width: 100%;
   min-height: 36px;
   padding: 6px 8px;
-  font-size: 0.78rem;
+  font-size: 0.76rem;
   margin-top: 2px;
+  white-space: normal;
+  text-align: center;
+  line-height: 1.2;
 }
 .wo-progress-track {
   width: 100%;
@@ -2004,8 +2008,10 @@ textarea.auto-resize {
 
 .day-focus-card {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: 10px;
   min-width: 0;
+  overflow-x: clip;
 }
 .day-focus-card.is-today {
   border-color: var(--accent);
