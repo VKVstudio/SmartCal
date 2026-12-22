@@ -810,10 +810,20 @@ function render() {
             <span class="tagline">${ru.tagline}</span>
           </div>
         </div>
-        <button type="button" class="avatar-pill" data-tab="profile" aria-label="Открыть профиль">
-          <span class="avatar-dot">${escapeHtml(avatarInitial(state.me.user.display_name))}</span>
-          <span>${escapeHtml(state.me.user.display_name)}</span>
-        </button>
+        <div class="topbar-actions">
+          ${
+            state.me?.settings?.module_coach !== false
+              ? `<button type="button" class="coach-topbar-btn" data-open="coach_chat" aria-label="Открыть чат с коучем">
+                   ${icons.chat(16)}
+                   <span>Коуч</span>
+                 </button>`
+              : ""
+          }
+          <button type="button" class="avatar-pill" data-tab="profile" aria-label="Открыть профиль">
+            <span class="avatar-dot">${escapeHtml(avatarInitial(state.me.user.display_name))}</span>
+            <span>${escapeHtml(state.me.user.display_name)}</span>
+          </button>
+        </div>
       </header>
 
       ${state.offline ? `<div class="banner offline">${ru.offlineBanner}</div>` : ""}
@@ -1204,12 +1214,16 @@ function bindShell() {
   });
   app.querySelector("#photo-voice-btn")?.addEventListener("click", () => {
     if (!canListen()) return toast("Голос в этом браузере недоступен.");
+    const baseComment = String(app.querySelector<HTMLTextAreaElement>("#photo-comment")?.value ?? state.photoComment).trim();
     listenRu(
       (txt) => {
-        state.photoComment = [state.photoComment, txt].filter(Boolean).join(" ");
+        state.photoComment = [baseComment, txt].filter(Boolean).join(" ");
+        const area = app.querySelector<HTMLTextAreaElement>("#photo-comment");
+        if (area) area.value = state.photoComment;
+      },
+      () => {
         render();
       },
-      () => {},
     );
   });
   app.querySelector("#photo-analyze-btn")?.addEventListener("click", () => runPhotoAnalyze(false));
@@ -1832,12 +1846,14 @@ function bindShell() {
     if (!canListen()) {
       return toast("Голосовой ввод недоступен в этом браузере — напиши текстом.");
     }
+    const baseDraft = String(app.querySelector<HTMLTextAreaElement>("#coach-chat-input")?.value ?? state.coachDraftInput).trim();
     state.coachListening = true;
     render();
     stopCoachRec = listenRu(
       (txt) => {
-        const current = app.querySelector<HTMLTextAreaElement>("#coach-chat-input")?.value ?? state.coachDraftInput;
-        state.coachDraftInput = [current.trim(), txt.trim()].filter(Boolean).join(" ");
+        state.coachDraftInput = [baseDraft, txt.trim()].filter(Boolean).join(" ");
+        const input = app.querySelector<HTMLTextAreaElement>("#coach-chat-input");
+        if (input) input.value = state.coachDraftInput;
       },
       () => {
         stopCoachRec = null;

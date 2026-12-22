@@ -1,11 +1,16 @@
+type SpeechRecResult = {
+  isFinal?: boolean;
+  0?: { transcript: string };
+};
+
 type SpeechRec = {
   lang: string;
   interimResults: boolean;
   continuous: boolean;
   start: () => void;
   stop: () => void;
-  onresult: ((event: { results: ArrayLike<ArrayLike<{ transcript: string }>> }) => void) | null;
-  onerror: (() => void) | null;
+  onresult: ((event: { resultIndex?: number; results: ArrayLike<SpeechRecResult> }) => void) | null;
+  onerror: ((event?: { error?: string }) => void) | null;
   onend: (() => void) | null;
 };
 
@@ -23,16 +28,91 @@ export function listenRu(onText: (text: string) => void, onEnd: () => void): () 
   }
   const rec = new Ctor();
   rec.lang = "ru-RU";
-  rec.interimResults = false;
-  rec.continuous = false;
-  rec.onresult = (event) => {
-    const text = event.results[0]?.[0]?.transcript || "";
-    if (text) onText(text);
+  rec.interimResults = true;
+  rec.continuous = true;
+
+  let committed = "";
+  let sessionFinal = "";
+  let ended = false;
+  let manualStop = false;
+  let silenceTimer: ReturnType<typeof setTimeout> | null = null;
+
+  const finish = () => {
+    if (ended) return;
+    ended = true;
+    if (silenceTimer) clearTimeout(silenceTimer);
+    silenceTimer = null;
+    onEnd();
   };
-  rec.onerror = () => onEnd();
-  rec.onend = () => onEnd();
+
+  const armSilenceTimer = (ms: number) => {
+    if (silenceTimer) clearTimeout(silenceTimer);
+    silenceTimer = setTimeout(() => {
+      manualStop = true;
+      try {
+        rec.stop();
+      } catch {
+        // ignore stop error
+      }
+      finish();
+    }, ms);
+  };
+
+  rec.onresult = (event) => {
+    let finals = "";
+    let interim = "";
+    for (let i = 0; i < event.results.length; i++) {
+      const res = event.results[i];
+      const t = res?.[0]?.transcript || "";
+      if (res?.isFinal) {
+        finals += `${t} `;
+      } else {
+        interim += t;
+      }
+    }
+    sessionFinal = finals.trim();
+    const combined = [committed, sessionFinal, interim.trim()].filter(Boolean).join(" ").trim();
+    if (combined) {
+      onText(combined);
+      armSilenceTimer(6500);
+    }
+  };
+
+  rec.onerror = (ev) => {
+    const err = ev?.error || "";
+    if (err === "not-allowed" || err === "service-not-allowed" || err === "audio-capture") {
+      manualStop = true;
+      finish();
+    }
+  };
+
+  rec.onend = () => {
+    if (sessionFinal) {
+      committed = [committed, sessionFinal].filter(Boolean).join(" ").trim();
+      sessionFinal = "";
+    }
+    if (manualStop || ended) {
+      finish();
+      return;
+    }
+    try {
+      rec.start();
+    } catch {
+      finish();
+    }
+  };
+
+  armSilenceTimer(12_000);
   rec.start();
-  return () => rec.stop();
+  return () => {
+    manualStop = true;
+    try {
+      rec.stop();
+    } catch {
+      // ignore stop error
+    }
+    finish();
+  };
 }
 
 const FEMALE_VOICE_RE = /irina|svetlana|milena|katya|tatyana|dariya|elena|anna|female|жен|google русский/i;
