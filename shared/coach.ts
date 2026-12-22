@@ -12,6 +12,7 @@ import {
   type ExerciseItem,
 } from "./exercises";
 import { addDaysIso } from "./nutrition";
+import { TRAINING_FOCUS_LABEL } from "./context";
 import { analyzeMedicalProfile, formatMedicalGuidanceForPrompt, type MedicalGuidance } from "./medical-rules";
 import { extractJsonObject } from "./recognition";
 import { sanitizeRussianText } from "./sanitize";
@@ -21,6 +22,7 @@ import type {
   HealthCheckin,
   HealthProfile,
   HealthState,
+  TrainingFocus,
   TrainingVenue,
   WorkoutDayPlan,
   WorkoutKind,
@@ -53,7 +55,9 @@ export interface CoachContext {
   goalMode?: GoalMode;
   goalNote?: string | null;
   venue?: TrainingVenue;
+  trainingFocus?: TrainingFocus | string;
   weatherSummary?: string;
+  recoveryMetrics?: string;
 }
 
 export function normalizeEquipment(eq: Equipment): "walking_only" | "home_bodyweight" | "home_gear" | "gym" {
@@ -150,6 +154,32 @@ function effectiveVenue(ctx: CoachContext): TrainingVenue {
   return "mixed";
 }
 
+function venueFormatLabel(venue: TrainingVenue, eq: ReturnType<typeof normalizeEquipment>): string {
+  if (venue === "gym") return "тренажёрный зал";
+  if (venue === "home") return "дома";
+  if (venue === "outdoor") return "улица и шаги";
+  return eq === "walking_only" ? "только ходьба" : "смешанный формат (дом и улица)";
+}
+
+function buildCoachRationaleTail(ctx: CoachContext, focus: TrainingFocus): string {
+  const parts: string[] = [];
+  const focusLabel = TRAINING_FOCUS_LABEL[focus] || TRAINING_FOCUS_LABEL.full_body;
+  parts.push(`Фокус цели: ${focusLabel.toLowerCase()}`);
+  if (ctx.loggedDays > 0 && ctx.avgKcal > 0) {
+    parts.push(`питание за 7 дн. около ${Math.round(ctx.avgKcal)} ккал и ${Math.round(ctx.avgProtein)} г белка`);
+  }
+  if (ctx.weightTrendKg != null) {
+    parts.push(`тренд веса ${ctx.weightTrendKg > 0 ? "+" : ""}${ctx.weightTrendKg} кг`);
+  }
+  if (ctx.checkin?.sleep_hours != null) {
+    parts.push(`сон ${ctx.checkin.sleep_hours} ч`);
+  }
+  if (ctx.weatherSummary) {
+    parts.push(`учтена погода`);
+  }
+  return parts.length ? `${parts.join(", ")}.` : "";
+}
+
 export function needsRecovery(ctx: Pick<CoachContext, "checkin" | "loggedDays" | "avgKcal" | "kcalTarget">): boolean {
   const c = ctx.checkin;
   if (c) {
@@ -203,7 +233,10 @@ function combineNotesWithInjuries(profile: Pick<HealthProfile, "medical_notes" |
 export function demoWorkoutPlan(ctx: CoachContext): WorkoutPlanPayload {
   const eq = normalizeEquipment(ctx.profile.equipment);
   const venue = effectiveVenue(ctx);
-  const walkingOnly = eq === "walking_only" && ctx.venue !== "gym";
+  const isGymVenue = venue === "gym";
+  const walkingOnly = (eq === "walking_only" && venue !== "gym" && venue !== "home") || venue === "outdoor";
+  const trainingFocus = (ctx.trainingFocus || ctx.profile.training_focus || "full_body") as TrainingFocus;
+  const venueLabel = venueFormatLabel(venue, eq);
   const med =
     ctx.medicalGuidance ??
     analyzeMedicalProfile(
@@ -232,6 +265,7 @@ export function demoWorkoutPlan(ctx: CoachContext): WorkoutPlanPayload {
       : "";
   const breathSafetyNote = hasBreathingCue ? "Ровный выдох, без задержки дыхания и натуживания." : "";
   const stepsLabel = `${formatRuRange(ctx.stepsGoalMin, ctx.stepsGoalMax)} шагов`;
+  const rationaleTail = buildCoachRationaleTail(ctx, trainingFocus);
   const recoveryMode = steepDeficit(ctx) || inActiveFlare;
   const martialArtsMode =
     !gentleMedical &&
@@ -239,10 +273,11 @@ export function demoWorkoutPlan(ctx: CoachContext): WorkoutPlanPayload {
     !walkingOnly &&
     !med.flags.protectJoints &&
     !med.flags.ironDeficiency &&
-    /карате|каратэ|единоборств|бокс|кикбокс|тхэквондо|дзюдо|самбо|мма|борьб|татами/iu.test(
-      `${ctx.profile.constraints_notes || ""} ${ctx.goalNote || ""}`,
-    );
-  const gymSplitMode = !martialArtsMode && !walkingOnly && !inActiveFlare && (venue === "gym" || eq === "gym");
+    (trainingFocus === "martial_arts" ||
+      /карате|каратэ|единоборств|бокс|кикбокс|тхэквондо|дзюдо|самбо|мма|борьб|татами/iu.test(
+        `${ctx.profile.constraints_notes || ""} ${ctx.goalNote || ""}`,
+      ));
+  const gymSplitMode = !martialArtsMode && !walkingOnly && !inActiveFlare && isGymVenue;
   const athleticMode =
     !martialArtsMode &&
     !gymSplitMode &&
@@ -255,7 +290,8 @@ export function demoWorkoutPlan(ctx: CoachContext): WorkoutPlanPayload {
       ctx.profile.fitness_level === "advanced" ||
       eq === "home_gear" ||
       ctx.goalMode === "gain" ||
-      ctx.profile.preferred_pace === "steady");
+      ctx.profile.preferred_pace === "steady" ||
+      venue === "home");
 
   const usedIds = new Set<string>();
   const pick = (kind: WorkoutKind, preferredVenue: TrainingVenue = venue, preferAthletic = false): ExerciseItem => {
@@ -374,8 +410,19 @@ export function demoWorkoutPlan(ctx: CoachContext): WorkoutPlanPayload {
     return {
       week_start: ctx.weekStart,
       title: "ОФП и мобильность (единоборства)",
-      summary: `Дополнительная программа под регулярные тренировки: подвижность таза и грудного отдела, кор, баланс, работа стоп и восстановление без перегруза ног. Шаги: ${stepsLabel}.`,
-      days,
+      summary: `Формат: ${venueLabel}. Дополнительная программа под регулярные тренировки: подвижность таза и грудного отдела, кор, баланс, работа стоп и восстановление без перегруза ног. Шаги: ${stepsLabel}. ${rationaleTail}`.trim(),
+      days: days.map((d, idx) => ({
+        ...d,
+        coach_note:
+          d.coach_note ||
+          (idx === 0
+            ? "Закладываем мобильность таза и антиротационную устойчивость кора."
+            : idx === 1 || idx === 5
+              ? "Разгрузочный шаг и подвижность для восстановления между тренировками."
+              : idx === 6
+                ? "Восстановление нервной системы и дыхания перед новой неделей."
+                : "Развиваем опору стоп и стабильность корпуса без лишней усталости."),
+      })),
     };
   }
 
@@ -428,10 +475,10 @@ export function demoWorkoutPlan(ctx: CoachContext): WorkoutPlanPayload {
     };
 
     type GymSlotSpec = { candidates: string[]; durationMin?: number; note?: string };
-    type GymDaySpec = { focus: string; slots: GymSlotSpec[] };
+    type GymDaySpec = { focus: string; coach_note?: string; slots: GymSlotSpec[] };
 
     let title = "Силовая неделя и прогрессия";
-    let summary = `Формат: ${equipmentRuLabel(ctx.profile.equipment)}, режим «${paceTag}». Три силовых дня в зале (пн, ср, пт) по ${slotCount} упражнений, между ними дорожка и мобильность. Шаги: ${stepsLabel}.`;
+    let summary = `Формат: ${venueLabel}, режим «${paceTag}». Три силовых дня в зале (пн, ср, пт) по ${slotCount} упражнений, между ними дорожка и мобильность. Шаги: ${stepsLabel}. ${rationaleTail}`.trim();
     let monSpec: GymDaySpec;
     let wedSpec: GymDaySpec;
     let friSpec: GymDaySpec;
@@ -440,7 +487,7 @@ export function demoWorkoutPlan(ctx: CoachContext): WorkoutPlanPayload {
 
     if (med.flags.protectShoulder) {
       title = "Силовая неделя: ноги, кор и баланс";
-      summary = `Формат: ${equipmentRuLabel(ctx.profile.equipment)}, режим «${paceTag}». Акцент на силу ног, ягодиц, кора и стабильность верха спины в зале (пн, ср, пт). Шаги: ${stepsLabel}.`;
+      summary = `Формат: ${venueLabel}, режим «${paceTag}». Акцент на силу ног, ягодиц, кора и стабильность верха спины в зале (пн, ср, пт). Шаги: ${stepsLabel}. ${rationaleTail}`.trim();
       monSpec = {
         focus: "Сила ног и квадрицепсы",
         slots: [
@@ -476,7 +523,7 @@ export function demoWorkoutPlan(ctx: CoachContext): WorkoutPlanPayload {
       };
     } else if (med.flags.protectJoints) {
       title = "Силовая неделя: ягодицы, верх тела и кор";
-      summary = `Формат: ${equipmentRuLabel(ctx.profile.equipment)}, режим «${paceTag}». 3-дневный сплит в зале (пн, ср, пт) с акцентом на ягодицы, заднюю цепь, спину и кор без ударной нагрузки и глубоких приседов. Шаги: ${stepsLabel}.`;
+      summary = `Формат: ${venueLabel}, режим «${paceTag}». 3-дневный сплит в зале (пн, ср, пт) с акцентом на ягодицы, заднюю цепь, спину и кор без ударной нагрузки и глубоких приседов. Шаги: ${stepsLabel}. ${rationaleTail}`.trim();
       monSpec = {
         focus: "Ягодицы, задняя цепь и кор",
         slots: [
@@ -512,7 +559,7 @@ export function demoWorkoutPlan(ctx: CoachContext): WorkoutPlanPayload {
       };
     } else if (gentleMedical) {
       title = "Силовая неделя в зале (контроль дыхания и темпа)";
-      summary = `Формат: ${equipmentRuLabel(ctx.profile.equipment)}, режим «${paceTag}». Три силовых дня в зале (пн, ср, пт) на тренажёрах и блоках с ровным дыханием и паузами 90 с. Шаги: ${stepsLabel}.`;
+      summary = `Формат: ${venueLabel}, режим «${paceTag}». Три силовых дня в зале (пн, ср, пт) на тренажёрах и блоках с ровным дыханием и паузами 90 с. Шаги: ${stepsLabel}. ${rationaleTail}`.trim();
       const safeTail = [breathSafetyNote || "Ровный выдох на усилии, без задержки дыхания.", "Пауза отдыха 90 с.", coolNote].filter(Boolean).join(" ");
       monSpec = {
         focus: "Грудь, плечи и трицепс (тренажёры)",
@@ -549,8 +596,9 @@ export function demoWorkoutPlan(ctx: CoachContext): WorkoutPlanPayload {
       };
     } else {
       const isBeginner = ctx.profile.fitness_level === "beginner";
-      monSpec = {
+      const chestDaySpec: GymDaySpec = {
         focus: "Грудь, плечи и трицепс",
+        coach_note: "Фокус на жимовую силу верха тела с полным контролем лопаток и плеч.",
         slots: [
           { candidates: isBeginner ? ["gym_chest_press_machine", "gym_barbell_bench_press"] : ["gym_barbell_bench_press", "gym_incline_db_press"], durationMin: pace === "steady" ? 12 : 11, note: [pace === "steady" ? "4 рабочих подхода с прогрессией, запас 1-2 повтора." : "Запас 1-2 повтора, лопатки собраны.", softCue].filter(Boolean).join(" ") },
           { candidates: ["gym_incline_db_press", "gym_chest_press_machine"], durationMin: 10, note: ["Локти около 45 градусов к корпусу.", softCue].filter(Boolean).join(" ") },
@@ -560,8 +608,9 @@ export function demoWorkoutPlan(ctx: CoachContext): WorkoutPlanPayload {
           { candidates: ["gym_triceps_rope_pushdown", "gym_arms_superset"], durationMin: 9, note: "Локти зафиксированы у рёбер." },
         ],
       };
-      wedSpec = {
+      const backDaySpec: GymDaySpec = {
         focus: "Спина, задняя дельта и бицепс",
+        coach_note: "Развиваем ширину и толщину спины, снимаем сутулость и укрепляем руки.",
         slots: [
           { candidates: ["gym_lat_pulldown", "gym_assisted_pullup"], durationMin: pace === "steady" ? 12 : 10, note: [pace === "steady" ? "4 подхода, тяни к верхней груди от лопаток." : "Тяни к верхней груди, начиная с лопаток.", softCue].filter(Boolean).join(" ") },
           { candidates: ["gym_chest_supported_row", "gym_seated_row_machine"], durationMin: 10, note: "Грудь прижата к упору, без рывков." },
@@ -571,8 +620,9 @@ export function demoWorkoutPlan(ctx: CoachContext): WorkoutPlanPayload {
           { candidates: ["gym_biceps_curl", "gym_hammer_curl"], durationMin: 9, note: "Полный контроль негативной фазы." },
         ],
       };
-      friSpec = {
+      const legsDaySpec: GymDaySpec = {
         focus: "Ноги, ягодицы и кор",
+        coach_note: "Базовая сила нижней половины тела, стабильный таз и плотный кор.",
         slots: [
           { candidates: isBeginner ? ["gym_goblet_squat", "gym_leg_press"] : ["gym_barbell_squat", "gym_goblet_squat"], durationMin: pace === "steady" ? 12 : 11, note: [pace === "steady" ? "4 рабочих подхода, полная стопа на опоре." : "Полная стопа на опоре, колени по носкам.", softCue].filter(Boolean).join(" ") },
           { candidates: ["gym_rdl_dumbbell", "gym_hip_thrust"], durationMin: 10, note: ["Отводи таз назад с прямой спиной.", softCue].filter(Boolean).join(" ") },
@@ -582,6 +632,76 @@ export function demoWorkoutPlan(ctx: CoachContext): WorkoutPlanPayload {
           { candidates: ["gym_pallof_press", "gym_captains_chair_knee_raise", "gym_cable_crunch"], durationMin: 10, note: ["Ровный выдох и плотный контроль корпуса.", softCue].filter(Boolean).join(" ") },
         ],
       };
+      const glutesSpec: GymDaySpec = {
+        focus: "Ягодицы и задняя цепь",
+        coach_note: "Главный акцент недели на ягодичные и бицепс бедра с полным контролем таза.",
+        slots: [
+          { candidates: ["gym_hip_thrust", "glute_bridge_gentle"], durationMin: 12, note: "Целевая проработка ягодиц, выжим через пятки без прогиба поясницы." },
+          { candidates: ["gym_rdl_dumbbell", "gym_back_extension"], durationMin: 11, note: "Растяжение задней поверхности бедра и ягодиц с прямой спиной." },
+          { candidates: ["gym_bulgarian_split_squat", "gym_leg_press"], durationMin: 10, note: "Толчок опорной пяткой для глубокой нагрузки на ягодицу." },
+          { candidates: ["gym_leg_curl_seated", "gym_leg_curl_lying"], durationMin: 9, note: "Изоляция бицепса бедра с плавным возвратом 2 с." },
+          { candidates: ["band_side_step", "side_lying_clamshell"], durationMin: 8, note: "Средняя ягодичная для стабильности таза и формы бедра." },
+          { candidates: ["gym_calf_raise_machine", "gym_pallof_press"], durationMin: 8, note: "Завершающий контроль стопы и кора." },
+        ],
+      };
+      const postureSpec: GymDaySpec = {
+        focus: "Спина, лопатки и осанка",
+        coach_note: "Приоритет на раскрытие плеч, укрепление ромбовидных мышц и здоровую спину.",
+        slots: [
+          { candidates: ["gym_lat_pulldown", "gym_assisted_pullup"], durationMin: 11, note: "Включаем широчайшие с опускания лопаток." },
+          { candidates: ["gym_chest_supported_row", "gym_seated_row_machine"], durationMin: 11, note: "Толщина середины спины без перегруза поясницы." },
+          { candidates: ["incline_dumbbell_row", "gym_seated_row_machine"], durationMin: 10, note: "Фиксация лопатки в пике на 1 с для осанки." },
+          { candidates: ["gym_face_pull", "gym_rear_delt_fly"], durationMin: 9, note: "Компенсируем сидячую позу, укрепляем внешние ротаторы плеча." },
+          { candidates: ["gym_rear_delt_fly", "scapula_squeeze"], durationMin: 9, note: "Разворот плеч назад без задирания трапеций." },
+          { candidates: ["gym_back_extension", "core_deadbug_controlled"], durationMin: 9, note: "Укрепляем разгибатели спины и глубокий кор." },
+        ],
+      };
+      const coreFatlossSpec: GymDaySpec = {
+        focus: "Всё тело, кор и расход энергии",
+        coach_note: "Многосуставной темп + прицельная работа на пресс для высокого расхода калорий.",
+        slots: [
+          { candidates: ["gym_goblet_squat", "gym_leg_press"], durationMin: 11, note: "Крупные мышцы ног дают максимальный метаболический отклик." },
+          { candidates: ["gym_chest_press_machine", "gym_incline_db_press"], durationMin: 10, note: "Плотный рабочий ритм на верх тела без пауз-затяжек." },
+          { candidates: ["gym_lat_pulldown", "gym_seated_row_machine"], durationMin: 10, note: "Подключаем всю спину для осанки и энергозатрат." },
+          { candidates: ["gym_pallof_press", "core_deadbug_controlled"], durationMin: 9, note: "Глубокий кор и поперечная мышца живота без нагрузки на шею." },
+          { candidates: ["gym_captains_chair_knee_raise", "gym_cable_crunch"], durationMin: 9, note: "Прицельный акцент на прямую мышцу живота на выдохе." },
+          { candidates: ["gym_rdl_dumbbell", "band_side_step"], durationMin: 9, note: "Завершаем задней цепью и стабильностью таза." },
+        ],
+      };
+      const armsExtraSpec: GymDaySpec = {
+        focus: "Верх тела, руки и рельеф",
+        coach_note: "Прицельный объём на бицепс, трицепс и дельты на фоне подтягивания спины.",
+        slots: [
+          { candidates: ["gym_lat_pulldown", "gym_chest_supported_row"], durationMin: 10, note: "Разогреваем спину и сгибатели без перегруза локтей." },
+          { candidates: ["gym_incline_db_press", "gym_dips_machine"], durationMin: 10, note: "Верх груди и трицепс в акцентированной амплитуде." },
+          { candidates: ["gym_biceps_curl", "gym_hammer_curl"], durationMin: 10, note: "Изоляция бицепса с контролем негативной фазы 2 с." },
+          { candidates: ["gym_triceps_rope_pushdown", "gym_arms_superset"], durationMin: 10, note: "Полное разгибание локтя для тонуса задней поверхности руки." },
+          { candidates: ["gym_hammer_curl", "gym_lateral_raise"], durationMin: 9, note: "Брахиалис и средняя дельта для рельефа плечевого пояса." },
+          { candidates: ["gym_rear_delt_fly", "gym_face_pull"], durationMin: 9, note: "Баланс задней дельты ради здоровых плеч." },
+        ],
+      };
+
+      if (trainingFocus === "glutes_legs") {
+        monSpec = glutesSpec;
+        wedSpec = backDaySpec;
+        friSpec = legsDaySpec;
+      } else if (trainingFocus === "chest_arms") {
+        monSpec = chestDaySpec;
+        wedSpec = legsDaySpec;
+        friSpec = armsExtraSpec;
+      } else if (trainingFocus === "back_posture") {
+        monSpec = postureSpec;
+        wedSpec = legsDaySpec;
+        friSpec = { ...backDaySpec, focus: "Тяги, осанка и руки" };
+      } else if (trainingFocus === "core_fatloss") {
+        monSpec = coreFatlossSpec;
+        wedSpec = { ...legsDaySpec, focus: "Ноги, ягодицы и пресс" };
+        friSpec = { ...backDaySpec, focus: "Спина, дельты и кор" };
+      } else {
+        monSpec = chestDaySpec;
+        wedSpec = backDaySpec;
+        friSpec = legsDaySpec;
+      }
     }
 
     const days: WorkoutDayPlan[] = [];
@@ -597,7 +717,7 @@ export function demoWorkoutPlan(ctx: CoachContext): WorkoutPlanPayload {
           sessionFromExercise(ex, `gym-d${dayIndex}-${idx + 1}`, dayIndex, slot.note || softCue, dur),
         );
       });
-      return { date, weekday, focus: spec.focus, sessions };
+      return { date, weekday, focus: spec.focus, coach_note: spec.coach_note ?? null, sessions };
     };
 
     for (let i = 0; i < 7; i++) {
@@ -611,6 +731,7 @@ export function demoWorkoutPlan(ctx: CoachContext): WorkoutPlanPayload {
           date,
           weekday,
           focus: "Шаги и мобильность таза",
+          coach_note: "Между силовыми добираем шаги и раскрываем тазобедренные суставы для лучшей амплитуды.",
           sessions: [
             ...buildWalks(i, true, walkPaceNote),
             sessionFromExercise(mobEx, "gym-mob-tue", i, ["Плавная амплитуда без боли.", pauseNote].filter(Boolean).join(" ")),
@@ -628,6 +749,7 @@ export function demoWorkoutPlan(ctx: CoachContext): WorkoutPlanPayload {
           date,
           weekday,
           focus: "Дорожка и грудной отдел",
+          coach_note: "Аэробная поддержка выносливости и снятие напряжения с грудного отдела перед пятницей.",
           sessions: [
             ...cardioSessions,
             sessionFromExercise(mobEx, "gym-mob-thu", i, ["Раскрой грудной отдел и сними зажим со спины.", pauseNote].filter(Boolean).join(" ")),
@@ -641,6 +763,7 @@ export function demoWorkoutPlan(ctx: CoachContext): WorkoutPlanPayload {
           date,
           weekday,
           focus: "Прогулка и подвижность",
+          coach_note: "Спокойный восстановительный шаг для кровотока и лёгкости в суставах.",
           sessions: [
             ...buildWalks(i, false, walkPaceNote),
             sessionFromExercise(mobEx, "gym-mob-sat", i, "Подвижность суставов в комфортной амплитуде."),
@@ -653,6 +776,7 @@ export function demoWorkoutPlan(ctx: CoachContext): WorkoutPlanPayload {
           date,
           weekday,
           focus: "Лёгкое восстановление",
+          coach_note: "Перезагрузка нервной системы и дыхания к новой силовой неделе.",
           sessions: [
             sessionFromExercise(recEx, "gym-rec-sun", i, "Восстановление нервной системы и дыхание перед новой неделей."),
             sessionFromExercise(neckEx, "gym-neck-sun", i, "Сними напряжение с шеи и плеч."),
@@ -670,7 +794,8 @@ export function demoWorkoutPlan(ctx: CoachContext): WorkoutPlanPayload {
       const blocks = splitWalkBlocks(ctx.stepsGoalMin, { gentle: false, flare: false, hasOtherWorkout });
       return buildDayWalkSessions(walkExForBlocks, dayIndex, blocks, note);
     };
-    const isHomeOnly = venue === "home";
+    const isHomeOnly = venue === "home" || eq !== "gym";
+    const strengthVenue: TrainingVenue = venue === "home" ? "home" : venue;
     const days: WorkoutDayPlan[] = [];
 
     if (med.flags.protectShoulder) {
@@ -786,53 +911,82 @@ export function demoWorkoutPlan(ctx: CoachContext): WorkoutPlanPayload {
       return {
         week_start: ctx.weekStart,
         title: "Силовая неделя: ноги, кор и баланс",
-        summary: `Формат: ${equipmentRuLabel(ctx.profile.equipment)}. Акцент на силу ног, кор, выносливость и стабильность верха спины. Шаги: ${stepsLabel}.`,
-        days,
+        summary: `Формат: ${venueLabel}. Акцент на силу ног, кор, выносливость и стабильность верха спины. Шаги: ${stepsLabel}. ${rationaleTail}`.trim(),
+        days: days.map((d) => ({
+          ...d,
+          coach_note: d.coach_note || "Соблюдаем щадящую нагрузку на верх плеча и уверенный темп для ног и кора.",
+        })),
       };
     }
+
+    const athUpperPool = isHomeOnly
+      ? trainingFocus === "back_posture"
+        ? ["home_pullup_or_inv_row", "towel_row_standing", "scapula_squeeze", "home_pushup_full"]
+        : trainingFocus === "chest_arms"
+          ? ["home_pushup_full", "home_pike_pushup", "home_bench_dips", "home_pullup_or_inv_row"]
+          : ["home_pushup_full", "home_pullup_or_inv_row", "home_pike_pushup", "towel_row_standing"]
+      : ["gym_incline_db_press", "gym_lat_pulldown", "gym_overhead_db_press", "gym_seated_row_machine", "home_pushup_full"];
+    const athLowerPool = isHomeOnly
+      ? trainingFocus === "glutes_legs"
+        ? ["glute_bridge_gentle", "home_reverse_lunge", "home_split_squat_bw", "band_side_step"]
+        : trainingFocus === "core_fatloss"
+          ? ["core_deadbug_controlled", "home_split_squat_bw", "home_reverse_lunge", "glute_bridge_gentle"]
+          : ["home_reverse_lunge", "home_split_squat_bw", "core_deadbug_controlled", "glute_bridge_gentle"]
+      : ["gym_goblet_squat", "gym_rdl_dumbbell", "core_deadbug_controlled", "gym_leg_press"];
+    const athFullPool = isHomeOnly
+      ? trainingFocus === "glutes_legs"
+        ? ["home_split_squat_bw", "glute_bridge_gentle", "heel_raise_support", "band_side_step"]
+        : trainingFocus === "back_posture"
+          ? ["towel_row_standing", "scapula_squeeze", "thoracic_open_wall", "glute_bridge_gentle"]
+          : trainingFocus === "core_fatloss"
+            ? ["core_deadbug_controlled", "home_pushup_full", "home_reverse_lunge", "glute_bridge_gentle"]
+            : ["home_bench_dips", "glute_bridge_gentle", "scapula_squeeze", "heel_raise_support"]
+      : ["gym_bulgarian_split_squat", "gym_face_pull", "gym_arms_superset", "gym_chest_press_machine"];
 
     for (let i = 0; i < 7; i++) {
       const date = addDaysIso(ctx.weekStart, i);
       const weekday = weekdayLabel(date);
       if (i === 0) {
-        const list = isHomeOnly
-          ? ["home_pushup_full", "home_pullup_or_inv_row", "home_pike_pushup", "towel_row_standing"]
-          : ["gym_incline_db_press", "gym_lat_pulldown", "gym_overhead_db_press", "gym_seated_row_machine", "home_pushup_full"];
-        const ex1 = pickPreferred(list, "strength", venue);
-        const ex2 = pickPreferred(list, "strength", venue);
-        const ex3 = pickPreferred(list, "strength", venue);
+        const monPool = trainingFocus === "glutes_legs" ? athLowerPool : athUpperPool;
+        const ex1 = pickPreferred(monPool, "strength", strengthVenue);
+        const ex2 = pickPreferred(monPool, "strength", strengthVenue);
+        const ex3 = pickPreferred(monPool, "strength", strengthVenue);
         days.push({
           date,
           weekday,
-          focus: "Сила верха тела",
+          focus: trainingFocus === "glutes_legs" ? "Ягодицы и ноги дома" : trainingFocus === "back_posture" ? "Спина и осанка" : "Сила верха тела",
+          coach_note:
+            trainingFocus === "glutes_legs"
+              ? "Задаём тонус ягодицам и бедрам в начале недели с полным контролем техники."
+              : "Укрепляем верх тела и осанку без перегрузки поясницы.",
           sessions: [
             sessionFromExercise(ex1, "ath-up-1", i, "Запас 1-2 повтора, контролируй технику."),
-            sessionFromExercise(ex2, "ath-up-2", i, "Начинай тягу с движения лопаток."),
+            sessionFromExercise(ex2, "ath-up-2", i, "Начинай движение с контроля корпуса и лопаток."),
             sessionFromExercise(ex3, "ath-up-3", i, "Ровный выдох на усилии, пауза 75-90 с."),
           ],
         });
       } else if (i === 1) {
-        const mobEx = pickPreferred(["mobility_ankle_hip"], "mobility", venue);
+        const mobEx = pickPreferred(["mobility_ankle_hip"], "mobility", strengthVenue);
         days.push({
           date,
           weekday,
           focus: "Шаги и подвижность",
+          coach_note: "Восстановительный шаг и мягкая мобильность для кровотока и лёгкости.",
           sessions: [
             ...buildWalks(i, true, "Активное восстановление между силовыми днями."),
             sessionFromExercise(mobEx, "mob-tue", i, "Раскрой голеностоп и тазобедренные суставы."),
           ],
         });
       } else if (i === 2) {
-        const list = isHomeOnly
-          ? ["home_reverse_lunge", "home_split_squat_bw", "core_deadbug_controlled", "glute_bridge_gentle"]
-          : ["gym_goblet_squat", "gym_rdl_dumbbell", "core_deadbug_controlled", "gym_leg_press"];
-        const ex1 = pickPreferred(list, "strength", venue);
-        const ex2 = pickPreferred(list, "strength", venue);
-        const ex3 = pickPreferred(["core_deadbug_controlled", ...list], "strength", venue);
+        const wedPool = trainingFocus === "glutes_legs" ? athUpperPool : athLowerPool;
+        const ex1 = pickPreferred(wedPool, "strength", strengthVenue);
+        const ex2 = pickPreferred(wedPool, "strength", strengthVenue);
+        const ex3 = pickPreferred(["core_deadbug_controlled", ...wedPool], "strength", strengthVenue);
         days.push({
           date,
           weekday,
-          focus: "Сила ног и кор",
+          focus: trainingFocus === "glutes_legs" ? "Верх тела и осанка" : trainingFocus === "core_fatloss" ? "Кор, ноги и темп" : "Сила ног и кор",
+          coach_note: "Балансируем неделю работой на кор и опорную силу ног.",
           sessions: [
             sessionFromExercise(ex1, "ath-low-1", i, "Стабильная стопа и ровная спина."),
             sessionFromExercise(ex2, "ath-low-2", i, "Плавная негативная фаза 3 секунды."),
@@ -840,27 +994,26 @@ export function demoWorkoutPlan(ctx: CoachContext): WorkoutPlanPayload {
           ],
         });
       } else if (i === 3) {
-        const mobEx = pickPreferred(["thoracic_open_wall"], "mobility", venue);
+        const mobEx = pickPreferred(["thoracic_open_wall"], "mobility", strengthVenue);
         const cardioSessions = isHomeOnly
           ? buildWalks(i, true, "Поддерживающий шаг для выносливости.")
-          : [sessionFromExercise(pickPreferred(["cardio_brisk_intervals"], "cardio", venue), "cardio-thu", i, "Управляемые интервалы бодрой ходьбы.")];
+          : [sessionFromExercise(pickPreferred(["cardio_brisk_intervals"], "cardio", strengthVenue), "cardio-thu", i, "Управляемые интервалы бодрой ходьбы.")];
         days.push({
           date,
           weekday,
           focus: "Кардио и подвижность",
+          coach_note: "Поддерживаем аэробный расход энергии и раскрываем грудной отдел.",
           sessions: [...cardioSessions, sessionFromExercise(mobEx, "mob-thu", i, "Сними напряжение с грудного отдела.")],
         });
       } else if (i === 4) {
-        const list = isHomeOnly
-          ? ["home_bench_dips", "glute_bridge_gentle", "scapula_squeeze", "heel_raise_support"]
-          : ["gym_bulgarian_split_squat", "gym_face_pull", "gym_arms_superset", "gym_chest_press_machine"];
-        const ex1 = pickPreferred(list, "strength", venue);
-        const ex2 = pickPreferred(list, "strength", venue);
-        const ex3 = pickPreferred(list, "strength", venue);
+        const ex1 = pickPreferred(athFullPool, "strength", strengthVenue);
+        const ex2 = pickPreferred(athFullPool, "strength", strengthVenue);
+        const ex3 = pickPreferred(athFullPool, "strength", strengthVenue);
         days.push({
           date,
           weekday,
-          focus: "Всё тело и прогрессия",
+          focus: trainingFocus === "chest_arms" ? "Руки, грудь и тонус" : "Всё тело и прогрессия",
+          coach_note: "Закрепляем целевой фокус недели умеренным рабочим объёмом.",
           sessions: [
             sessionFromExercise(ex1, "ath-fb-1", i, "Рабочий вес с чёткой амплитудой."),
             sessionFromExercise(ex2, "ath-fb-2", i, "Контроль лопаток и плечевого пояса."),
@@ -872,6 +1025,7 @@ export function demoWorkoutPlan(ctx: CoachContext): WorkoutPlanPayload {
           date,
           weekday,
           focus: "Прогулка и ритм шагов",
+          coach_note: "Спокойный добор недельной активности на свежем воздухе или в комфортном ритме.",
           sessions: buildWalks(i, false, "Свободная прогулка для восстановления и расхода энергии."),
         });
       } else {
@@ -880,6 +1034,7 @@ export function demoWorkoutPlan(ctx: CoachContext): WorkoutPlanPayload {
           date,
           weekday,
           focus: "Восстановление",
+          coach_note: "Снижаем стресс и восстанавливаем дыхательный ритм перед новой неделей.",
           sessions: [sessionFromExercise(recEx, "rec-sun", i, "Отдых и спокойное дыхание перед новой неделей.")],
         });
       }
@@ -887,7 +1042,7 @@ export function demoWorkoutPlan(ctx: CoachContext): WorkoutPlanPayload {
     return {
       week_start: ctx.weekStart,
       title: "Силовая неделя и прогрессия",
-      summary: `Формат: ${equipmentRuLabel(ctx.profile.equipment)}. Три силовых дня (пн, ср, пт) с прогрессией, между ними подвижность, кардио и шаги ${stepsLabel}.`,
+      summary: `Формат: ${venueLabel}. Три силовых дня (пн, ср, пт) с прогрессией, между ними подвижность, кардио и шаги ${stepsLabel}. ${rationaleTail}`.trim(),
       days,
     };
   }
@@ -988,10 +1143,24 @@ export function demoWorkoutPlan(ctx: CoachContext): WorkoutPlanPayload {
       : "Сбалансированная неделя движения";
 
   const summary = walkingOnly
-    ? `План только на ходьбу блоками по 15-30 мин, без силовых и зала. Ориентир дня с бытовыми шагами: ${stepsLabel}.`
-    : `Формат: ${equipmentRuLabel(ctx.profile.equipment)}. Дневная цель с бытовыми шагами: ${stepsLabel}. Прогулки разбиты на комфортные блоки.`;
+    ? `Формат: ${venueLabel}. План только на ходьбу блоками по 15-30 мин, без силовых и зала. Ориентир дня с бытовыми шагами: ${stepsLabel}. ${rationaleTail}`.trim()
+    : `Формат: ${venueLabel}. Дневная цель с бытовыми шагами: ${stepsLabel}. Прогулки разбиты на комфортные блоки. ${rationaleTail}`.trim();
 
-  return { week_start: ctx.weekStart, title, summary, days };
+  return {
+    week_start: ctx.weekStart,
+    title,
+    summary,
+    days: days.map((d, idx) => ({
+      ...d,
+      coach_note:
+        d.coach_note ||
+        (idx === 6
+          ? "День спокойного восстановления и выравнивания дыхания."
+          : walkingOnly
+            ? "Набираем шаги комфортными прогулочными блоками без спешки."
+            : "Поддерживаем регулярность движения без лишней перегрузки."),
+    })),
+  };
 }
 
 const UNSAFE_VALSALVA_RE = /натуж|вальсальв|задержк.*дыхан|станов.*тяг|присед.*со.*штангой|жим.*ногами.*тяж|тяж[её]л.*жим.*л[её]жа|скручиван.*с.*весом/iu;
@@ -1002,7 +1171,9 @@ const PLACEHOLDER_RE = /заменено ради безопасности/i;
 
 export function enforcePlanConstraints(plan: WorkoutPlanPayload, ctx: CoachContext): WorkoutPlanPayload {
   const venue = effectiveVenue(ctx);
-  const walkingOnly = normalizeEquipment(ctx.profile.equipment) === "walking_only" && ctx.venue !== "gym";
+  const walkingOnly =
+    (normalizeEquipment(ctx.profile.equipment) === "walking_only" && venue !== "gym" && venue !== "home") ||
+    venue === "outdoor";
   const med =
     ctx.medicalGuidance ??
     analyzeMedicalProfile(
@@ -1119,6 +1290,7 @@ export function enforcePlanConstraints(plan: WorkoutPlanPayload, ctx: CoachConte
       ...day,
       weekday: sanitizeRussianText(day.weekday || weekdayLabel(day.date)),
       focus: cleanFocus,
+      coach_note: day.coach_note ? sanitizeRussianText(day.coach_note) : null,
       sessions,
     };
   });
@@ -1157,6 +1329,7 @@ export function parseWorkoutPlan(raw: unknown, weekStart: string, ctx?: CoachCon
       date,
       weekday: sanitizeRussianText(String(row.weekday || weekdayLabel(date))),
       focus: sanitizeRussianText(String(row.focus || DAY_FOCUS_POOL[index % DAY_FOCUS_POOL.length])),
+      coach_note: typeof row.coach_note === "string" && row.coach_note.trim() ? sanitizeRussianText(row.coach_note.trim()) : null,
       sessions: sessions.length ? sessions : [sessionFromExercise(findExerciseById("walk_calm_30")!, `walk-${index}`, index)],
     };
   });

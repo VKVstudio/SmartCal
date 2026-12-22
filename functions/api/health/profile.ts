@@ -1,4 +1,4 @@
-import type { Equipment, FitnessLevel, PreferredPace } from "../../../shared/types";
+import type { Equipment, FitnessLevel, PreferredPace, TrainingFocus } from "../../../shared/types";
 import { json, withUser } from "../../lib/handler";
 import { readJson } from "../../lib/http";
 import { getHealthProfile, saveHealthProfile } from "../../lib/store";
@@ -7,6 +7,14 @@ import { sanitizeText } from "../../lib/validate";
 const LEVELS: FitnessLevel[] = ["beginner", "intermediate", "advanced"];
 const EQUIPMENT: Equipment[] = ["walking_only", "home_bodyweight", "home_gear", "gym", "home"];
 const PACES: PreferredPace[] = ["gentle", "moderate", "steady"];
+const FOCUSES: TrainingFocus[] = [
+  "full_body",
+  "glutes_legs",
+  "chest_arms",
+  "back_posture",
+  "core_fatloss",
+  "martial_arts",
+];
 
 export const onRequestGet = withUser(async ({ env, user }) => {
   return json({ profile: await getHealthProfile(env.DB, user.id) });
@@ -25,6 +33,9 @@ export const onRequestPut = withUser(async ({ request, env, user }) => {
     preferred_pace: PACES.includes(body.preferred_pace as PreferredPace)
       ? (body.preferred_pace as PreferredPace)
       : current.preferred_pace,
+    training_focus: FOCUSES.includes(body.training_focus as TrainingFocus)
+      ? (body.training_focus as TrainingFocus)
+      : (current.training_focus || "full_body"),
     medical_notes: sanitizeText(body.medical_notes ?? current.medical_notes, 1500),
     dietary_notes: sanitizeText(body.dietary_notes ?? current.dietary_notes, 400),
     allergies: sanitizeText(body.allergies ?? current.allergies, 300),

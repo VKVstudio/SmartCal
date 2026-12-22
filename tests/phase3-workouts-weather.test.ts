@@ -1,7 +1,8 @@
 import { existsSync } from "node:fs";
 import { resolve } from "node:path";
 import { describe, expect, it } from "vitest";
-import { demoWorkoutPlan, enforcePlanConstraints, type CoachContext } from "../shared/coach";
+import { demoWorkoutPlan, enforcePlanConstraints, parseWorkoutPlan, type CoachContext } from "../shared/coach";
+import { buildWorkoutPlannerPrompt } from "../shared/context";
 import { buildBreathingPlan, effectiveStepGoal, EXERCISES, filterSafeExercises, formatRuRange, splitWalkBlocks, walkStepsRange } from "../shared/exercises";
 import { analyzeMedicalProfile } from "../shared/medical-rules";
 import { isColdOrIcy, isHeatWarningTemp, summarizeWeather, weatherCacheKey } from "../shared/weather";
@@ -371,5 +372,85 @@ describe("phase 3 deterministic safe workouts and weather", () => {
     const safeIds = new Set(safePlan.days.flatMap((d) => d.sessions).map((s) => s.exercise_id));
     expect(safeIds.has("gym_face_pull")).toBe(false);
     expect(safeIds.has("gym_goblet_squat")).toBe(false);
+  });
+
+  it("prevents venue/equipment mismatch and adapts plans + coach_note to training_focus", () => {
+    const homeWithStaleGym: CoachContext = {
+      ...makeCtx("", "calm"),
+      venue: "home",
+      trainingFocus: "glutes_legs",
+      profile: {
+        ...baseProfile,
+        equipment: "gym",
+        fitness_level: "intermediate",
+        preferred_pace: "moderate",
+        training_focus: "glutes_legs",
+      },
+    };
+    const homePlan = demoWorkoutPlan(homeWithStaleGym);
+    expect(homePlan.summary).toMatch(/^Формат: дома/i);
+    expect(homePlan.summary).toContain("ягодицы и ноги");
+    expect(homePlan.days.every((d) => Boolean(d.coach_note))).toBe(true);
+    const homeIds = homePlan.days.flatMap((d) => d.sessions).map((s) => s.exercise_id).filter(Boolean) as string[];
+    expect(homeIds.length).toBeGreaterThan(0);
+    for (const id of homeIds) {
+      const ex = EXERCISES.find((e) => e.id === id);
+      expect(ex?.venues.includes("home"), `${id} should be valid for home venue`).toBe(true);
+    }
+
+    const outdoorPlan = demoWorkoutPlan({
+      ...homeWithStaleGym,
+      venue: "outdoor",
+    });
+    expect(outdoorPlan.summary).toMatch(/^Формат: улица и шаги/i);
+
+    const gymGlutes = demoWorkoutPlan({
+      ...homeWithStaleGym,
+      venue: "gym",
+      trainingFocus: "glutes_legs",
+    });
+    expect(gymGlutes.summary).toMatch(/^Формат: тренажёрный зал/i);
+    expect(gymGlutes.days[0].focus).toBe("Ягодицы и задняя цепь");
+    expect(gymGlutes.days[0].sessions.some((s) => s.exercise_id === "gym_hip_thrust")).toBe(true);
+
+    const parsed = parseWorkoutPlan(
+      {
+        title: "Тест",
+        summary: "Итог",
+        days: [
+          {
+            date: "2026-12-21",
+            weekday: "пн",
+            focus: "Ягодицы",
+            coach_note: "Тактическая задача дня.",
+            sessions: [{ key: "s1", exercise_id: "gym_hip_thrust", title: "Ягодичный мост", kind: "strength", duration_min: 12, notes: "3x12" }],
+          },
+        ],
+      },
+      "2026-12-21",
+      { ...homeWithStaleGym, venue: "gym" },
+    );
+    expect(parsed.days[0].coach_note).toBe("Тактическая задача дня.");
+
+    const prompt = buildWorkoutPlannerPrompt({
+      weekStart: "2026-12-21",
+      goalMode: "lose",
+      healthState: "calm",
+      venue: "gym",
+      trainingFocus: "back_posture",
+      stepsGoalMin: 7000,
+      stepsGoalMax: 10000,
+      avgKcal7d: 1850,
+      avgProtein7d: 130,
+      avgSteps: 8200,
+      weightTrendKg: -0.5,
+      checkin: null,
+      profile: { ...baseProfile, training_focus: "back_posture" },
+      weatherSummary: "12 °C, ясно",
+      recoveryMetrics: "сон 7 ч 20 мин, пульс покоя 62 уд/мин",
+    });
+    expect(prompt).toContain("Фокус тела / цель тренировок: Спина и осанка");
+    expect(prompt).toContain("Погода: 12 °C, ясно");
+    expect(prompt).toContain("Данные трекера");
   });
 });

@@ -32,6 +32,7 @@ import type {
   RecognitionItem,
   SummaryResponse,
   ThemeMode,
+  TrainingFocus,
   TrainingVenue,
   UserSettings,
   WorkoutCheckRecord,
@@ -537,6 +538,19 @@ export async function historyRange(db: D1Database, userId: number, from: string,
   });
 }
 
+const TRAINING_FOCUSES: TrainingFocus[] = [
+  "full_body",
+  "glutes_legs",
+  "chest_arms",
+  "back_posture",
+  "core_fatloss",
+  "martial_arts",
+];
+
+function normalizeTrainingFocus(value: unknown): TrainingFocus {
+  return TRAINING_FOCUSES.includes(value as TrainingFocus) ? (value as TrainingFocus) : "full_body";
+}
+
 export async function getHealthProfile(db: D1Database, userId: number): Promise<HealthProfile> {
   const row = await db.prepare("SELECT * FROM user_health_profile WHERE user_id = ?").bind(userId).first<Record<string, unknown>>();
   if (!row) {
@@ -546,6 +560,7 @@ export async function getHealthProfile(db: D1Database, userId: number): Promise<
       constraints_notes: "",
       equipment: "walking_only",
       preferred_pace: "gentle",
+      training_focus: "full_body",
       medical_notes: "",
       dietary_notes: "",
       allergies: "",
@@ -563,6 +578,7 @@ export async function getHealthProfile(db: D1Database, userId: number): Promise<
     constraints_notes: String(row.constraints_notes || ""),
     equipment: (row.equipment as HealthProfile["equipment"]) || "walking_only",
     preferred_pace: (row.preferred_pace as HealthProfile["preferred_pace"]) || "gentle",
+    training_focus: normalizeTrainingFocus(row.training_focus),
     medical_notes: String(row.medical_notes || ""),
     dietary_notes: String(row.dietary_notes || ""),
     allergies: String(row.allergies || ""),
@@ -577,19 +593,21 @@ export async function getHealthProfile(db: D1Database, userId: number): Promise<
 
 export async function saveHealthProfile(db: D1Database, userId: number, profile: HealthProfile): Promise<HealthProfile> {
   const now = new Date().toISOString();
+  const focus = normalizeTrainingFocus(profile.training_focus);
   await db
     .prepare(
       `INSERT INTO user_health_profile (
-        user_id, fitness_level, injuries, constraints_notes, equipment, preferred_pace,
+        user_id, fitness_level, injuries, constraints_notes, equipment, preferred_pace, training_focus,
         medical_notes, dietary_notes, allergies, disliked_foods, favorite_foods, preferred_cuisines,
         medical_conditions, delete_lab_source, updated_at
-      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
       ON CONFLICT(user_id) DO UPDATE SET
         fitness_level = excluded.fitness_level,
         injuries = excluded.injuries,
         constraints_notes = excluded.constraints_notes,
         equipment = excluded.equipment,
         preferred_pace = excluded.preferred_pace,
+        training_focus = excluded.training_focus,
         medical_notes = excluded.medical_notes,
         dietary_notes = excluded.dietary_notes,
         allergies = excluded.allergies,
@@ -607,6 +625,7 @@ export async function saveHealthProfile(db: D1Database, userId: number, profile:
       profile.constraints_notes,
       profile.equipment,
       profile.preferred_pace,
+      focus,
       profile.medical_notes,
       profile.dietary_notes,
       profile.allergies,

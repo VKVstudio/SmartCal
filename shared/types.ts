@@ -4,6 +4,13 @@ export type NutritionSource = "label" | "estimated" | "catalog";
 export type SatietyProfile = "balanced" | "fast_carbs_solo" | "high_energy_density" | "protein_rich" | "gentle_gi";
 export type HealthState = "calm" | "flare";
 export type TrainingVenue = "outdoor" | "home" | "gym" | "mixed";
+export type TrainingFocus =
+  | "full_body"
+  | "glutes_legs"
+  | "chest_arms"
+  | "back_posture"
+  | "core_fatloss"
+  | "martial_arts";
 export type DevicePreset = "ticwatch_mobvoi";
 export type ImageType =
   | "plate"
@@ -221,6 +228,7 @@ export interface HealthProfile {
   constraints_notes: string;
   equipment: Equipment;
   preferred_pace: PreferredPace;
+  training_focus?: TrainingFocus;
   medical_notes: string;
   dietary_notes: string;
   allergies: string;
@@ -302,6 +310,7 @@ export interface WorkoutDayPlan {
   date: string;
   weekday: string;
   focus: string;
+  coach_note?: string | null;
   sessions: WorkoutSession[];
 }
 

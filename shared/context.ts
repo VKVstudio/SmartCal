@@ -5,6 +5,7 @@ import type {
   HealthProfile,
   HealthState,
   Sex,
+  TrainingFocus,
   TrainingVenue,
 } from "./types";
 import { formatMedicalGuidanceForPrompt, type MedicalGuidance } from "./medical-rules";
@@ -147,6 +148,7 @@ export interface WorkoutPlannerContextInput {
   goalDetail?: string;
   healthState: HealthState;
   venue: TrainingVenue;
+  trainingFocus?: TrainingFocus | string;
   stepsGoalMin: number;
   stepsGoalMax: number;
   avgKcal7d: number | null;
@@ -189,15 +191,26 @@ const PACE_PROMPT_LABEL: Record<string, string> = {
   steady: "На максимум (прогресс)",
 };
 
+export const TRAINING_FOCUS_LABEL: Record<TrainingFocus, string> = {
+  full_body: "Всё тело и рельеф",
+  glutes_legs: "Ягодицы и ноги",
+  chest_arms: "Грудь, плечи и руки",
+  back_posture: "Спина и осанка",
+  core_fatloss: "Живот и жиросжигание",
+  martial_arts: "Единоборства и ОФП",
+};
+
 export function buildWorkoutPlannerPrompt(input: WorkoutPlannerContextInput): string {
   const medBlock = formatMedicalGuidanceForPrompt(input.medicalGuidance, "workout");
   const catalogLines = input.safeExercises?.length
     ? input.safeExercises.map((e) => `${e.id} — ${e.title} [${e.kind}, ${e.params.sets}, ${e.params.reps}]`).join("\n")
     : "";
+  const focusKey = (input.trainingFocus || input.profile.training_focus || "full_body") as TrainingFocus;
   const lines = [
     `Неделя с ${input.weekStart}.`,
     `Цель: ${GOAL_LABEL[input.goalMode] || GOAL_LABEL.maintain}.`,
     input.goalDetail ? `Конкретная цель пользователя: ${input.goalDetail}.` : "",
+    `Фокус тела / цель тренировок: ${TRAINING_FOCUS_LABEL[focusKey] || focusKey}.`,
     `Состояние здоровья: ${input.healthState === "flare" ? "обострение (только щадящий режим)" : "спокойно"}.`,
     `Предпочитаемая площадка: ${input.venue}.`,
     input.profile.equipment ? `Инвентарь: ${EQUIPMENT_PROMPT_LABEL[input.profile.equipment] || input.profile.equipment}.` : "",

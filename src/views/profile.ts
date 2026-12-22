@@ -348,6 +348,16 @@ export function profileView(state: {
             </select>
           </label>
         </div>
+        <label class="field-label"><span>Фокус цели</span>
+          <select class="field" name="training_focus">
+            ${opt("full_body", "Всё тело и рельеф", p.training_focus || "full_body")}
+            ${opt("glutes_legs", "Ягодицы и ноги", p.training_focus || "full_body")}
+            ${opt("chest_arms", "Грудь, плечи и руки", p.training_focus || "full_body")}
+            ${opt("back_posture", "Спина и осанка", p.training_focus || "full_body")}
+            ${opt("core_fatloss", "Живот и жиросжигание", p.training_focus || "full_body")}
+            ${opt("martial_arts", "Единоборства и ОФП", p.training_focus || "full_body")}
+          </select>
+        </label>
         <div class="row wrap-gap" style="align-items:flex-end">
           <label class="field-label" style="flex:1;min-width:160px"><span>Город для погоды</span>
             <input class="field" id="weather-city-input" placeholder="Например: Ереван" value="${escapeHtml(s.weather_city || "")}" />

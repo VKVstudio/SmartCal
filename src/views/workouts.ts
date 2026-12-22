@@ -25,6 +25,18 @@ const PACE_PILLS: Array<{ id: "gentle" | "moderate" | "steady"; label: string }>
   { id: "steady", label: "На максимум" },
 ];
 
+const FOCUS_PILLS: Array<{
+  id: "full_body" | "glutes_legs" | "chest_arms" | "back_posture" | "core_fatloss" | "martial_arts";
+  label: string;
+}> = [
+  { id: "full_body", label: "Всё тело" },
+  { id: "glutes_legs", label: "Ягодицы и ноги" },
+  { id: "chest_arms", label: "Грудь и руки" },
+  { id: "back_posture", label: "Спина и осанка" },
+  { id: "core_fatloss", label: "Живот / сушка" },
+  { id: "martial_arts", label: "Единоборства" },
+];
+
 export function workoutsView(state: {
   plan: any;
   planToday?: string | null;
@@ -62,6 +74,8 @@ export function workoutsView(state: {
   const venueImg = getUiVisual(bannerKey, state.me?.user?.sex, state.uiVisualSeed);
   const isFlare = effSteps.isFlare;
   const activePace = state.preferredPace || state.healthProfile?.preferred_pace || state.me?.health_profile?.preferred_pace || "moderate";
+  const activeFocus = state.healthProfile?.training_focus || state.me?.health_profile?.training_focus || "full_body";
+  const isAiModel = Boolean(plan?.model && !String(plan.model).startsWith("demo"));
   const planSummaryNorm = String(plan?.summary || "").replace(/\u00A0/g, " ");
   const rangeNorm = formatRuRange(s?.steps_goal_min ?? 7000, s?.steps_goal_max ?? 10000).replace(/\u00A0/g, " ");
   const planStale =
@@ -84,6 +98,12 @@ export function workoutsView(state: {
             return `<button type="button" class="pace-pill ${active ? "on" : ""}" aria-pressed="${active}" data-pace-switch="${p.id}">${p.label}</button>`;
           }).join("")}
         </div>
+        <div class="focus-pills" role="group" aria-label="Фокус цели">
+          ${FOCUS_PILLS.map((f) => {
+            const active = activeFocus === f.id;
+            return `<button type="button" class="focus-pill ${active ? "on" : ""}" aria-pressed="${active}" data-focus-switch="${f.id}">${f.label}</button>`;
+          }).join("")}
+        </div>
       </section>
       <section class="card span-12 stack hero-soft hero-media-card">
         <div class="workouts-hero-top">
@@ -91,7 +111,10 @@ export function workoutsView(state: {
             <img src="${venueImg}" alt="" width="768" height="576" loading="eager" />
           </div>
           <div class="workouts-hero-body stack">
-            <h2>${plan ? escapeHtml(plan.title) : ru.workouts}</h2>
+            <div class="spread wrap-gap">
+              <h2>${plan ? escapeHtml(plan.title) : ru.workouts}</h2>
+              ${plan ? `<span class="coach-badge ${isAiModel ? "is-ai" : ""}">${isAiModel ? "ИИ-тренер · Qwen4" : "Базовый шаблон"}</span>` : ""}
+            </div>
             <p class="muted">${plan ? escapeHtml(plan.summary) : `Плана на эту неделю ещё нет. Дневная цель шагов: ${stepsRange}.`}</p>
             ${planStale ? `<p class="tiny goal-pace-warn">Цели обновились: нажми «${ru.rebuildPlan}», чтобы пересобрать неделю под новые шаги и режим.</p>` : ""}
             <div class="row wrap-gap tiny muted" style="column-gap:12px">
@@ -173,6 +196,7 @@ export function workoutsView(state: {
                       </div>
                       <span class="muted">${isToday ? "Сегодня · " : ""}${ruDate(day.date)}</span>
                     </div>
+                    ${day.coach_note ? `<p class="day-coach-note tiny muted">${escapeHtml(day.coach_note)}</p>` : ""}
                     <div class="day-totals tiny muted tnum">Всего ${n0(totalMin)} мин${walkEst ? ` · прогулка ~${escapeHtml(walkEst.label)} + ~${formatRuNumber(everydayEst)} бытовых ≈ ${escapeHtml(formatRuRange(walkEst.min + everydayEst, walkEst.max + everydayEst))} шагов` : ""}</div>
                     <div class="session-list">
                       ${sessions

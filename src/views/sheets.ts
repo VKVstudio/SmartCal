@@ -46,13 +46,27 @@ export function sheetView(state: {
   fractionPct: number;
 }) {
   if (state.aiBusyLabel) {
+    const isWorkoutBusy = /трениров|план|движени/i.test(state.aiBusyLabel);
     return `
       <div class="ai-overlay" role="status" aria-live="polite">
         <div class="ai-overlay-card">
-          <div class="ai-scan-frame">
-            <img src="/visuals/ai-scanning.webp" alt="" width="200" height="200" class="ai-scan-img" />
-            <div class="ai-scan-beam"></div>
-          </div>
+          ${
+            isWorkoutBusy
+              ? `<div class="ai-workout-frame" aria-hidden="true">
+                   <svg class="ai-workout-svg" viewBox="0 0 80 80" width="80" height="80" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round">
+                     <circle cx="40" cy="40" r="33" stroke-dasharray="12 8" opacity="0.35"></circle>
+                     <line x1="20" y1="40" x2="60" y2="40"></line>
+                     <rect x="14" y="30" width="6" height="20" rx="2"></rect>
+                     <rect x="8" y="34" width="6" height="12" rx="2"></rect>
+                     <rect x="60" y="30" width="6" height="20" rx="2"></rect>
+                     <rect x="66" y="34" width="6" height="12" rx="2"></rect>
+                   </svg>
+                 </div>`
+              : `<div class="ai-scan-frame">
+                   <img src="/visuals/ai-scanning.webp" alt="" width="200" height="200" class="ai-scan-img" />
+                   <div class="ai-scan-beam"></div>
+                 </div>`
+          }
           <h3>${escapeHtml(state.aiBusyLabel)}</h3>
           <p class="muted">Обычно это занимает пару секунд.</p>
           <div class="skel-stack">

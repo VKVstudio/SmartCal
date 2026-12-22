@@ -11,6 +11,7 @@ import { filterSafeExercises } from "../../../shared/exercises";
 import { analyzeMedicalProfile } from "../../../shared/medical-rules";
 import { addDaysIso, formatGoalTargetSummary } from "../../../shared/nutrition";
 import { WORKOUT_PLANNER_SYSTEM_PROMPT } from "../../../shared/prompts";
+import { summarizeWeather, weatherCacheKey, type WeatherSnapshot } from "../../../shared/weather";
 import { isDemoAi } from "../../lib/env";
 import { json, withUser } from "../../lib/handler";
 import { HttpError } from "../../lib/http";
@@ -64,6 +65,7 @@ export const onRequestPost = withUser(async ({ env, user }) => {
   let plan = demoWorkoutPlan(ctx);
   let model = "demo-local";
   let demo = true;
+  let fallbackReason: string | undefined;
 
   if (!isDemoAi(env)) {
     await enforceAiRateLimit(env.DB, user.id, env);
@@ -81,6 +83,7 @@ export const onRequestPost = withUser(async ({ env, user }) => {
         goalDetail,
         healthState: settings.health_state,
         venue: ctx.venue || settings.training_venue,
+        trainingFocus: ctx.trainingFocus || ctx.profile.training_focus || "full_body",
         stepsGoalMin: ctx.stepsGoalMin,
         stepsGoalMax: ctx.stepsGoalMax,
         avgKcal7d: ctx.loggedDays ? ctx.avgKcal : null,
@@ -90,6 +93,8 @@ export const onRequestPost = withUser(async ({ env, user }) => {
         checkin: ctx.checkin,
         profile: ctx.profile,
         medicalGuidance: ctx.medicalGuidance,
+        weatherSummary: ctx.weatherSummary,
+        recoveryMetrics: ctx.recoveryMetrics,
         cycleNote: ctx.cyclePhaseLabel,
         sex: user.sex,
         safeExerciseIds: safeExercises.map((e) => e.id),
@@ -106,12 +111,20 @@ export const onRequestPost = withUser(async ({ env, user }) => {
           { role: "system", content: WORKOUT_PLANNER_SYSTEM_PROMPT },
           { role: "user", content: userPrompt },
         ],
-        { task: "text", temperature: 0.25, maxTokens: 3400, reasoningEffort: "low" },
+        {
+          task: "text",
+          temperature: 0.3,
+          maxTokens: 3200,
+          reasoningEffort: "none",
+          timeoutMs: 22_000,
+          totalBudgetMs: 50_000,
+        },
       );
       plan = parseWorkoutPlan(completion.json, weekStart, ctx);
       model = completion.model;
       demo = false;
-    } catch {
+    } catch (err) {
+      fallbackReason = err instanceof Error ? err.message.slice(0, 120) : "unknown";
       plan = enforcePlanConstraints(demoWorkoutPlan(ctx), ctx);
       model = "demo-fallback";
       demo = true;
@@ -121,7 +134,7 @@ export const onRequestPost = withUser(async ({ env, user }) => {
   }
 
   const saved = await saveWorkoutPlan(env.DB, user.id, plan, model);
-  return json({ plan: saved, demo, model });
+  return json({ plan: saved, demo, model, fallback_reason: fallbackReason });
 });
 
 async function buildContext(
@@ -178,6 +191,65 @@ async function buildContext(
       ? analyzeMedicalProfile(condText, notesText, medicalFlags, settings.health_state)
       : undefined;
 
+  // Query latest weather_cache row (prefer user's saved coords if present)
+  const coords = await db
+    .prepare("SELECT weather_lat, weather_lon FROM settings WHERE user_id = ?")
+    .bind(userId)
+    .first<{ weather_lat: number | null; weather_lon: number | null }>()
+    .catch(() => null);
+  const weatherRow =
+    coords?.weather_lat != null && coords?.weather_lon != null
+      ? await db
+          .prepare("SELECT json, fetched_at FROM weather_cache WHERE cache_key = ?")
+          .bind(weatherCacheKey(coords.weather_lat, coords.weather_lon))
+          .first<{ json: string; fetched_at: string }>()
+          .catch(() => null)
+      : await db
+          .prepare("SELECT json, fetched_at FROM weather_cache ORDER BY fetched_at DESC LIMIT 1")
+          .first<{ json: string; fetched_at: string }>()
+          .catch(() => null);
+  let weatherSummary: string | undefined;
+  if (weatherRow?.json) {
+    try {
+      const snap = JSON.parse(weatherRow.json) as WeatherSnapshot;
+      if (typeof snap.temp_c === "number") {
+        const w = summarizeWeather(snap, medicalGuidance?.flags.heatSensitive);
+        weatherSummary = `${snap.city ? `${snap.city}: ` : ""}${w.label}. ${w.tip}`;
+      }
+    } catch {
+      weatherSummary = undefined;
+    }
+  }
+
+  // Query latest daily_metrics row for userId
+  const metricsRow = await db
+    .prepare(
+      "SELECT date, steps, resting_hr, stress_score, sleep_minutes, sleep_quality FROM daily_metrics WHERE user_id = ? ORDER BY date DESC LIMIT 1",
+    )
+    .bind(userId)
+    .first<{
+      date: string;
+      steps: number | null;
+      resting_hr: number | null;
+      stress_score: number | null;
+      sleep_minutes: number | null;
+      sleep_quality: number | null;
+    }>()
+    .catch(() => null);
+  const recoveryParts: string[] = [];
+  if (metricsRow) {
+    if (metricsRow.sleep_minutes != null && metricsRow.sleep_minutes > 0) {
+      const h = Math.floor(metricsRow.sleep_minutes / 60);
+      const m = metricsRow.sleep_minutes % 60;
+      recoveryParts.push(`сон ${h} ч ${m} мин`);
+    }
+    if (metricsRow.sleep_quality != null) recoveryParts.push(`качество сна ${metricsRow.sleep_quality}/5`);
+    if (metricsRow.steps != null) recoveryParts.push(`шаги (${metricsRow.date}) ${metricsRow.steps}`);
+    if (metricsRow.resting_hr != null) recoveryParts.push(`пульс покоя ${metricsRow.resting_hr} уд/мин`);
+    if (metricsRow.stress_score != null) recoveryParts.push(`стресс ${metricsRow.stress_score}/100`);
+  }
+  const recoveryMetrics = recoveryParts.length ? recoveryParts.join(", ") : undefined;
+
   return {
     displayName,
     weekStart,
@@ -201,5 +273,8 @@ async function buildContext(
     goalMode: settings.goal_mode,
     goalNote: settings.goal_note,
     venue: settings.training_venue,
+    trainingFocus: profile.training_focus || "full_body",
+    weatherSummary,
+    recoveryMetrics,
   };
 }

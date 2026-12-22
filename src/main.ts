@@ -426,6 +426,48 @@ function resolveEquipmentForVenue(venue: string, currentEquipment?: string | nul
   return cur;
 }
 
+function computeStepsUpdateOnSwitch(
+  overrides: { venue?: string; equipment?: string; pace?: string },
+  paceChanged: boolean,
+): { steps_goal_min: number; steps_goal_max: number } | null {
+  const s = state.me?.settings;
+  if (!s || s.health_state === "flare") return null;
+  const savedMax = Number(s.steps_goal_max ?? 0);
+  if (!paceChanged && savedMax > 6000) return null;
+  const u = state.me?.user || {};
+  const p = state.healthProfile || state.me?.health_profile || {};
+  const med = buildMedicalGuidance(s, p, state.medicalMarkers || []);
+  const mifflinSex: "male" | "female" | "other" = u.sex === "male" || u.sex === "female" ? u.sex : "other";
+  const weightKg = Number(u.weight_kg) || 70;
+  const heightCm = Number(u.height_cm) || 170;
+  const age = u.birth_year ? Math.max(16, new Date().getFullYear() - Number(u.birth_year)) : 35;
+  const goalMode = inferGoalMode(
+    String(s.goal_mode || "lose"),
+    u.weight_kg != null ? Number(u.weight_kg) : null,
+    s.target_weight_kg != null ? Number(s.target_weight_kg) : null,
+  );
+  const calc = calculateMifflinTargets({
+    sex: mifflinSex,
+    age,
+    height_cm: heightCm,
+    weight_kg: weightKg,
+    activity_level: s.activity_level || "sedentary",
+    goal_mode: goalMode,
+    target_weight_kg: s.target_weight_kg ?? null,
+    target_months: s.target_months ?? null,
+    steps_goal_min: null,
+    training_venue: overrides.venue ?? s.training_venue ?? null,
+    equipment: overrides.equipment ?? p.equipment ?? null,
+    preferred_pace: overrides.pace ?? p.preferred_pace ?? null,
+    medical_flags: med?.flags ?? null,
+    health_state: s.health_state || "calm",
+  } as MifflinExtendedInput);
+  return {
+    steps_goal_min: calc.recommended_steps_min,
+    steps_goal_max: calc.recommended_steps_max,
+  };
+}
+
 async function runPhotoAnalyze(skipNotes: boolean) {
   if (!state.photoBlob || state.aiBusyLabel) return;
   const comment = skipNotes ? "" : buildPhotoComment();
@@ -1445,8 +1487,9 @@ function bindShell() {
       state.aiBusyLabel = "Перестраиваю план тренировок…";
       render();
       try {
+        const stepsUpdate = computeStepsUpdateOnSwitch({ venue, equipment: nextEquipment }, false);
         await Promise.all([
-          client.settingsSave({ training_venue: venue }),
+          client.settingsSave({ training_venue: venue, ...(stepsUpdate || {}) }),
           client.saveHealthProfile({ equipment: nextEquipment }),
         ]);
         const [meRes, hpRes] = await Promise.all([
@@ -1455,6 +1498,7 @@ function bindShell() {
         ]);
         state.me = meRes;
         state.healthProfile = hpRes.profile ?? meRes.health_profile ?? state.healthProfile;
+        if (stepsUpdate) await refreshDay().catch(() => {});
         const planRes = await client.planMake();
         state.plan = planRes.plan;
         state.planToday = planRes.today ?? state.me?.today ?? state.planToday;
@@ -1482,14 +1526,56 @@ function bindShell() {
       state.aiBusyLabel = "Перестраиваю план тренировок…";
       render();
       try {
-        const hpRes = await client.saveHealthProfile({ preferred_pace: pace });
+        const stepsUpdate = computeStepsUpdateOnSwitch({ pace }, true);
+        const [hpRes, settingsRes] = await Promise.all([
+          client.saveHealthProfile({ preferred_pace: pace }),
+          stepsUpdate ? client.settingsSave(stepsUpdate) : Promise.resolve(null),
+        ]);
         const freshHp = hpRes?.profile ?? (await client.healthProfile().catch(() => ({ profile: null }))).profile;
         state.healthProfile = freshHp ?? { ...(state.healthProfile || {}), preferred_pace: pace };
         if (state.me?.health_profile) state.me.health_profile = state.healthProfile;
+        if (settingsRes?.settings && state.me) {
+          state.me.settings = settingsRes.settings;
+          await refreshDay().catch(() => {});
+        }
         const planRes = await client.planMake();
         state.plan = planRes.plan;
         state.planToday = planRes.today ?? state.me?.today ?? state.planToday;
         toast(`Режим обновлён: ${paceNames[pace] || pace}`);
+      } catch (err) {
+        toast(err instanceof Error ? err.message : ru.errorGeneric);
+      } finally {
+        state.aiBusyLabel = null;
+        render();
+      }
+    };
+  });
+  app.querySelectorAll<HTMLButtonElement>("[data-focus-switch]").forEach((btn) => {
+    btn.onclick = async () => {
+      const focus = btn.dataset.focusSwitch;
+      if (!focus || state.aiBusyLabel) return;
+      const curFocus = state.healthProfile?.training_focus || state.me?.health_profile?.training_focus || "full_body";
+      if (curFocus === focus && state.plan) return;
+
+      const focusNames: Record<string, string> = {
+        full_body: "Всё тело",
+        glutes_legs: "Ягодицы и ноги",
+        chest_arms: "Грудь и руки",
+        back_posture: "Спина и осанка",
+        core_fatloss: "Живот / сушка",
+        martial_arts: "Единоборства",
+      };
+      state.aiBusyLabel = "Перестраиваю план тренировок…";
+      render();
+      try {
+        const hpRes = await client.saveHealthProfile({ training_focus: focus });
+        const freshHp = hpRes?.profile ?? (await client.healthProfile().catch(() => ({ profile: null }))).profile;
+        state.healthProfile = freshHp ?? { ...(state.healthProfile || {}), training_focus: focus };
+        if (state.me?.health_profile) state.me.health_profile = state.healthProfile;
+        const planRes = await client.planMake();
+        state.plan = planRes.plan;
+        state.planToday = planRes.today ?? state.me?.today ?? state.planToday;
+        toast(`Фокус цели обновлён: ${focusNames[focus] || focus}`);
       } catch (err) {
         toast(err instanceof Error ? err.message : ru.errorGeneric);
       } finally {
@@ -2110,6 +2196,7 @@ function bindShell() {
         fitness_level: fd.get("fitness_level"),
         equipment: fd.get("equipment"),
         preferred_pace: fd.get("preferred_pace"),
+        training_focus: fd.get("training_focus"),
         injuries: fd.get("injuries"),
         constraints_notes: fd.get("constraints_notes"),
         allergies: fd.get("allergies"),
