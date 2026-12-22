@@ -81,39 +81,39 @@ async function getServiceAccountAccessToken(saJsonRaw: string): Promise<string> 
   return cachedAccessToken.token;
 }
 
-async function reserveMonthlyChars(db: D1Database, chars: number): Promise<boolean> {
+async function reserveMonthlyChars(db: D1Database, userId: number, chars: number): Promise<boolean> {
   const month = new Date().toISOString().slice(0, 7);
   const bucket = `tts:${month}`;
   const nowSec = Math.floor(Date.now() / 1000);
   await db
     .prepare(
       `INSERT INTO rate_limits (user_id, bucket, count, window_start)
-       VALUES (0, ?, ?, ?)
+       VALUES (?, ?, ?, ?)
        ON CONFLICT(user_id, bucket) DO UPDATE SET
          count = rate_limits.count + excluded.count`,
     )
-    .bind(bucket, chars, nowSec)
+    .bind(userId, bucket, chars, nowSec)
     .run();
   const row = await db
-    .prepare("SELECT count FROM rate_limits WHERE user_id = 0 AND bucket = ?")
+    .prepare("SELECT SUM(count) AS total FROM rate_limits WHERE bucket = ?")
     .bind(bucket)
-    .first<{ count: number }>();
-  const total = Number(row?.count ?? 0);
+    .first<{ total: number }>();
+  const total = Number(row?.total ?? 0);
   if (total > MONTHLY_FREE_CAP_CHARS) {
     await db
-      .prepare("UPDATE rate_limits SET count = MAX(0, count - ?) WHERE user_id = 0 AND bucket = ?")
-      .bind(chars, bucket)
+      .prepare("UPDATE rate_limits SET count = MAX(0, count - ?) WHERE user_id = ? AND bucket = ?")
+      .bind(chars, userId, bucket)
       .run();
     return false;
   }
   return true;
 }
 
-async function refundMonthlyChars(db: D1Database, chars: number): Promise<void> {
+async function refundMonthlyChars(db: D1Database, userId: number, chars: number): Promise<void> {
   const bucket = `tts:${new Date().toISOString().slice(0, 7)}`;
   await db
-    .prepare("UPDATE rate_limits SET count = MAX(0, count - ?) WHERE user_id = 0 AND bucket = ?")
-    .bind(chars, bucket)
+    .prepare("UPDATE rate_limits SET count = MAX(0, count - ?) WHERE user_id = ? AND bucket = ?")
+    .bind(chars, userId, bucket)
     .run()
     .catch(() => {});
 }
@@ -178,7 +178,7 @@ export const onRequestPost = withUser(async ({ request, env, user }) => {
   const text = cleanTtsText(body.text);
   if (!text) throw new HttpError("Пустой текст для озвучки", 400);
 
-  const reserved = await reserveMonthlyChars(env.DB, text.length).catch(() => false);
+  const reserved = await reserveMonthlyChars(env.DB, user.id, text.length).catch(() => false);
   if (!reserved) {
     return json({ ok: false, fallback: true, reason: "monthly_cap" });
   }
@@ -190,7 +190,7 @@ export const onRequestPost = withUser(async ({ request, env, user }) => {
       audio = await synthesizeGoogle(env, text, fallbackVoice);
     }
     if (!audio) {
-      await refundMonthlyChars(env.DB, text.length);
+      await refundMonthlyChars(env.DB, user.id, text.length);
       return json({ ok: false, fallback: true });
     }
     return new Response(audio.buffer as ArrayBuffer, {
@@ -201,7 +201,7 @@ export const onRequestPost = withUser(async ({ request, env, user }) => {
       },
     });
   } catch {
-    await refundMonthlyChars(env.DB, text.length);
+    await refundMonthlyChars(env.DB, user.id, text.length);
     return json({ ok: false, fallback: true });
   }
 });
