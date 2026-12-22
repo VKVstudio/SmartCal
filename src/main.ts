@@ -688,6 +688,61 @@ async function applyCoachAction(action: any) {
       if (state.me) state.me.settings = res.settings;
       await refreshDay().catch(() => {});
       toast("График и тихие часы обновлены");
+    } else if (type === "update_weight") {
+      if (payload.weight_kg != null) {
+        await client.saveWeight(Number(payload.weight_kg), state.selectedDate);
+      }
+      const settingsPatch: Record<string, unknown> = {};
+      if (payload.target_weight_kg != null) settingsPatch.target_weight_kg = Number(payload.target_weight_kg);
+      if (payload.target_months != null) settingsPatch.target_months = Number(payload.target_months);
+      if (Object.keys(settingsPatch).length) {
+        const sRes = await client.settingsSave(settingsPatch);
+        if (state.me) state.me.settings = sRes.settings;
+      }
+      state.me = await client.me();
+      await refreshDay().catch(() => {});
+      toast("Вес и цель обновлены");
+    } else if (type === "update_preferences") {
+      const cur = state.healthProfile || state.me?.health_profile || {};
+      const appendList = (existing: unknown, addition: unknown) => {
+        const add = String(addition || "").trim();
+        if (!add) return String(existing || "");
+        const prev = String(existing || "").trim();
+        if (!prev) return add;
+        if (prev.toLowerCase().includes(add.toLowerCase())) return prev;
+        return `${prev}, ${add}`;
+      };
+      const patch: Record<string, string> = {};
+      if (payload.add_favorite) patch.favorite_foods = appendList(cur.favorite_foods, payload.add_favorite);
+      if (payload.add_disliked) patch.disliked_foods = appendList(cur.disliked_foods, payload.add_disliked);
+      if (payload.add_allergy) patch.allergies = appendList(cur.allergies, payload.add_allergy);
+      if (payload.add_cuisines) patch.preferred_cuisines = appendList(cur.preferred_cuisines, payload.add_cuisines);
+      if (!Object.keys(patch).length) throw new Error("Нечего дополнить");
+      const hpRes = await client.saveHealthProfile(patch);
+      state.healthProfile = hpRes?.profile ?? { ...cur, ...patch };
+      if (state.me?.health_profile) state.me.health_profile = state.healthProfile;
+      toast("Предпочтения дополнены");
+    } else if (type === "add_medical_note") {
+      const cur = state.healthProfile || state.me?.health_profile || {};
+      const appendNote = (existing: unknown, addition: unknown) => {
+        const add = String(addition || "").trim();
+        if (!add) return String(existing || "");
+        const prev = String(existing || "").trim();
+        if (!prev) return add;
+        if (prev.toLowerCase().includes(add.toLowerCase())) return prev;
+        return `${prev}; ${add}`;
+      };
+      const patch: Record<string, string> = {};
+      if (payload.add_injury) patch.injuries = appendNote(cur.injuries, payload.add_injury);
+      if (payload.add_medical_note) patch.medical_notes = appendNote(cur.medical_notes, payload.add_medical_note);
+      if (payload.add_medical_condition) {
+        patch.medical_conditions = appendNote(cur.medical_conditions, payload.add_medical_condition);
+      }
+      if (!Object.keys(patch).length) throw new Error("Нечего добавить");
+      const hpRes = await client.saveHealthProfile(patch);
+      state.healthProfile = hpRes?.profile ?? { ...cur, ...patch };
+      if (state.me?.health_profile) state.me.health_profile = state.healthProfile;
+      toast("Запись добавлена в медпрофиль");
     } else if (type === "rebuild_plan") {
       const planRes = await client.planMake();
       state.plan = planRes.plan;

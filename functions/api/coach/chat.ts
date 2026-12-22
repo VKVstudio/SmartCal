@@ -56,6 +56,21 @@ export type CoachChatAction =
         day_cutoff_min?: number;
       };
     }
+  | {
+      type: "update_weight";
+      label: string;
+      payload: { weight_kg?: number; target_weight_kg?: number; target_months?: number };
+    }
+  | {
+      type: "update_preferences";
+      label: string;
+      payload: { add_favorite?: string; add_disliked?: string; add_allergy?: string; add_cuisines?: string };
+    }
+  | {
+      type: "add_medical_note";
+      label: string;
+      payload: { add_injury?: string; add_medical_note?: string; add_medical_condition?: string };
+    }
   | { type: "rebuild_plan"; label: string; payload: Record<string, never> }
   | {
       type: "log_meal";
@@ -93,6 +108,9 @@ const DEFAULT_ACTION_LABELS: Record<CoachChatAction["type"], string> = {
   update_focus: "Изменить фокус тренировок",
   update_steps: "Обновить цель шагов",
   update_schedule: "Обновить график и тихие часы",
+  update_weight: "Записать вес и цель",
+  update_preferences: "Дополнить вкусы и аллергии",
+  add_medical_note: "Дополнить медпрофиль",
   rebuild_plan: "Пересобрать план тренировок",
   log_meal: "Записать в дневник",
 };
@@ -264,6 +282,64 @@ export function validateCoachAction(raw: unknown): CoachChatAction | null {
     };
   }
 
+  if (type === "update_weight") {
+    const out: { weight_kg?: number; target_weight_kg?: number; target_months?: number } = {};
+    if (payload.weight_kg !== undefined && payload.weight_kg !== null) {
+      const w = Math.round(Number(payload.weight_kg) * 10) / 10;
+      if (Number.isFinite(w) && w >= 30 && w <= 300) out.weight_kg = w;
+    }
+    if (payload.target_weight_kg !== undefined && payload.target_weight_kg !== null) {
+      const tw = Math.round(Number(payload.target_weight_kg) * 10) / 10;
+      if (Number.isFinite(tw) && tw >= 30 && tw <= 300) out.target_weight_kg = tw;
+    }
+    if (payload.target_months !== undefined && payload.target_months !== null) {
+      const tm = Math.round(Number(payload.target_months) * 10) / 10;
+      if (Number.isFinite(tm) && tm >= 0.5 && tm <= 36) out.target_months = tm;
+    }
+    if (!Object.keys(out).length) return null;
+    return {
+      type,
+      label: rawLabel || DEFAULT_ACTION_LABELS.update_weight,
+      payload: out,
+    };
+  }
+
+  if (type === "update_preferences") {
+    const out: { add_favorite?: string; add_disliked?: string; add_allergy?: string; add_cuisines?: string } = {};
+    const cleanStr = (v: unknown) => (typeof v === "string" ? sanitizeRussianText(v).slice(0, 160) : "");
+    const fav = cleanStr(payload.add_favorite);
+    const dis = cleanStr(payload.add_disliked);
+    const alg = cleanStr(payload.add_allergy);
+    const cui = cleanStr(payload.add_cuisines);
+    if (fav) out.add_favorite = fav;
+    if (dis) out.add_disliked = dis;
+    if (alg) out.add_allergy = alg;
+    if (cui) out.add_cuisines = cui;
+    if (!Object.keys(out).length) return null;
+    return {
+      type,
+      label: rawLabel || DEFAULT_ACTION_LABELS.update_preferences,
+      payload: out,
+    };
+  }
+
+  if (type === "add_medical_note") {
+    const out: { add_injury?: string; add_medical_note?: string; add_medical_condition?: string } = {};
+    const cleanStr = (v: unknown) => (typeof v === "string" ? sanitizeRussianText(v).slice(0, 220) : "");
+    const inj = cleanStr(payload.add_injury);
+    const note = cleanStr(payload.add_medical_note);
+    const cond = cleanStr(payload.add_medical_condition);
+    if (inj) out.add_injury = inj;
+    if (note) out.add_medical_note = note;
+    if (cond) out.add_medical_condition = cond;
+    if (!Object.keys(out).length) return null;
+    return {
+      type,
+      label: rawLabel || DEFAULT_ACTION_LABELS.add_medical_note,
+      payload: out,
+    };
+  }
+
   if (type === "rebuild_plan") {
     return {
       type,
@@ -377,8 +453,11 @@ export function buildCoachChatSystemPrompt(contextBlock: string): string {
 - {"type": "update_focus", "label": "короткая кнопка на русском", "payload": {"training_focus": "full_body" | "glutes_legs" | "chest_arms" | "back_posture" | "core_fatloss" | "martial_arts"}}
 - {"type": "update_steps", "label": "короткая кнопка на русском", "payload": {"steps_goal_min": 2500..20000, "steps_goal_max": min..25000}}
 - {"type": "update_schedule", "label": "короткая кнопка на русском", "payload": {"wake_time": "HH:MM", "quiet_from": "HH:MM", "quiet_to": "HH:MM", "day_cutoff_hour": 0..6, "day_cutoff_min": 0|30}}
+- {"type": "update_weight", "label": "короткая кнопка на русском", "payload": {"weight_kg": 30..300, "target_weight_kg": 30..300, "target_months": 0.5..36}}
+- {"type": "update_preferences", "label": "короткая кнопка на русском", "payload": {"add_favorite": "что добавить", "add_disliked": "что добавить", "add_allergy": "что добавить", "add_cuisines": "кухни"}}
+- {"type": "add_medical_note", "label": "короткая кнопка на русском", "payload": {"add_injury": "новая травма/ограничение", "add_medical_note": "заметка", "add_medical_condition": "новое состояние"}}
 - {"type": "rebuild_plan", "label": "короткая кнопка на русском", "payload": {}}
-Ты НЕ можешь менять медицинский профиль, диагнозы, вес, целевые калории или PIN — только безопасные настройки выше через action, которые пользователь подтверждает нажатием кнопки.
+Перед изменением этих полей обязательно коротко спроси подтверждение в ответе и приложи action-кнопку. Удалять или затирать существующие диагнозы и аллергии ЗАПРЕЩЕНО (можно только дополнять новыми); менять PIN или произвольно переписывать ккал в обход расчёта нельзя.
 
 Отвечай ТОЛЬКО валидным JSON:
 {
