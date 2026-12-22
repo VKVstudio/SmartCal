@@ -62,11 +62,25 @@ function shortWeekday(raw: unknown): string {
 }
 
 function buildDayMeta(day: any, dayIndex: number, plan: any, activityLevel?: string | null) {
+  const rawSessions: any[] = Array.isArray(day.sessions) ? day.sessions : [];
+  const isRest = Boolean(day.is_rest) || rawSessions.length === 0;
+  if (isRest) {
+    return {
+      isRest: true,
+      sessions: [] as any[],
+      totalMin: 0,
+      everydayEst: activityLevel === "sedentary" ? 1200 : 1800,
+      walkEst: null,
+      doneCount: 0,
+      allDone: false,
+      hasActive: false,
+    };
+  }
   const logs = (plan?.logs || []).filter((l: any) => l.date === day.date);
   const logByKey = new Map<string, any>(logs.map((l: any) => [l.session_key, l]));
   const checks = (plan?.checks || []).filter((c: any) => c.day_index === dayIndex && c.done);
   const checkSet = new Set<string>(checks.map((c: any) => c.item_id));
-  const sessions = (day.sessions || []).map((session: any, sIdx: number) => {
+  const sessions = rawSessions.map((session: any, sIdx: number) => {
     const itemId = session.id || `d${dayIndex}-${session.key || `s${sIdx}`}`;
     const log = logByKey.get(session.key);
     const done = checkSet.has(itemId) || Boolean(log?.completed);
@@ -84,7 +98,7 @@ function buildDayMeta(day: any, dayIndex: number, plan: any, activityLevel?: str
   const doneCount = sessions.filter((x: any) => x.done).length;
   const allDone = sessions.length > 0 && doneCount === sessions.length;
   const hasActive = sessions.some((x: any) => x.session.kind === "strength" || x.session.kind === "cardio");
-  return { sessions, totalMin, everydayEst, walkEst, doneCount, allDone, hasActive };
+  return { isRest: false, sessions, totalMin, everydayEst, walkEst, doneCount, allDone, hasActive };
 }
 
 function renderDayFocusCard(
@@ -96,7 +110,28 @@ function renderDayFocusCard(
   isSelected: boolean,
 ): string {
   const isToday = day.date === today;
-  const { sessions, totalMin, everydayEst, walkEst, doneCount } = meta;
+  const { isRest, sessions, totalMin, everydayEst, walkEst, doneCount } = meta;
+  if (isRest) {
+    return `
+      <section class="card day-focus-card is-rest ${isToday ? "is-today" : ""} ${isSelected ? "is-selected" : ""}" ${isToday ? `id="today-workout-card"` : ""}>
+        <div class="day-focus-head">
+          <div class="day-focus-title-group">
+            <div class="row wrap-gap" style="gap: 6px">
+              <span class="weekday-pill ${isToday || isSelected ? "on" : ""}">${escapeHtml(shortWeekday(day.weekday))}</span>
+              <span class="day-date-tag tnum">${isToday ? "Сегодня · " : ""}${ruDate(day.date)}</span>
+              <span class="day-duration-pill">Отдых</span>
+            </div>
+            <h3>${escapeHtml(day.focus || "День полного отдыха")}</h3>
+          </div>
+          <span class="day-done-counter">Восстановление</span>
+        </div>
+        <div class="rest-day-card">
+          <div class="rest-day-title">${icons.sparkle(16)}<strong>День полного отдыха</strong></div>
+          ${day.coach_note ? `<p class="rest-day-note">${escapeHtml(day.coach_note)}</p>` : ""}
+          <p class="rest-day-recovery tiny muted">Сон 7,5–8 часов, вода по норме и спокойный добор белка помогут мышцам и нервной системе восстановиться.</p>
+        </div>
+      </section>`;
+  }
   return `
     <section class="card day-focus-card ${isToday ? "is-today" : ""} ${isSelected ? "is-selected" : ""}" ${isToday ? `id="today-workout-card"` : ""}>
       <div class="day-focus-head">
@@ -228,8 +263,8 @@ export function workoutsView(state: {
 
   const days: any[] = Array.isArray(plan?.days) ? plan.days : [];
   const dayMetas = days.map((day, idx) => buildDayMeta(day, idx, plan, s?.activity_level));
-  const totalSessionsCount = dayMetas.reduce((acc, m) => acc + m.sessions.length, 0);
-  const doneSessionsCount = dayMetas.reduce((acc, m) => acc + m.doneCount, 0);
+  const totalSessionsCount = dayMetas.reduce((acc, m) => acc + (m.isRest ? 0 : m.sessions.length), 0);
+  const doneSessionsCount = dayMetas.reduce((acc, m) => acc + (m.isRest ? 0 : m.doneCount), 0);
   const progressPct = pct(doneSessionsCount, totalSessionsCount);
 
   const todayIdx = days.findIndex((d) => d.date === today);
@@ -342,12 +377,12 @@ export function workoutsView(state: {
                         type="button"
                         role="tab"
                         aria-selected="${isSelected}"
-                        class="workout-day-chip ${isSelected ? "on" : ""} ${isToday ? "is-today" : ""} ${m.allDone ? "is-done" : ""}"
+                        class="workout-day-chip ${isSelected ? "on" : ""} ${isToday ? "is-today" : ""} ${m.allDone ? "is-done" : ""} ${m.isRest ? "is-rest" : ""}"
                         data-select-workout-day="${idx}"
                       >
                         <small>${escapeHtml(shortWeekday(day.weekday))}</small>
                         <strong class="tnum">${dayNum}</strong>
-                        <span class="day-dot ${m.allDone ? "done" : m.hasActive ? "active" : "rest"}" aria-hidden="true">${m.allDone ? "✓" : ""}</span>
+                        <span class="day-dot ${m.isRest ? "rest" : m.allDone ? "done" : m.hasActive ? "active" : "rest"}" aria-hidden="true">${!m.isRest && m.allDone ? "✓" : ""}</span>
                       </button>`;
                   })
                   .join("")}

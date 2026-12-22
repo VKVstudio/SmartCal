@@ -1,4 +1,4 @@
-const CACHE = "smartcal-shell-v10";
+const CACHE = "smartcal-shell-v11";
 const VISUALS_CACHE = "smartcal-visuals-v1";
 const SHELL = [
   "/",

@@ -58,6 +58,7 @@ export interface CoachContext {
   trainingFocus?: TrainingFocus | string;
   weatherSummary?: string;
   recoveryMetrics?: string;
+  isLateEvening?: boolean;
 }
 
 export function normalizeEquipment(eq: Equipment): "walking_only" | "home_bodyweight" | "home_gear" | "gym" {
@@ -311,118 +312,140 @@ export function demoWorkoutPlan(ctx: CoachContext): WorkoutPlanPayload {
     return pick(fallbackKind, preferredVenue, true);
   };
 
+  const restDay = (
+    date: string,
+    weekday: string,
+    focus = "День полного отдыха",
+    coachNote = "Полный отдых от тренировок: фокус на сон 7,5–8 часов, воду и норму белка для восстановления.",
+  ): WorkoutDayPlan => ({
+    date,
+    weekday,
+    focus,
+    coach_note: coachNote,
+    is_rest: true,
+    sessions: [],
+  });
+  const lateEveningRestNote =
+    "Уже поздний вечер — спокойно отдохни и выспись, первую полную тренировку начнём завтра.";
+  const focusedWalkMinutes = (gentle: boolean): number => {
+    if (gentle) return 25;
+    const est = Math.round(Math.max(0, ctx.stepsGoalMin - 1200) / 85 / 5) * 5;
+    return Math.min(35, Math.max(25, est || 30));
+  };
+
   if (martialArtsMode) {
     const walkExForBlocks = pick("walk", venue);
-    const buildWalks = (dayIndex: number, hasOtherWorkout: boolean, note = "Спокойный шаг для восстановления.") => {
-      const blocks = splitWalkBlocks(ctx.stepsGoalMin, { gentle: false, flare: false, hasOtherWorkout });
-      return buildDayWalkSessions(walkExForBlocks, dayIndex, blocks, note);
-    };
+    const buildFocusedWalk = (dayIndex: number, note = "Спокойный шаг для восстановления.") => [
+      sessionFromExercise(walkExForBlocks, `walk-${dayIndex}`, dayIndex, note, focusedWalkMinutes(false)),
+    ];
     const shoulderSafe = med.flags.protectShoulder;
-    const days: WorkoutDayPlan[] = [];
-    for (let i = 0; i < 7; i++) {
-      const date = addDaysIso(ctx.weekStart, i);
-      const weekday = weekdayLabel(date);
-      if (i === 0) {
+    const buildMaDay = (templateIdx: number, date: string, weekday: string, dayIdx: number): WorkoutDayPlan => {
+      if (templateIdx === 0) {
         const mobEx = pickPreferred(["ma_hip_mobility_90_90", "mobility_ankle_hip"], "mobility", venue);
         const balEx = pickPreferred(["ma_single_leg_rdl_reach", "balance_single_leg_support"], "strength", venue);
         const coreEx = pickPreferred(["gym_pallof_press", "core_deadbug_controlled"], "strength", venue);
-        days.push({
+        return {
           date,
           weekday,
           focus: "Таз, баланс и кор",
+          coach_note: "Закладываем мобильность таза и антиротационную устойчивость кора.",
           sessions: [
-            sessionFromExercise(mobEx, "ma-mon-mob", i, "Мягкая работа без рывков, ровное дыхание."),
-            sessionFromExercise(balEx, "ma-mon-bal", i, "Устойчивая стопа и ровный таз."),
-            sessionFromExercise(coreEx, "ma-mon-core", i, "Контроль корпуса без задержки дыхания."),
+            sessionFromExercise(mobEx, "ma-mon-mob", dayIdx, "Мягкая работа без рывков, ровное дыхание."),
+            sessionFromExercise(balEx, "ma-mon-bal", dayIdx, "Устойчивая стопа и ровный таз."),
+            sessionFromExercise(coreEx, "ma-mon-core", dayIdx, "Контроль корпуса без задержки дыхания."),
           ],
-        });
-      } else if (i === 1) {
+        };
+      }
+      if (templateIdx === 1) {
         const rotEx = pickPreferred(["ma_thoracic_rotation_open", "thoracic_open_wall"], "mobility", venue);
-        days.push({
+        return {
           date,
           weekday,
           focus: "Восстановление и ротация",
+          coach_note: "Разгрузочный шаг и подвижность грудного отдела между тренировками.",
           sessions: [
-            ...buildWalks(i, true, "Спокойный шаг после основной тренировки, вода рядом."),
-            sessionFromExercise(rotEx, "ma-tue-rot", i, "Сними зажим с грудного отдела и спины."),
+            ...buildFocusedWalk(dayIdx, "Спокойный шаг после основной тренировки, вода рядом."),
+            sessionFromExercise(rotEx, "ma-tue-rot", dayIdx, "Сними зажим с грудного отдела и спины."),
           ],
-        });
-      } else if (i === 2) {
+        };
+      }
+      if (templateIdx === 2) {
         const legList = shoulderSafe
           ? ["gym_leg_press", "home_reverse_lunge", "home_split_squat_bw", "gym_leg_extension_machine", "chair_squat_controlled"]
           : ["home_reverse_lunge", "home_split_squat_bw", "gym_leg_press", "gym_goblet_squat"];
         const legEx = pickPreferred(legList, "strength", venue);
         const footEx = pickPreferred(["ma_ankle_footwork_hops_low", "walk_calm_20", "walk_home_15"], "cardio", venue);
-        days.push({
+        return {
           date,
           weekday,
           focus: "Ноги и работа стоп",
+          coach_note: "Развиваем опору стоп и взрывную лёгкость без перегруза коленей.",
           sessions: [
-            sessionFromExercise(legEx, "ma-wed-leg", i, "Уверенный рабочий темп, запас 1-2 повтора."),
-            sessionFromExercise(footEx, "ma-wed-foot", i, "Лёгкий тихий шаг на передней трети стопы."),
+            sessionFromExercise(legEx, "ma-wed-leg", dayIdx, "Уверенный рабочий темп, запас 1-2 повтора."),
+            sessionFromExercise(footEx, "ma-wed-foot", dayIdx, "Лёгкий тихий шаг на передней трети стопы."),
           ],
-        });
-      } else if (i === 3) {
+        };
+      }
+      if (templateIdx === 3) {
         const mobEx = shoulderSafe
           ? pickPreferred(["band_external_rotation", "scapula_squeeze"], "mobility", venue)
           : pickPreferred(["gym_face_pull", "band_external_rotation", "scapula_squeeze"], "strength", venue);
         const recEx = pickPreferred(["scapula_squeeze", "neck_shoulders_release"], "mobility", venue);
-        days.push({
+        return {
           date,
           weekday,
           focus: "Стабильность и осанка",
+          coach_note: "Спокойный контроль лопаток и стабильность плечевого пояса.",
           sessions: [
-            sessionFromExercise(mobEx, "ma-thu-stab", i, "Спокойный контроль лопаток без перегруза."),
-            sessionFromExercise(recEx, "ma-thu-rec", i, "Плечи вниз от ушей, ровный выдох."),
+            sessionFromExercise(mobEx, "ma-thu-stab", dayIdx, "Спокойный контроль лопаток без перегруза."),
+            sessionFromExercise(recEx, "ma-thu-rec", dayIdx, "Плечи вниз от ушей, ровный выдох."),
           ],
-        });
-      } else if (i === 4) {
+        };
+      }
+      if (templateIdx === 4) {
         const shiftEx = pickPreferred(["ma_cossack_shift_controlled", "mobility_ankle_hip"], "mobility", venue);
         const coreEx = pickPreferred(["core_deadbug_controlled", "gym_pallof_press"], "strength", venue);
         const calfEx = pickPreferred(["gym_calf_raise_machine", "heel_raise_support"], "strength", venue);
-        days.push({
+        return {
           date,
           weekday,
           focus: "Стойки, кор и устойчивость",
+          coach_note: "Развиваем опору стоп и стабильность корпуса без лишней усталости.",
           sessions: [
-            sessionFromExercise(shiftEx, "ma-fri-shift", i, "Полная опора стопы и плавный перенос веса."),
-            sessionFromExercise(coreEx, "ma-fri-core", i, "Медленный контроль поясницы и выдоха."),
-            sessionFromExercise(calfEx, "ma-fri-calf", i, "Чёткая пауза внизу и наверху."),
+            sessionFromExercise(shiftEx, "ma-fri-shift", dayIdx, "Полная опора стопы и плавный перенос веса."),
+            sessionFromExercise(coreEx, "ma-fri-core", dayIdx, "Медленный контроль поясницы и выдоха."),
+            sessionFromExercise(calfEx, "ma-fri-calf", dayIdx, "Чёткая пауза внизу и наверху."),
           ],
-        });
-      } else if (i === 5) {
-        days.push({
+        };
+      }
+      if (templateIdx === 5) {
+        return {
           date,
           weekday,
           focus: "Прогулка и ритм шагов",
-          sessions: buildWalks(i, false, "Разгрузочный шаг и свежий воздух."),
-        });
-      } else {
-        const recEx = pickPreferred(["breath_box_calm", "breath_exhale_long"], "recovery", "home");
-        days.push({
-          date,
-          weekday,
-          focus: "Восстановление",
-          sessions: [sessionFromExercise(recEx, "ma-sun-rec", i, "Отдых и спокойное дыхание перед новой неделей.")],
-        });
+          coach_note: "Разгрузочный сфокусированный шаг на свежем воздухе для восстановления.",
+          sessions: buildFocusedWalk(dayIdx, "Разгрузочный шаг и свежий воздух."),
+        };
       }
-    }
+      return restDay(
+        date,
+        weekday,
+        ctx.isLateEvening && dayIdx === 0 ? "Вечерний отдых и восстановление" : "День полного отдыха",
+        ctx.isLateEvening && dayIdx === 0
+          ? lateEveningRestNote
+          : "Полный отдых от зала и татами: сон, вода и восстановление суставов.",
+      );
+    };
+    const maOrder = ctx.isLateEvening ? [6, 0, 1, 2, 3, 4, 5] : [0, 1, 2, 3, 4, 5, 6];
+    const days: WorkoutDayPlan[] = maOrder.map((tmplIdx, i) => {
+      const date = addDaysIso(ctx.weekStart, i);
+      return buildMaDay(tmplIdx, date, weekdayLabel(date), i);
+    });
     return {
       week_start: ctx.weekStart,
       title: "ОФП и мобильность (единоборства)",
-      summary: `Формат: ${venueLabel}. Дополнительная программа под регулярные тренировки: подвижность таза и грудного отдела, кор, баланс, работа стоп и восстановление без перегруза ног. Шаги: ${stepsLabel}. ${rationaleTail}`.trim(),
-      days: days.map((d, idx) => ({
-        ...d,
-        coach_note:
-          d.coach_note ||
-          (idx === 0
-            ? "Закладываем мобильность таза и антиротационную устойчивость кора."
-            : idx === 1 || idx === 5
-              ? "Разгрузочный шаг и подвижность для восстановления между тренировками."
-              : idx === 6
-                ? "Восстановление нервной системы и дыхания перед новой неделей."
-                : "Развиваем опору стоп и стабильность корпуса без лишней усталости."),
-      })),
+      summary: `Формат: ${venueLabel}. Дополнительная программа под регулярные тренировки: подвижность таза и грудного отдела, кор, баланс, работа стоп и полноценный день отдыха. Шаги: ${stepsLabel}. ${rationaleTail}`.trim(),
+      days,
     };
   }
 
@@ -442,10 +465,15 @@ export function demoWorkoutPlan(ctx: CoachContext): WorkoutPlanPayload {
         : pace === "gentle"
           ? "Лайт-темп для восстановления и ровного самочувствия."
           : "Уверенный рабочий шаг на дорожке или улице, стабильный ритм.";
-    const buildWalks = (dayIndex: number, hasOtherWorkout: boolean, note = walkPaceNote) => {
-      const blocks = splitWalkBlocks(ctx.stepsGoalMin, { gentle: gentleMedical || pace === "gentle", flare: false, hasOtherWorkout });
-      return buildDayWalkSessions(walkExForBlocks, dayIndex, blocks, [note, coolNote, pauseNote].filter(Boolean).join(" "));
-    };
+    const buildFocusedWalk = (dayIndex: number, note = walkPaceNote) => [
+      sessionFromExercise(
+        walkExForBlocks,
+        `walk-${dayIndex}`,
+        dayIndex,
+        [note, coolNote, pauseNote].filter(Boolean).join(" "),
+        focusedWalkMinutes(gentleMedical || pace === "gentle"),
+      ),
+    ];
 
     const pickGymSlot = (candidates: string[], dayUsed: Set<string>, weekUsed: Set<string>): ExerciseItem | null => {
       for (const allowWeekReuse of [false, true]) {
@@ -478,18 +506,18 @@ export function demoWorkoutPlan(ctx: CoachContext): WorkoutPlanPayload {
     type GymDaySpec = { focus: string; coach_note?: string; slots: GymSlotSpec[] };
 
     let title = "Силовая неделя и прогрессия";
-    let summary = `Формат: ${venueLabel}, режим «${paceTag}». Три силовых дня в зале (пн, ср, пт) по ${slotCount} упражнений, между ними дорожка и мобильность. Шаги: ${stepsLabel}. ${rationaleTail}`.trim();
     let monSpec: GymDaySpec;
     let wedSpec: GymDaySpec;
     let friSpec: GymDaySpec;
+    let fourthSpec: GymDaySpec;
     const softCue = [breathSafetyNote, coolNote].filter(Boolean).join(" ");
     const steadyBoost = pace === "steady" ? "Плотная работа в темпе, контролируй технику и прогрессию." : "";
 
     if (med.flags.protectShoulder) {
       title = "Силовая неделя: ноги, кор и баланс";
-      summary = `Формат: ${venueLabel}, режим «${paceTag}». Акцент на силу ног, ягодиц, кора и стабильность верха спины в зале (пн, ср, пт). Шаги: ${stepsLabel}. ${rationaleTail}`.trim();
       monSpec = {
         focus: "Сила ног и квадрицепсы",
+        coach_note: "Фокус на силу ног и уверенную опору без перегруза плечевого пояса.",
         slots: [
           { candidates: ["gym_leg_press", "gym_leg_extension_machine", "home_split_squat_bw"], durationMin: 12, note: "Уверенный рабочий темп, без замка в коленях." },
           { candidates: ["gym_leg_extension_machine", "home_split_squat_bw", "chair_squat_controlled"], durationMin: 11, note: "Ровный выдох на усилии, отдых 75-90 с." },
@@ -501,6 +529,7 @@ export function demoWorkoutPlan(ctx: CoachContext): WorkoutPlanPayload {
       };
       wedSpec = {
         focus: "Кор, баланс и стабилизация лопатки",
+        coach_note: "Укрепляем кор и мягкую стабильность лопаток без нагрузки на плечо.",
         slots: [
           { candidates: ["core_deadbug_controlled", "gym_pallof_press"], durationMin: 10, note: "Медленный контроль поясницы и выдоха." },
           { candidates: ["band_external_rotation"], durationMin: 10, note: "Лёгкая лента и только комфортная амплитуда." },
@@ -512,6 +541,7 @@ export function demoWorkoutPlan(ctx: CoachContext): WorkoutPlanPayload {
       };
       friSpec = {
         focus: "Ягодицы, задняя цепь и опора",
+        coach_note: "Целевая работа на ягодицы и заднюю поверхность бедра.",
         slots: [
           { candidates: ["gym_hip_thrust", "glute_bridge_gentle", "gym_leg_curl_seated"], durationMin: 12, note: "Сильный выжим через пятки без прогиба поясницы." },
           { candidates: ["gym_leg_curl_seated", "gym_leg_curl_lying"], durationMin: 11, note: "Контролируемое возвращение веса 2 секунды." },
@@ -521,11 +551,23 @@ export function demoWorkoutPlan(ctx: CoachContext): WorkoutPlanPayload {
           { candidates: ["gym_pallof_press", "core_deadbug_controlled"], durationMin: 9, note: "Контроль корпуса на выдохе." },
         ],
       };
+      fourthSpec = {
+        focus: "Ноги, баланс и кор II",
+        coach_note: "Дополнительный силовой объём на нижнюю половину тела и устойчивость.",
+        slots: [
+          { candidates: ["gym_leg_press", "home_reverse_lunge"], durationMin: 11, note: "Полная стопа на опоре, плавный контроль." },
+          { candidates: ["gym_hip_thrust", "glute_bridge_gentle"], durationMin: 11, note: "Пауза 1 с в верхней точке." },
+          { candidates: ["gym_leg_curl_seated", "band_side_step"], durationMin: 10, note: "Чёткая негативная фаза без рывков." },
+          { candidates: ["balance_single_leg_support", "ma_single_leg_rdl_reach"], durationMin: 10, note: "Стабильный таз и ровное дыхание." },
+          { candidates: ["gym_calf_raise_machine", "heel_raise_support"], durationMin: 9, note: "Контроль амплитуды в голеностопе." },
+          { candidates: ["gym_pallof_press", "core_deadbug_controlled"], durationMin: 9, note: "Плотный кор на выдохе." },
+        ],
+      };
     } else if (med.flags.protectJoints) {
       title = "Силовая неделя: ягодицы, верх тела и кор";
-      summary = `Формат: ${venueLabel}, режим «${paceTag}». 3-дневный сплит в зале (пн, ср, пт) с акцентом на ягодицы, заднюю цепь, спину и кор без ударной нагрузки и глубоких приседов. Шаги: ${stepsLabel}. ${rationaleTail}`.trim();
       monSpec = {
         focus: "Ягодицы, задняя цепь и кор",
+        coach_note: "Работаем над силой ягодиц и стабильностью таза без ударной нагрузки на колени.",
         slots: [
           { candidates: ["gym_hip_thrust", "gym_leg_curl_seated"], durationMin: 12, note: "Стабильная стопа и комфортная амплитуда без боли." },
           { candidates: ["gym_leg_curl_seated", "band_side_step"], durationMin: 11, note: "Плавное сгибание без резкого разгибания колена." },
@@ -537,6 +579,7 @@ export function demoWorkoutPlan(ctx: CoachContext): WorkoutPlanPayload {
       };
       wedSpec = {
         focus: "Спина, плечи и осанка",
+        coach_note: "Укрепляем спину и осанку в тренажёрах с комфортным контролем темпа.",
         slots: [
           { candidates: ["gym_lat_pulldown", "gym_assisted_pullup"], durationMin: 11, note: "Начинай тягу с опускания лопаток." },
           { candidates: ["gym_seated_row_machine", "gym_chest_supported_row"], durationMin: 11, note: "Ровная спина, пауза 1 с в пике." },
@@ -548,6 +591,7 @@ export function demoWorkoutPlan(ctx: CoachContext): WorkoutPlanPayload {
       };
       friSpec = {
         focus: "Задняя цепь, руки и стабилизация",
+        coach_note: "Добавляем тонус рук и контролируемую работу задней поверхности бедра.",
         slots: [
           { candidates: ["gym_leg_curl_lying", "gym_leg_curl_seated"], durationMin: 11, note: "Без переразгибания в нижней точке." },
           { candidates: ["side_lying_clamshell", "band_side_step"], durationMin: 10, note: "Средняя контролируемая амплитуда." },
@@ -557,12 +601,24 @@ export function demoWorkoutPlan(ctx: CoachContext): WorkoutPlanPayload {
           { candidates: ["gym_rear_delt_fly", "scapula_squeeze"], durationMin: 9, note: "Осанка и стабильность плечевого пояса." },
         ],
       };
+      fourthSpec = {
+        focus: "Верх тела, ягодицы и кор",
+        coach_note: "Четвёртый силовой день: грудь, спина и ягодицы в комфортной амплитуде.",
+        slots: [
+          { candidates: ["gym_chest_press_machine", "gym_incline_db_press"], durationMin: 11, note: "Плавный жим с опорой спины и ровным выдохом." },
+          { candidates: ["gym_seated_row_machine", "gym_lat_pulldown"], durationMin: 11, note: "Тяга локтями назад без прогиба поясницы." },
+          { candidates: ["gym_hip_thrust", "glute_bridge_gentle"], durationMin: 10, note: "Работа через пятки в безболевой амплитуде." },
+          { candidates: ["gym_pec_deck_fly", "gym_lateral_raise"], durationMin: 9, note: "Плечи опущены от ушей." },
+          { candidates: ["gym_arms_superset", "gym_triceps_rope_pushdown"], durationMin: 9, note: "Фиксируй локти у корпуса." },
+          { candidates: ["core_deadbug_controlled", "gym_pallof_press"], durationMin: 9, note: "Устойчивый кор без напряжения шеи." },
+        ],
+      };
     } else if (gentleMedical) {
       title = "Силовая неделя в зале (контроль дыхания и темпа)";
-      summary = `Формат: ${venueLabel}, режим «${paceTag}». Три силовых дня в зале (пн, ср, пт) на тренажёрах и блоках с ровным дыханием и паузами 90 с. Шаги: ${stepsLabel}. ${rationaleTail}`.trim();
       const safeTail = [breathSafetyNote || "Ровный выдох на усилии, без задержки дыхания.", "Пауза отдыха 90 с.", coolNote].filter(Boolean).join(" ");
       monSpec = {
         focus: "Грудь, плечи и трицепс (тренажёры)",
+        coach_note: "Жимовой день на тренажёрах с ровным выдохом и паузами отдыха 90 с.",
         slots: [
           { candidates: ["gym_chest_press_machine", "gym_incline_db_press"], durationMin: 11, note: safeTail },
           { candidates: ["gym_incline_db_press", "gym_pec_deck_fly"], durationMin: 11, note: safeTail },
@@ -574,6 +630,7 @@ export function demoWorkoutPlan(ctx: CoachContext): WorkoutPlanPayload {
       };
       wedSpec = {
         focus: "Спина, задняя дельта и бицепс",
+        coach_note: "Тяговой день на блоках и тренажёрах с контролем осанки и дыхания.",
         slots: [
           { candidates: ["gym_lat_pulldown", "gym_assisted_pullup"], durationMin: 11, note: safeTail },
           { candidates: ["gym_seated_row_machine", "gym_chest_supported_row"], durationMin: 11, note: safeTail },
@@ -585,6 +642,7 @@ export function demoWorkoutPlan(ctx: CoachContext): WorkoutPlanPayload {
       };
       friSpec = {
         focus: "Ноги без осевой нагрузки и кор",
+        coach_note: "Сила ног на изолированных тренажёрах без осевой нагрузки и задержки дыхания.",
         slots: [
           { candidates: ["gym_leg_extension_machine", "seated_leg_ext_iso"], durationMin: 11, note: safeTail },
           { candidates: ["gym_leg_curl_seated", "gym_leg_curl_lying"], durationMin: 11, note: safeTail },
@@ -592,6 +650,18 @@ export function demoWorkoutPlan(ctx: CoachContext): WorkoutPlanPayload {
           { candidates: ["gym_calf_raise_machine", "heel_raise_support"], durationMin: 9, note: safeTail },
           { candidates: ["gym_pallof_press", "core_deadbug_controlled"], durationMin: 10, note: safeTail },
           { candidates: ["band_side_step", "gym_back_extension"], durationMin: 9, note: safeTail },
+        ],
+      };
+      fourthSpec = {
+        focus: "Верх тела и кор (тренажёры)",
+        coach_note: "Четвёртый день на тренажёрах с прохладным темпом и длинным отдыхом.",
+        slots: [
+          { candidates: ["gym_incline_db_press", "gym_chest_press_machine"], durationMin: 10, note: safeTail },
+          { candidates: ["gym_seated_row_machine", "gym_lat_pulldown"], durationMin: 10, note: safeTail },
+          { candidates: ["gym_pec_deck_fly", "gym_lateral_raise"], durationMin: 9, note: safeTail },
+          { candidates: ["gym_face_pull", "scapula_squeeze"], durationMin: 9, note: safeTail },
+          { candidates: ["gym_arms_superset", "gym_triceps_rope_pushdown"], durationMin: 9, note: safeTail },
+          { candidates: ["gym_pallof_press", "core_deadbug_controlled"], durationMin: 9, note: safeTail },
         ],
       };
     } else {
@@ -685,26 +755,30 @@ export function demoWorkoutPlan(ctx: CoachContext): WorkoutPlanPayload {
         monSpec = glutesSpec;
         wedSpec = backDaySpec;
         friSpec = legsDaySpec;
+        fourthSpec = chestDaySpec;
       } else if (trainingFocus === "chest_arms") {
         monSpec = chestDaySpec;
         wedSpec = legsDaySpec;
         friSpec = armsExtraSpec;
+        fourthSpec = { ...backDaySpec, focus: "Спина, дельты и баланс" };
       } else if (trainingFocus === "back_posture") {
         monSpec = postureSpec;
         wedSpec = legsDaySpec;
         friSpec = { ...backDaySpec, focus: "Тяги, осанка и руки" };
+        fourthSpec = chestDaySpec;
       } else if (trainingFocus === "core_fatloss") {
         monSpec = coreFatlossSpec;
         wedSpec = { ...legsDaySpec, focus: "Ноги, ягодицы и пресс" };
         friSpec = { ...backDaySpec, focus: "Спина, дельты и кор" };
+        fourthSpec = glutesSpec;
       } else {
         monSpec = chestDaySpec;
         wedSpec = backDaySpec;
         friSpec = legsDaySpec;
+        fourthSpec = armsExtraSpec;
       }
     }
 
-    const days: WorkoutDayPlan[] = [];
     const buildGymDay = (dayIndex: number, date: string, weekday: string, spec: GymDaySpec): WorkoutDayPlan => {
       const dayUsed = new Set<string>();
       const sessions: WorkoutSession[] = [];
@@ -720,68 +794,95 @@ export function demoWorkoutPlan(ctx: CoachContext): WorkoutPlanPayload {
       return { date, weekday, focus: spec.focus, coach_note: spec.coach_note ?? null, sessions };
     };
 
+    const buildActiveMobilityDay = (dayIndex: number, date: string, weekday: string, allowIntervals: boolean): WorkoutDayPlan => {
+      const mobEx = allowIntervals
+        ? pickPreferred(["thoracic_open_wall", "mobility_ankle_hip", "scapula_squeeze"], "mobility", gymVenue)
+        : pickPreferred(["mobility_ankle_hip", "thoracic_open_wall", "neck_shoulders_release"], "mobility", gymVenue);
+      const cardioSessions = allowIntervals
+        ? [sessionFromExercise(pickPreferred(["cardio_brisk_intervals", "walk_treadmill_25"], "cardio", gymVenue), `gym-cardio-${dayIndex}`, dayIndex, "Бодрый темп, держи пульс в рабочей зоне.")]
+        : buildFocusedWalk(dayIndex, walkPaceNote);
+      return {
+        date,
+        weekday,
+        focus: allowIntervals ? "Кардио и подвижность" : "Дорожка и подвижность",
+        coach_note: allowIntervals
+          ? "Аэробная работа в комфортной пульсовой зоне и раскрытие грудного отдела."
+          : "Сфокусированная прогулка или дорожка и мобильность суставов между силовыми.",
+        sessions: [
+          ...cardioSessions,
+          sessionFromExercise(mobEx, `gym-mob-${dayIndex}`, dayIndex, ["Плавная амплитуда без боли.", pauseNote].filter(Boolean).join(" ")),
+        ],
+      };
+    };
+
+    const canIntervals = pace === "steady" && !med.flags.noOverheating && !med.flags.protectJoints && !med.flags.noValsalva;
+    const summary =
+      pace === "steady"
+        ? `Формат: ${venueLabel}, режим «${paceTag}». 4 силовых дня по ${slotCount} упражнений, 1 кардио-день и 2 полных дня отдыха. Шаги: ${stepsLabel}. ${rationaleTail}`.trim()
+        : pace === "gentle"
+          ? `Формат: ${venueLabel}, режим «${paceTag}». Короткие силовые тренировки по ${slotCount} упражнения, сфокусированные шаги и 2-3 полных дня отдыха. Шаги: ${stepsLabel}. ${rationaleTail}`.trim()
+          : `Формат: ${venueLabel}, режим «${paceTag}». 3 силовых дня через день по ${slotCount} упражнений, 2 дня шагов/подвижности и 2 полных дня отдыха. Шаги: ${stepsLabel}. ${rationaleTail}`.trim();
+
+    const days: WorkoutDayPlan[] = [];
     for (let i = 0; i < 7; i++) {
       const date = addDaysIso(ctx.weekStart, i);
       const weekday = weekdayLabel(date);
-      if (i === 0) {
-        days.push(buildGymDay(i, date, weekday, monSpec));
-      } else if (i === 1) {
-        const mobEx = pickPreferred(["ma_hip_mobility_90_90", "mobility_ankle_hip"], "mobility", gymVenue);
-        days.push({
-          date,
-          weekday,
-          focus: "Шаги и мобильность таза",
-          coach_note: "Между силовыми добираем шаги и раскрываем тазобедренные суставы для лучшей амплитуды.",
-          sessions: [
-            ...buildWalks(i, true, walkPaceNote),
-            sessionFromExercise(mobEx, "gym-mob-tue", i, ["Плавная амплитуда без боли.", pauseNote].filter(Boolean).join(" ")),
-          ],
-        });
-      } else if (i === 2) {
-        days.push(buildGymDay(i, date, weekday, wedSpec));
-      } else if (i === 3) {
-        const mobEx = pickPreferred(["ma_thoracic_rotation_open", "thoracic_open_wall", "scapula_squeeze"], "mobility", gymVenue);
-        const canIntervals = pace === "steady" && !med.flags.noOverheating && !med.flags.protectJoints && !med.flags.noValsalva;
-        const cardioSessions = canIntervals
-          ? [sessionFromExercise(pickPreferred(["cardio_brisk_intervals", "walk_treadmill_25"], "cardio", gymVenue), "gym-cardio-thu", i, "Бодрый темп, держи пульс в рабочей зоне.")]
-          : buildWalks(i, true, walkPaceNote);
-        days.push({
-          date,
-          weekday,
-          focus: "Дорожка и грудной отдел",
-          coach_note: "Аэробная поддержка выносливости и снятие напряжения с грудного отдела перед пятницей.",
-          sessions: [
-            ...cardioSessions,
-            sessionFromExercise(mobEx, "gym-mob-thu", i, ["Раскрой грудной отдел и сними зажим со спины.", pauseNote].filter(Boolean).join(" ")),
-          ],
-        });
-      } else if (i === 4) {
-        days.push(buildGymDay(i, date, weekday, friSpec));
-      } else if (i === 5) {
-        const mobEx = pickPreferred(["mobility_ankle_hip", "neck_shoulders_release"], "mobility", gymVenue);
-        days.push({
-          date,
-          weekday,
-          focus: "Прогулка и подвижность",
-          coach_note: "Спокойный восстановительный шаг для кровотока и лёгкости в суставах.",
-          sessions: [
-            ...buildWalks(i, false, walkPaceNote),
-            sessionFromExercise(mobEx, "gym-mob-sat", i, "Подвижность суставов в комфортной амплитуде."),
-          ],
-        });
+      if (pace === "steady") {
+        // 4 strength days, 1 active cardio/mobility day, 2 full rest days
+        if (ctx.isLateEvening) {
+          if (i === 0) days.push(restDay(date, weekday, "Вечерний отдых и восстановление", lateEveningRestNote));
+          else if (i === 1) days.push(buildGymDay(i, date, weekday, monSpec));
+          else if (i === 2) days.push(buildGymDay(i, date, weekday, wedSpec));
+          else if (i === 3) days.push(buildActiveMobilityDay(i, date, weekday, canIntervals));
+          else if (i === 4) days.push(restDay(date, weekday, "День полного отдыха", "Плановый день отдыха между силовыми: сон, вода и белок."));
+          else if (i === 5) days.push(buildGymDay(i, date, weekday, friSpec));
+          else days.push(buildGymDay(i, date, weekday, fourthSpec));
+        } else {
+          if (i === 0) days.push(buildGymDay(i, date, weekday, monSpec));
+          else if (i === 1) days.push(buildActiveMobilityDay(i, date, weekday, canIntervals));
+          else if (i === 2) days.push(buildGymDay(i, date, weekday, wedSpec));
+          else if (i === 3) days.push(restDay(date, weekday, "День полного отдыха", "Плановый день отдыха между силовыми: сон, вода и белок."));
+          else if (i === 4) days.push(buildGymDay(i, date, weekday, friSpec));
+          else if (i === 5) days.push(buildGymDay(i, date, weekday, fourthSpec));
+          else days.push(restDay(date, weekday, "День полного отдыха", "Полное восстановление перед новым циклом: сон 7,5–8 часов и вода."));
+        }
+      } else if (pace === "gentle") {
+        // 3 short strength days, 1-2 active walk days, 2-3 full rest days
+        if (ctx.isLateEvening) {
+          if (i === 0) days.push(restDay(date, weekday, "Вечерний отдых и восстановление", lateEveningRestNote));
+          else if (i === 1) days.push(buildGymDay(i, date, weekday, monSpec));
+          else if (i === 2) days.push(buildActiveMobilityDay(i, date, weekday, false));
+          else if (i === 3) days.push(buildGymDay(i, date, weekday, wedSpec));
+          else if (i === 4) days.push(restDay(date, weekday));
+          else if (i === 5) days.push(buildGymDay(i, date, weekday, friSpec));
+          else days.push(restDay(date, weekday));
+        } else {
+          if (i === 0) days.push(buildGymDay(i, date, weekday, monSpec));
+          else if (i === 1) days.push(buildActiveMobilityDay(i, date, weekday, false));
+          else if (i === 2) days.push(buildGymDay(i, date, weekday, wedSpec));
+          else if (i === 3) days.push(restDay(date, weekday));
+          else if (i === 4) days.push(buildGymDay(i, date, weekday, friSpec));
+          else if (i === 5) days.push(gentleMedical ? restDay(date, weekday) : buildActiveMobilityDay(i, date, weekday, false));
+          else days.push(restDay(date, weekday));
+        }
       } else {
-        const recEx = pickPreferred(["breath_box_calm", "breath_exhale_long"], "recovery", "home");
-        const neckEx = pickPreferred(["neck_shoulders_release", "posture_chin_tuck"], "mobility", "home");
-        days.push({
-          date,
-          weekday,
-          focus: "Лёгкое восстановление",
-          coach_note: "Перезагрузка нервной системы и дыхания к новой силовой неделе.",
-          sessions: [
-            sessionFromExercise(recEx, "gym-rec-sun", i, "Восстановление нервной системы и дыхание перед новой неделей."),
-            sessionFromExercise(neckEx, "gym-neck-sun", i, "Сними напряжение с шеи и плеч."),
-          ],
-        });
+        // moderate: 3 strength days через день + 2 active/steps days + 2 full rest days
+        if (ctx.isLateEvening) {
+          if (i === 0) days.push(restDay(date, weekday, "Вечерний отдых и восстановление", lateEveningRestNote));
+          else if (i === 1) days.push(buildGymDay(i, date, weekday, monSpec));
+          else if (i === 2) days.push(buildActiveMobilityDay(i, date, weekday, false));
+          else if (i === 3) days.push(buildGymDay(i, date, weekday, wedSpec));
+          else if (i === 4) days.push(buildActiveMobilityDay(i, date, weekday, false));
+          else if (i === 5) days.push(buildGymDay(i, date, weekday, friSpec));
+          else days.push(restDay(date, weekday));
+        } else {
+          if (i === 0) days.push(buildGymDay(i, date, weekday, monSpec));
+          else if (i === 1) days.push(buildActiveMobilityDay(i, date, weekday, false));
+          else if (i === 2) days.push(buildGymDay(i, date, weekday, wedSpec));
+          else if (i === 3) days.push(buildActiveMobilityDay(i, date, weekday, false));
+          else if (i === 4) days.push(buildGymDay(i, date, weekday, friSpec));
+          else days.push(restDay(date, weekday));
+        }
       }
     }
 
@@ -790,20 +891,20 @@ export function demoWorkoutPlan(ctx: CoachContext): WorkoutPlanPayload {
 
   if (athleticMode) {
     const walkExForBlocks = pick("walk", venue);
-    const buildWalks = (dayIndex: number, hasOtherWorkout: boolean, note = "Спокойный темп, ровное дыхание.") => {
-      const blocks = splitWalkBlocks(ctx.stepsGoalMin, { gentle: false, flare: false, hasOtherWorkout });
-      return buildDayWalkSessions(walkExForBlocks, dayIndex, blocks, note);
-    };
+    const pace =
+      ctx.profile.preferred_pace === "steady" || ctx.profile.preferred_pace === "gentle"
+        ? ctx.profile.preferred_pace
+        : "moderate";
+    const buildFocusedWalk = (dayIndex: number, note = "Спокойный темп, ровное дыхание.") => [
+      sessionFromExercise(walkExForBlocks, `walk-${dayIndex}`, dayIndex, note, focusedWalkMinutes(pace === "gentle")),
+    ];
     const isHomeOnly = venue === "home" || eq !== "gym";
     const strengthVenue: TrainingVenue = venue === "home" ? "home" : venue;
-    const days: WorkoutDayPlan[] = [];
 
     if (med.flags.protectShoulder) {
       const shoulderNote = "Уверенный рабочий темп, контроль техники и ровное дыхание.";
-      for (let i = 0; i < 7; i++) {
-        const date = addDaysIso(ctx.weekStart, i);
-        const weekday = weekdayLabel(date);
-        if (i === 0) {
+      const buildShoulderDay = (tmplIdx: number, date: string, weekday: string, dayIdx: number): WorkoutDayPlan => {
+        if (tmplIdx === 0) {
           const ex1 = pickPreferred(
             ["gym_leg_press", "gym_leg_curl_seated", "gym_leg_extension_machine", "home_reverse_lunge", "home_split_squat_bw", "chair_squat_controlled"],
             "strength",
@@ -819,53 +920,61 @@ export function demoWorkoutPlan(ctx: CoachContext): WorkoutPlanPayload {
             "strength",
             venue,
           );
-          days.push({
+          return {
             date,
             weekday,
             focus: "Сила ног",
+            coach_note: "Уверенный темп для ног с контролем колена и плавной негативной фазой.",
             sessions: [
-              sessionFromExercise(ex1, "ath-leg-1", i, shoulderNote),
-              sessionFromExercise(ex2, "ath-leg-2", i, "Ровный выдох на усилии, отдых 75-90 с."),
-              sessionFromExercise(ex3, "ath-leg-3", i, "Контроль колена и плавная негативная фаза."),
+              sessionFromExercise(ex1, `ath-leg-1-${dayIdx}`, dayIdx, shoulderNote),
+              sessionFromExercise(ex2, `ath-leg-2-${dayIdx}`, dayIdx, "Ровный выдох на усилии, отдых 75-90 с."),
+              sessionFromExercise(ex3, `ath-leg-3-${dayIdx}`, dayIdx, "Контроль колена и плавная негативная фаза."),
             ],
-          });
-        } else if (i === 1) {
+          };
+        }
+        if (tmplIdx === 1) {
           const mobEx = pickPreferred(["mobility_ankle_hip"], "mobility", venue);
-          days.push({
+          return {
             date,
             weekday,
             focus: "Шаги и подвижность",
+            coach_note: "Сфокусированный шаг и мобильность суставов между силовыми днями.",
             sessions: [
-              ...buildWalks(i, true, "Разгоняем восстановление ног спокойным шагом."),
-              sessionFromExercise(mobEx, "mob-tue", i, "Без резких рывков."),
+              ...buildFocusedWalk(dayIdx, "Разгоняем восстановление ног спокойным шагом."),
+              sessionFromExercise(mobEx, `mob-${dayIdx}`, dayIdx, "Без резких рывков."),
             ],
-          });
-        } else if (i === 2) {
+          };
+        }
+        if (tmplIdx === 2) {
           const coreEx = pickPreferred(["gym_pallof_press", "core_deadbug_controlled"], "strength", venue);
           const rotEx = pickPreferred(["band_external_rotation"], "strength", venue);
           const scapEx = pickPreferred(["scapula_squeeze"], "mobility", venue);
-          days.push({
+          return {
             date,
             weekday,
             focus: "Кор и стабилизация лопатки",
+            coach_note: "Плотный контроль корпуса и мягкая работа лопаток без перегруза.",
             sessions: [
-              sessionFromExercise(coreEx, "core-wed", i, "Плотный контроль корпуса без натуживания."),
-              sessionFromExercise(rotEx, "rot-wed", i, "Лёгкая лента и только комфортная амплитуда."),
-              sessionFromExercise(scapEx, "scap-wed", i, "Плечи вниз от ушей, мягкий контроль."),
+              sessionFromExercise(coreEx, `core-${dayIdx}`, dayIdx, "Плотный контроль корпуса без натуживания."),
+              sessionFromExercise(rotEx, `rot-${dayIdx}`, dayIdx, "Лёгкая лента и только комфортная амплитуда."),
+              sessionFromExercise(scapEx, `scap-${dayIdx}`, dayIdx, "Плечи вниз от ушей, мягкий контроль."),
             ],
-          });
-        } else if (i === 3) {
+          };
+        }
+        if (tmplIdx === 3) {
           const mobEx = pickPreferred(["thoracic_open_wall"], "mobility", venue);
           const cardioSessions = isHomeOnly
-            ? buildWalks(i, true, "Лёгкая домашняя ходьба для ритма дня.")
-            : [sessionFromExercise(pickPreferred(["cardio_brisk_intervals"], "cardio", venue), "cardio-thu", i, "Управляемый темп, плечи расслаблены.")];
-          days.push({
+            ? buildFocusedWalk(dayIdx, "Лёгкая домашняя ходьба для ритма дня.")
+            : [sessionFromExercise(pickPreferred(["cardio_brisk_intervals"], "cardio", venue), `cardio-${dayIdx}`, dayIdx, "Управляемый темп, плечи расслаблены.")];
+          return {
             date,
             weekday,
             focus: "Кардио и грудной отдел",
-            sessions: [...cardioSessions, sessionFromExercise(mobEx, "mob-thu", i, "Средняя комфортная амплитуда.")],
-          });
-        } else if (i === 4) {
+            coach_note: "Поддерживаем выносливость и раскрываем грудной отдел.",
+            sessions: [...cardioSessions, sessionFromExercise(mobEx, `mob-th-${dayIdx}`, dayIdx, "Средняя комфортная амплитуда.")],
+          };
+        }
+        if (tmplIdx === 4) {
           const ex1 = pickPreferred(
             ["gym_hip_thrust", "home_reverse_lunge", "home_split_squat_bw", "glute_bridge_gentle", "heel_raise_support", "band_side_step", "gym_leg_extension_machine"],
             "strength",
@@ -881,41 +990,42 @@ export function demoWorkoutPlan(ctx: CoachContext): WorkoutPlanPayload {
             "strength",
             venue,
           );
-          days.push({
+          return {
             date,
             weekday,
             focus: "Ноги и устойчивость",
+            coach_note: "Укрепляем ягодицы, голеностоп и устойчивый кор.",
             sessions: [
-              sessionFromExercise(ex1, "ath-low-1", i, shoulderNote),
-              sessionFromExercise(ex2, "ath-low-2", i, "Уверенный темп, ровный корпус."),
-              sessionFromExercise(ex3, "ath-low-3", i, "До лёгкого жжения без отказа."),
+              sessionFromExercise(ex1, `ath-low-1-${dayIdx}`, dayIdx, shoulderNote),
+              sessionFromExercise(ex2, `ath-low-2-${dayIdx}`, dayIdx, "Уверенный темп, ровный корпус."),
+              sessionFromExercise(ex3, `ath-low-3-${dayIdx}`, dayIdx, "До лёгкого жжения без отказа."),
             ],
-          });
-        } else if (i === 5) {
-          days.push({
-            date,
-            weekday,
-            focus: "Прогулка и ритм шагов",
-            sessions: buildWalks(i, false, "Спокойная прогулка для восстановления и расхода энергии."),
-          });
-        } else {
-          const recEx = pickPreferred(["breath_box_calm", "breath_exhale_long"], "recovery", "home");
-          days.push({
-            date,
-            weekday,
-            focus: "Восстановление",
-            sessions: [sessionFromExercise(recEx, "rec-sun", i, "Свободное дыхание без задержек и напряжения.")],
-          });
+          };
         }
-      }
+        return restDay(
+          date,
+          weekday,
+          ctx.isLateEvening && dayIdx === 0 ? "Вечерний отдых и восстановление" : "День полного отдыха",
+          ctx.isLateEvening && dayIdx === 0 ? lateEveningRestNote : undefined,
+        );
+      };
+      const order =
+        pace === "steady"
+          ? ctx.isLateEvening
+            ? [6, 0, 2, 3, 6, 4, 0]
+            : [0, 3, 2, 6, 4, 0, 6]
+          : ctx.isLateEvening
+            ? [6, 0, 1, 2, 3, 4, 6]
+            : [0, 1, 2, 3, 4, 6, 6];
+      const days: WorkoutDayPlan[] = order.map((tmplIdx, i) => {
+        const date = addDaysIso(ctx.weekStart, i);
+        return buildShoulderDay(tmplIdx, date, weekdayLabel(date), i);
+      });
       return {
         week_start: ctx.weekStart,
         title: "Силовая неделя: ноги, кор и баланс",
-        summary: `Формат: ${venueLabel}. Акцент на силу ног, кор, выносливость и стабильность верха спины. Шаги: ${stepsLabel}. ${rationaleTail}`.trim(),
-        days: days.map((d) => ({
-          ...d,
-          coach_note: d.coach_note || "Соблюдаем щадящую нагрузку на верх плеча и уверенный темп для ног и кора.",
-        })),
+        summary: `Формат: ${venueLabel}. Акцент на силу ног, кор, выносливость, стабильность верха спины и полноценные дни отдыха. Шаги: ${stepsLabel}. ${rationaleTail}`.trim(),
+        days,
       };
     }
 
@@ -943,106 +1053,137 @@ export function demoWorkoutPlan(ctx: CoachContext): WorkoutPlanPayload {
             : ["home_bench_dips", "glute_bridge_gentle", "scapula_squeeze", "heel_raise_support"]
       : ["gym_bulgarian_split_squat", "gym_face_pull", "gym_arms_superset", "gym_chest_press_machine"];
 
+    const buildStrengthDay = (variant: 0 | 1 | 2 | 3, date: string, weekday: string, dayIdx: number): WorkoutDayPlan => {
+      const targetCount = pace === "steady" ? 4 : 3;
+      const pool =
+        variant === 0
+          ? trainingFocus === "glutes_legs"
+            ? athLowerPool
+            : athUpperPool
+          : variant === 1
+            ? trainingFocus === "glutes_legs"
+              ? athUpperPool
+              : athLowerPool
+            : variant === 2
+              ? athFullPool
+              : trainingFocus === "glutes_legs"
+                ? athLowerPool
+                : athUpperPool;
+      const focus =
+        variant === 0
+          ? trainingFocus === "glutes_legs"
+            ? "Ягодицы и ноги дома"
+            : trainingFocus === "back_posture"
+              ? "Спина и осанка"
+              : "Сила верха тела"
+          : variant === 1
+            ? trainingFocus === "glutes_legs"
+              ? "Верх тела и осанка"
+              : trainingFocus === "core_fatloss"
+                ? "Кор, ноги и темп"
+                : "Сила ног и кор"
+            : variant === 2
+              ? trainingFocus === "chest_arms"
+                ? "Руки, грудь и тонус"
+                : "Всё тело и прогрессия"
+              : "Акцент на фокус и прогрессию";
+      const coachNote =
+        variant === 0
+          ? "Задаём рабочий ритм в начале недели с полным контролем техники."
+          : variant === 1
+            ? "Балансируем неделю работой на кор и опорную силу ног."
+            : variant === 2
+              ? "Закрепляем целевой фокус недели умеренным рабочим объёмом."
+              : "Четвёртая силовая сессия недели для уверенного прогресса.";
+      const sessions: WorkoutSession[] = [];
+      for (let s = 0; s < targetCount; s++) {
+        const ex = pickPreferred([...pool, ...athFullPool], "strength", strengthVenue);
+        sessions.push(sessionFromExercise(ex, `ath-d${dayIdx}-${s + 1}`, dayIdx, "Запас 1-2 повтора, контролируй технику и выдох."));
+      }
+      return { date, weekday, focus, coach_note: coachNote, sessions };
+    };
+
+    const buildWalkMobilityDay = (date: string, weekday: string, dayIdx: number, cardioFirst = false): WorkoutDayPlan => {
+      const mobEx = pickPreferred([cardioFirst ? "thoracic_open_wall" : "mobility_ankle_hip"], "mobility", strengthVenue);
+      const cardioSessions =
+        cardioFirst && !isHomeOnly
+          ? [sessionFromExercise(pickPreferred(["cardio_brisk_intervals"], "cardio", strengthVenue), `cardio-${dayIdx}`, dayIdx, "Управляемые интервалы бодрой ходьбы.")]
+          : buildFocusedWalk(dayIdx, "Сфокусированное активное восстановление между силовыми.");
+      return {
+        date,
+        weekday,
+        focus: cardioFirst ? "Кардио и подвижность" : "Шаги и подвижность",
+        coach_note: cardioFirst
+          ? "Поддерживаем аэробный расход энергии и раскрываем грудной отдел."
+          : "Восстановительный шаг и мягкая мобильность для кровотока и лёгкости.",
+        sessions: [...cardioSessions, sessionFromExercise(mobEx, `mob-${dayIdx}`, dayIdx, "Спокойная контролируемая амплитуда.")],
+      };
+    };
+
+    const days: WorkoutDayPlan[] = [];
     for (let i = 0; i < 7; i++) {
       const date = addDaysIso(ctx.weekStart, i);
       const weekday = weekdayLabel(date);
-      if (i === 0) {
-        const monPool = trainingFocus === "glutes_legs" ? athLowerPool : athUpperPool;
-        const ex1 = pickPreferred(monPool, "strength", strengthVenue);
-        const ex2 = pickPreferred(monPool, "strength", strengthVenue);
-        const ex3 = pickPreferred(monPool, "strength", strengthVenue);
-        days.push({
-          date,
-          weekday,
-          focus: trainingFocus === "glutes_legs" ? "Ягодицы и ноги дома" : trainingFocus === "back_posture" ? "Спина и осанка" : "Сила верха тела",
-          coach_note:
-            trainingFocus === "glutes_legs"
-              ? "Задаём тонус ягодицам и бедрам в начале недели с полным контролем техники."
-              : "Укрепляем верх тела и осанку без перегрузки поясницы.",
-          sessions: [
-            sessionFromExercise(ex1, "ath-up-1", i, "Запас 1-2 повтора, контролируй технику."),
-            sessionFromExercise(ex2, "ath-up-2", i, "Начинай движение с контроля корпуса и лопаток."),
-            sessionFromExercise(ex3, "ath-up-3", i, "Ровный выдох на усилии, пауза 75-90 с."),
-          ],
-        });
-      } else if (i === 1) {
-        const mobEx = pickPreferred(["mobility_ankle_hip"], "mobility", strengthVenue);
-        days.push({
-          date,
-          weekday,
-          focus: "Шаги и подвижность",
-          coach_note: "Восстановительный шаг и мягкая мобильность для кровотока и лёгкости.",
-          sessions: [
-            ...buildWalks(i, true, "Активное восстановление между силовыми днями."),
-            sessionFromExercise(mobEx, "mob-tue", i, "Раскрой голеностоп и тазобедренные суставы."),
-          ],
-        });
-      } else if (i === 2) {
-        const wedPool = trainingFocus === "glutes_legs" ? athUpperPool : athLowerPool;
-        const ex1 = pickPreferred(wedPool, "strength", strengthVenue);
-        const ex2 = pickPreferred(wedPool, "strength", strengthVenue);
-        const ex3 = pickPreferred(["core_deadbug_controlled", ...wedPool], "strength", strengthVenue);
-        days.push({
-          date,
-          weekday,
-          focus: trainingFocus === "glutes_legs" ? "Верх тела и осанка" : trainingFocus === "core_fatloss" ? "Кор, ноги и темп" : "Сила ног и кор",
-          coach_note: "Балансируем неделю работой на кор и опорную силу ног.",
-          sessions: [
-            sessionFromExercise(ex1, "ath-low-1", i, "Стабильная стопа и ровная спина."),
-            sessionFromExercise(ex2, "ath-low-2", i, "Плавная негативная фаза 3 секунды."),
-            sessionFromExercise(ex3, "ath-low-3", i, "Плотный контроль корпуса без прогиба."),
-          ],
-        });
-      } else if (i === 3) {
-        const mobEx = pickPreferred(["thoracic_open_wall"], "mobility", strengthVenue);
-        const cardioSessions = isHomeOnly
-          ? buildWalks(i, true, "Поддерживающий шаг для выносливости.")
-          : [sessionFromExercise(pickPreferred(["cardio_brisk_intervals"], "cardio", strengthVenue), "cardio-thu", i, "Управляемые интервалы бодрой ходьбы.")];
-        days.push({
-          date,
-          weekday,
-          focus: "Кардио и подвижность",
-          coach_note: "Поддерживаем аэробный расход энергии и раскрываем грудной отдел.",
-          sessions: [...cardioSessions, sessionFromExercise(mobEx, "mob-thu", i, "Сними напряжение с грудного отдела.")],
-        });
-      } else if (i === 4) {
-        const ex1 = pickPreferred(athFullPool, "strength", strengthVenue);
-        const ex2 = pickPreferred(athFullPool, "strength", strengthVenue);
-        const ex3 = pickPreferred(athFullPool, "strength", strengthVenue);
-        days.push({
-          date,
-          weekday,
-          focus: trainingFocus === "chest_arms" ? "Руки, грудь и тонус" : "Всё тело и прогрессия",
-          coach_note: "Закрепляем целевой фокус недели умеренным рабочим объёмом.",
-          sessions: [
-            sessionFromExercise(ex1, "ath-fb-1", i, "Рабочий вес с чёткой амплитудой."),
-            sessionFromExercise(ex2, "ath-fb-2", i, "Контроль лопаток и плечевого пояса."),
-            sessionFromExercise(ex3, "ath-fb-3", i, "Ровный ритм, без рывков корпусом."),
-          ],
-        });
-      } else if (i === 5) {
-        days.push({
-          date,
-          weekday,
-          focus: "Прогулка и ритм шагов",
-          coach_note: "Спокойный добор недельной активности на свежем воздухе или в комфортном ритме.",
-          sessions: buildWalks(i, false, "Свободная прогулка для восстановления и расхода энергии."),
-        });
+      if (pace === "steady") {
+        if (ctx.isLateEvening) {
+          if (i === 0) days.push(restDay(date, weekday, "Вечерний отдых и восстановление", lateEveningRestNote));
+          else if (i === 1) days.push(buildStrengthDay(0, date, weekday, i));
+          else if (i === 2) days.push(buildStrengthDay(1, date, weekday, i));
+          else if (i === 3) days.push(buildWalkMobilityDay(date, weekday, i, true));
+          else if (i === 4) days.push(restDay(date, weekday));
+          else if (i === 5) days.push(buildStrengthDay(2, date, weekday, i));
+          else days.push(buildStrengthDay(3, date, weekday, i));
+        } else {
+          if (i === 0) days.push(buildStrengthDay(0, date, weekday, i));
+          else if (i === 1) days.push(buildWalkMobilityDay(date, weekday, i, true));
+          else if (i === 2) days.push(buildStrengthDay(1, date, weekday, i));
+          else if (i === 3) days.push(restDay(date, weekday));
+          else if (i === 4) days.push(buildStrengthDay(2, date, weekday, i));
+          else if (i === 5) days.push(buildStrengthDay(3, date, weekday, i));
+          else days.push(restDay(date, weekday));
+        }
+      } else if (pace === "gentle") {
+        if (ctx.isLateEvening) {
+          if (i === 0) days.push(restDay(date, weekday, "Вечерний отдых и восстановление", lateEveningRestNote));
+          else if (i === 1) days.push(buildStrengthDay(0, date, weekday, i));
+          else if (i === 2) days.push(buildWalkMobilityDay(date, weekday, i, false));
+          else if (i === 3) days.push(buildStrengthDay(1, date, weekday, i));
+          else if (i === 4) days.push(restDay(date, weekday));
+          else if (i === 5) days.push(buildWalkMobilityDay(date, weekday, i, false));
+          else days.push(restDay(date, weekday));
+        } else {
+          if (i === 0) days.push(buildStrengthDay(0, date, weekday, i));
+          else if (i === 1) days.push(buildWalkMobilityDay(date, weekday, i, false));
+          else if (i === 2) days.push(buildStrengthDay(1, date, weekday, i));
+          else if (i === 3) days.push(restDay(date, weekday));
+          else if (i === 4) days.push(buildWalkMobilityDay(date, weekday, i, false));
+          else if (i === 5) days.push(buildStrengthDay(2, date, weekday, i));
+          else days.push(restDay(date, weekday));
+        }
       } else {
-        const recEx = pickPreferred(["breath_box_calm", "breath_exhale_long"], "recovery", "home");
-        days.push({
-          date,
-          weekday,
-          focus: "Восстановление",
-          coach_note: "Снижаем стресс и восстанавливаем дыхательный ритм перед новой неделей.",
-          sessions: [sessionFromExercise(recEx, "rec-sun", i, "Отдых и спокойное дыхание перед новой неделей.")],
-        });
+        if (ctx.isLateEvening) {
+          if (i === 0) days.push(restDay(date, weekday, "Вечерний отдых и восстановление", lateEveningRestNote));
+          else if (i === 1) days.push(buildStrengthDay(0, date, weekday, i));
+          else if (i === 2) days.push(buildWalkMobilityDay(date, weekday, i, false));
+          else if (i === 3) days.push(buildStrengthDay(1, date, weekday, i));
+          else if (i === 4) days.push(buildWalkMobilityDay(date, weekday, i, true));
+          else if (i === 5) days.push(buildStrengthDay(2, date, weekday, i));
+          else days.push(restDay(date, weekday));
+        } else {
+          if (i === 0) days.push(buildStrengthDay(0, date, weekday, i));
+          else if (i === 1) days.push(buildWalkMobilityDay(date, weekday, i, false));
+          else if (i === 2) days.push(buildStrengthDay(1, date, weekday, i));
+          else if (i === 3) days.push(buildWalkMobilityDay(date, weekday, i, true));
+          else if (i === 4) days.push(buildStrengthDay(2, date, weekday, i));
+          else days.push(restDay(date, weekday));
+        }
       }
     }
+    const paceLabelRu = pace === "steady" ? "4 силовых дня, 1 кардио и 2 дня отдыха" : pace === "gentle" ? "короткие силовые, прогулки и 2 дня отдыха" : "3 силовых дня через день, шаги и 2 дня отдыха";
     return {
       week_start: ctx.weekStart,
       title: "Силовая неделя и прогрессия",
-      summary: `Формат: ${venueLabel}. Три силовых дня (пн, ср, пт) с прогрессией, между ними подвижность, кардио и шаги ${stepsLabel}. ${rationaleTail}`.trim(),
+      summary: `Формат: ${venueLabel}. ${paceLabelRu}, шаги ${stepsLabel}. ${rationaleTail}`.trim(),
       days,
     };
   }
@@ -1054,7 +1195,19 @@ export function demoWorkoutPlan(ctx: CoachContext): WorkoutPlanPayload {
     const focus = DAY_FOCUS_POOL[i % DAY_FOCUS_POOL.length];
 
     if (walkingOnly) {
-      const walkEx = i === 6 ? pick("recovery", venue) : pick("walk", venue);
+      const isWalkRest = ctx.isLateEvening ? i === 0 || i === 4 : i === 3 || i === 6;
+      if (isWalkRest) {
+        days.push(
+          restDay(
+            date,
+            weekday,
+            ctx.isLateEvening && i === 0 ? "Вечерний отдых и восстановление" : "День полного отдыха",
+            ctx.isLateEvening && i === 0 ? lateEveningRestNote : "День без обязательных прогулок: спокойный отдых, сон и вода.",
+          ),
+        );
+        continue;
+      }
+      const walkEx = pick("walk", venue);
       if (walkEx.kind === "walk") {
         const blocks = splitWalkBlocks(ctx.stepsGoalMin, { gentle: gentleMedical, flare: recoveryMode, hasOtherWorkout: false });
         const sessions = buildDayWalkSessions(walkEx, i, blocks, `${coolNote} ${pauseNote}`.trim());
@@ -1065,23 +1218,55 @@ export function demoWorkoutPlan(ctx: CoachContext): WorkoutPlanPayload {
       continue;
     }
 
-    if (recoveryMode && (i === 0 || i === 3 || i === 6)) {
-      const recEx = pick("recovery", "home");
+    if (recoveryMode) {
+      const isFlareRest = ctx.isLateEvening ? i === 0 || i === 3 || i === 6 : i === 2 || i === 4 || i === 6;
+      if (isFlareRest) {
+        days.push(
+          restDay(
+            date,
+            weekday,
+            ctx.isLateEvening && i === 0 ? "Вечерний отдых и восстановление" : "День полного отдыха",
+            ctx.isLateEvening && i === 0
+              ? lateEveningRestNote
+              : "Бережный день полного отдыха: сон, тепло/прохлада по самочувствию и вода без нагрузки.",
+          ),
+        );
+        continue;
+      }
       const walkEx = pick("walk", venue);
-      const blocks = splitWalkBlocks(ctx.stepsGoalMin, { gentle: true, flare: true, hasOtherWorkout: true });
+      const mobEx = pick("mobility", venue);
+      const gentleWalkMin = 20;
       days.push({
         date,
         weekday,
-        focus: i === 6 ? "Спокойное восстановление" : "Бережный день",
-        sessions: [
-          sessionFromExercise(recEx, `rec-${i}`, i, `${pauseNote} ${coolNote}`.trim()),
-          ...buildDayWalkSessions(walkEx, i, blocks, `${coolNote} ${pauseNote}`.trim()),
-        ],
+        focus: i % 2 === 0 ? "Мягкая прогулка" : "Подвижность и бережный шаг",
+        coach_note: "Щадящая активность 15-25 мин без спешки и перегруза.",
+        sessions:
+          i === 1 || i === 5
+            ? [
+                sessionFromExercise(walkEx, `flare-walk-${i}`, i, `${coolNote} ${pauseNote}`.trim(), gentleWalkMin),
+                sessionFromExercise(mobEx, `flare-mob-${i}`, i, `${pauseNote} ${coolNote}`.trim(), 10),
+              ]
+            : [sessionFromExercise(walkEx, `flare-walk-${i}`, i, `${coolNote} ${pauseNote}`.trim(), gentleWalkMin)],
       });
       continue;
     }
 
-    if (i === 1 || i === 4) {
+    const isGentleRest = ctx.isLateEvening ? i === 0 || i === 4 : i === 3 || i === 6;
+    if (isGentleRest) {
+      days.push(
+        restDay(
+          date,
+          weekday,
+          ctx.isLateEvening && i === 0 ? "Вечерний отдых и восстановление" : "День полного отдыха",
+          ctx.isLateEvening && i === 0 ? lateEveningRestNote : undefined,
+        ),
+      );
+      continue;
+    }
+
+    const isStrengthDay = ctx.isLateEvening ? i === 1 || i === 5 : i === 1 || i === 4;
+    if (isStrengthDay) {
       const walkEx = pick("walk", venue);
       const strengthEx = pick("strength", venue);
       const blocks = splitWalkBlocks(ctx.stepsGoalMin, { gentle: gentleMedical, flare: recoveryMode, hasOtherWorkout: true });
@@ -1101,23 +1286,7 @@ export function demoWorkoutPlan(ctx: CoachContext): WorkoutPlanPayload {
       continue;
     }
 
-    if (i === 3) {
-      const mobEx = pick("mobility", venue);
-      const walkEx = pick("walk", venue);
-      const blocks = splitWalkBlocks(ctx.stepsGoalMin, { gentle: gentleMedical, flare: recoveryMode, hasOtherWorkout: true });
-      days.push({
-        date,
-        weekday,
-        focus: "Подвижность и баланс",
-        sessions: [
-          sessionFromExercise(mobEx, `mob-${i}`, i, pauseNote),
-          ...buildDayWalkSessions(walkEx, i, blocks, `${coolNote}`.trim()),
-        ],
-      });
-      continue;
-    }
-
-    const walkEx = i === 6 ? pick("recovery", venue) : pick("walk", venue);
+    const walkEx = pick("walk", venue);
     if (walkEx.kind === "walk") {
       const blocks = splitWalkBlocks(ctx.stepsGoalMin, { gentle: gentleMedical, flare: recoveryMode, hasOtherWorkout: false });
       days.push({
@@ -1143,19 +1312,21 @@ export function demoWorkoutPlan(ctx: CoachContext): WorkoutPlanPayload {
       : "Сбалансированная неделя движения";
 
   const summary = walkingOnly
-    ? `Формат: ${venueLabel}. План только на ходьбу блоками по 15-30 мин, без силовых и зала. Ориентир дня с бытовыми шагами: ${stepsLabel}. ${rationaleTail}`.trim()
-    : `Формат: ${venueLabel}. Дневная цель с бытовыми шагами: ${stepsLabel}. Прогулки разбиты на комфортные блоки. ${rationaleTail}`.trim();
+    ? `Формат: ${venueLabel}. План на прогулки блоками по 15-30 мин и полноценные дни отдыха, без силовых и зала. Ориентир дня с бытовыми шагами: ${stepsLabel}. ${rationaleTail}`.trim()
+    : recoveryMode
+      ? `Формат: ${venueLabel}. Щадящий режим: короткие прогулки 15-25 мин и 3 дня полного отдыха. Ориентир шагов: ${stepsLabel}. ${rationaleTail}`.trim()
+      : `Формат: ${venueLabel}. Дневная цель с бытовыми шагами: ${stepsLabel}. Мягкая нагрузка и 2 дня полного отдыха. ${rationaleTail}`.trim();
 
   return {
     week_start: ctx.weekStart,
     title,
     summary,
-    days: days.map((d, idx) => ({
+    days: days.map((d) => ({
       ...d,
       coach_note:
         d.coach_note ||
-        (idx === 6
-          ? "День спокойного восстановления и выравнивания дыхания."
+        (d.is_rest
+          ? "Полный отдых от тренировок: фокус на сон, воду и восстановление."
           : walkingOnly
             ? "Набираем шаги комфортными прогулочными блоками без спешки."
             : "Поддерживаем регулярность движения без лишней перегрузки."),
@@ -1186,6 +1357,17 @@ export function enforcePlanConstraints(plan: WorkoutPlanPayload, ctx: CoachConte
 
   const usedIds = new Set<string>();
   const days = plan.days.map((day, dayIndex) => {
+    if (day.is_rest) {
+      return {
+        ...day,
+        is_rest: true,
+        weekday: sanitizeRussianText(day.weekday || weekdayLabel(day.date)),
+        focus: sanitizeRussianText(day.focus || "День полного отдыха"),
+        coach_note: day.coach_note ? sanitizeRussianText(day.coach_note) : null,
+        sessions: [],
+      };
+    }
+
     let stripped = false;
     let sessions: WorkoutSession[] = [];
 
@@ -1312,36 +1494,100 @@ export function parseWorkoutPlan(raw: unknown, weekStart: string, ctx?: CoachCon
     const row = (day ?? {}) as Record<string, unknown>;
     const date = typeof row.date === "string" && /^\d{4}-\d{2}-\d{2}$/.test(row.date) ? row.date : addDaysIso(weekStart, index);
     const sessionsRaw = Array.isArray(row.sessions) ? row.sessions : [];
+    const focusRaw = typeof row.focus === "string" ? row.focus.trim() : "";
+    const isRest =
+      row.is_rest === true ||
+      (row.is_rest !== false && sessionsRaw.length === 0 && /отдых|выходн/i.test(focusRaw));
+    if (isRest) {
+      return {
+        date,
+        weekday: sanitizeRussianText(String(row.weekday || weekdayLabel(date))),
+        focus: sanitizeRussianText(focusRaw || "День полного отдыха"),
+        coach_note:
+          typeof row.coach_note === "string" && row.coach_note.trim()
+            ? sanitizeRussianText(row.coach_note.trim())
+            : "Полный отдых от тренировок: фокус на сон, воду и восстановление.",
+        is_rest: true,
+        sessions: [],
+      };
+    }
     const sessions: WorkoutSession[] = sessionsRaw.map((s, sIndex) => {
       const item = (s ?? {}) as Record<string, unknown>;
+      const compactId = typeof item.id === "string" ? item.id.trim() : "";
+      const legacyExId = typeof item.exercise_id === "string" ? item.exercise_id.trim() : "";
+      const matchedEx = findExerciseById(legacyExId) || findExerciseById(compactId);
+      const rawKey = typeof item.key === "string" && item.key.trim() ? item.key.trim() : `s${sIndex + 1}`;
+      const durationMin = Math.max(
+        5,
+        Math.round(Number(item.min ?? item.duration_min) || matchedEx?.defaultDurationMin || 25),
+      );
+      const whyRaw =
+        typeof item.why === "string"
+          ? item.why.trim()
+          : typeof item.notes === "string"
+            ? item.notes.trim()
+            : "";
+
+      if (matchedEx) {
+        const baseParams = `${matchedEx.params.sets}, ${matchedEx.params.reps}.`;
+        const notes = sanitizeRussianText(whyRaw ? `${baseParams} ${whyRaw}` : baseParams).slice(0, 240);
+        return {
+          id: `d${index}-${rawKey}`,
+          key: rawKey,
+          exercise_id: matchedEx.id,
+          title: sanitizeRussianText(matchedEx.title),
+          kind: matchedEx.kind,
+          duration_min: durationMin,
+          notes,
+          steps_hint: matchedEx.kind === "walk" ? walkStepsRange(durationMin).label : null,
+          venue: matchedEx.venues[0] ?? null,
+          breathing_plan: matchedEx.breathingPlan ?? null,
+        };
+      }
+
       const kind = String(item.kind || "walk") as WorkoutKind;
+      const safeKind: WorkoutKind = ["walk", "strength", "mobility", "recovery", "cardio"].includes(kind) ? kind : "walk";
       return {
-        id: `d${index}-${String(item.key || `s${sIndex + 1}`)}`,
-        key: String(item.key || `s${sIndex + 1}`),
-        exercise_id: typeof item.exercise_id === "string" ? item.exercise_id : null,
+        id: `d${index}-${rawKey}`,
+        key: rawKey,
+        exercise_id: legacyExId || compactId || null,
         title: sanitizeRussianText(String(item.title || "Прогулка")),
-        kind: ["walk", "strength", "mobility", "recovery", "cardio"].includes(kind) ? kind : "walk",
-        duration_min: Math.max(5, Number(item.duration_min) || 25),
-        notes: sanitizeRussianText(String(item.notes || "")),
+        kind: safeKind,
+        duration_min: durationMin,
+        notes: sanitizeRussianText(whyRaw),
+        steps_hint: safeKind === "walk" ? walkStepsRange(durationMin).label : null,
       };
     });
     return {
       date,
       weekday: sanitizeRussianText(String(row.weekday || weekdayLabel(date))),
-      focus: sanitizeRussianText(String(row.focus || DAY_FOCUS_POOL[index % DAY_FOCUS_POOL.length])),
+      focus: sanitizeRussianText(focusRaw || DAY_FOCUS_POOL[index % DAY_FOCUS_POOL.length]),
       coach_note: typeof row.coach_note === "string" && row.coach_note.trim() ? sanitizeRussianText(row.coach_note.trim()) : null,
+      is_rest: false,
       sessions: sessions.length ? sessions : [sessionFromExercise(findExerciseById("walk_calm_30")!, `walk-${index}`, index)],
     };
   });
   while (days.length < 7) {
     const idx = days.length;
     const date = addDaysIso(weekStart, idx);
-    days.push({
-      date,
-      weekday: weekdayLabel(date),
-      focus: DAY_FOCUS_POOL[idx % DAY_FOCUS_POOL.length],
-      sessions: [sessionFromExercise(findExerciseById("walk_calm_30")!, `walk-${idx}`, idx)],
-    });
+    if (idx === 6) {
+      days.push({
+        date,
+        weekday: weekdayLabel(date),
+        focus: "День полного отдыха",
+        coach_note: "Полный отдых от тренировок: фокус на сон, воду и восстановление.",
+        is_rest: true,
+        sessions: [],
+      });
+    } else {
+      days.push({
+        date,
+        weekday: weekdayLabel(date),
+        focus: DAY_FOCUS_POOL[idx % DAY_FOCUS_POOL.length],
+        is_rest: false,
+        sessions: [sessionFromExercise(findExerciseById("walk_calm_30")!, `walk-${idx}`, idx)],
+      });
+    }
   }
   const parsed: WorkoutPlanPayload = {
     week_start: weekStart,

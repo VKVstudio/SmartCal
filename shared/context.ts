@@ -193,6 +193,7 @@ export interface WorkoutPlannerContextInput {
   recoveryMetrics?: string;
   cycleNote?: string;
   sex?: Sex | null;
+  isLateEvening?: boolean;
   safeExerciseIds?: string[];
   safeExercises?: Array<{
     id: string;
@@ -252,7 +253,10 @@ export function buildWorkoutPlannerPrompt(input: WorkoutPlannerContextInput): st
   if (input.avgWaterMl7d != null) avg7dParts.push(`вода ${Math.round(input.avgWaterMl7d)} мл`);
 
   const lines = [
-    `Неделя с ${input.weekStart}.`,
+    `7-дневный план начиная с ${input.weekStart}.`,
+    input.isLateEvening
+      ? `Время старта плана (isLateEvening): поздний вечер — день 0 (${input.weekStart}) сделай лёгким вечерним отдыхом или мягкой разминкой ("is_rest": true, "sessions": [] или 10-15 мин разгрузка), а первую полноценную силовую поставь на завтра (день 1).`
+      : "",
     `Цель: ${GOAL_LABEL[input.goalMode] || GOAL_LABEL.maintain}.`,
     input.goalDetail ? `Конкретная цель пользователя: ${input.goalDetail}.` : "",
     `Фокус тела / цель тренировок: ${TRAINING_FOCUS_LABEL[focusKey] || focusKey}.`,

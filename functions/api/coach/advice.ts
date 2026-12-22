@@ -1,4 +1,4 @@
-import { demoCoachAdvice, mondayOf, needsRecovery, type CoachContext } from "../../../shared/coach";
+import { demoCoachAdvice, needsRecovery, type CoachContext } from "../../../shared/coach";
 import { buildDayCoachPrompt } from "../../../shared/context";
 import { computeCycleStatus } from "../../../shared/cycle";
 import { suggestTopUps } from "../../../shared/foods";
@@ -62,7 +62,7 @@ export const onRequestPost = withUser(async ({ request, env, user }) => {
   const summary = await getSummary(env.DB, user.id, date);
   const checkin = await getCheckin(env.DB, user.id, date);
   const profile = await getHealthProfile(env.DB, user.id);
-  const plan = settings.module_workouts ? await getWorkoutPlan(env.DB, user.id, mondayOf(date), today) : null;
+  const plan = settings.module_workouts ? await getWorkoutPlan(env.DB, user.id, date, today) : null;
   const todayDayIndex = plan?.days.findIndex((d) => d.date === date) ?? -1;
   const todayPlan = todayDayIndex >= 0 && plan ? plan.days[todayDayIndex] : undefined;
   const todayLogs = (plan?.logs || []).filter((l) => l.date === date);
@@ -73,13 +73,15 @@ export const onRequestPost = withUser(async ({ request, env, user }) => {
   const workoutToday = !settings.module_workouts
     ? "модуль тренировок выключен"
     : todayPlan
-      ? `${todayPlan.focus}: ${todayPlan.sessions
-          .map((s) => {
-            const itemId = s.id || `d${todayDayIndex}-${s.key}`;
-            const isDone = doneKeys.has(s.key) || doneItemIds.has(itemId);
-            return `${s.title} (${isDone ? "сделано" : "в плане"})`;
-          })
-          .join(", ")}`
+      ? todayPlan.is_rest || todayPlan.sessions.length === 0
+        ? `${todayPlan.focus || "День полного отдыха"} (отдых и восстановление)`
+        : `${todayPlan.focus}: ${todayPlan.sessions
+            .map((s) => {
+              const itemId = s.id || `d${todayDayIndex}-${s.key}`;
+              const isDone = doneKeys.has(s.key) || doneItemIds.has(itemId);
+              return `${s.title} (${isDone ? "сделано" : "в плане"})`;
+            })
+            .join(", ")}`
       : "план ещё не собран";
   const medicalFlagsRaw = settings.module_medical ? await medicalFlagsSummary(env.DB, user.id) : "";
   const injuriesText = profile.injuries || "";
@@ -201,7 +203,7 @@ export const onRequestPost = withUser(async ({ request, env, user }) => {
     allergies: string;
   } = {
     displayName: user.display_name,
-    weekStart: mondayOf(date),
+    weekStart: date,
     kcalTarget: summary.targets.kcal,
     proteinTarget: summary.targets.protein_g,
     avgKcal: summary.eaten.kcal,

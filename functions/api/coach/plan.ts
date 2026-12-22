@@ -1,7 +1,6 @@
 import {
   demoWorkoutPlan,
   enforcePlanConstraints,
-  mondayOf,
   parseWorkoutPlan,
   type CoachContext,
 } from "../../../shared/coach";
@@ -33,22 +32,37 @@ import {
 export const onRequestGet = withUser(async ({ env, user }) => {
   const settings = await getSettings(env.DB, user.id);
   const today = await userToday(env.DB, user.id, env.APP_TIMEZONE || "Asia/Yerevan");
-  const weekStart = mondayOf(today);
+  const planStart = today;
   if (!settings.module_workouts) {
-    return json({ plan: null, week_start: weekStart, today, disabled: true, day_override: null });
+    return json({ plan: null, week_start: planStart, today, disabled: true, day_override: null });
   }
   const dayOverride = await env.DB.prepare("SELECT venue_override, reason FROM workout_day_overrides WHERE user_id = ? AND date = ?")
     .bind(user.id, today)
     .first<{ venue_override: string; reason: string }>()
     .catch(() => null);
+  const plan = await getWorkoutPlan(env.DB, user.id, planStart, today);
   return json({
-    plan: await getWorkoutPlan(env.DB, user.id, weekStart, today),
-    week_start: weekStart,
+    plan,
+    week_start: plan?.week_start ?? planStart,
     today,
     disabled: false,
     day_override: dayOverride,
   });
 });
+
+function currentHourInZone(timeZone: string): number {
+  try {
+    const hourStr = new Intl.DateTimeFormat("en-US", {
+      timeZone,
+      hour: "2-digit",
+      hour12: false,
+    }).format(new Date());
+    const parsed = Number(hourStr);
+    return Number.isFinite(parsed) ? parsed % 24 : 12;
+  } catch {
+    return 12;
+  }
+}
 
 export const onRequestPost = withUser(async ({ env, user }) => {
   const settings = await getSettings(env.DB, user.id);
@@ -58,8 +72,10 @@ export const onRequestPost = withUser(async ({ env, user }) => {
   }
 
   const today = await userToday(env.DB, user.id, env.APP_TIMEZONE || "Asia/Yerevan");
-  const weekStart = mondayOf(today);
-  const ctx = await buildContext(env.DB, user.id, user.display_name, today, weekStart);
+  const planStart = today;
+  const currentHour = currentHourInZone(settings.timezone || "Asia/Yerevan");
+  const isLateEvening = currentHour >= 20;
+  const ctx = await buildContext(env.DB, user.id, user.display_name, today, planStart, isLateEvening);
   const safeExercises = filterSafeExercises(ctx.medicalGuidance?.flags, ctx.venue || settings.training_venue);
 
   let plan = demoWorkoutPlan(ctx);
@@ -78,7 +94,7 @@ export const onRequestPost = withUser(async ({ env, user }) => {
         goalNote: settings.goal_note,
       });
       const userPrompt = buildWorkoutPlannerPrompt({
-        weekStart,
+        weekStart: planStart,
         goalMode: settings.goal_mode,
         goalDetail,
         healthState: settings.health_state,
@@ -105,6 +121,7 @@ export const onRequestPost = withUser(async ({ env, user }) => {
         recoveryMetrics: ctx.recoveryMetrics,
         cycleNote: ctx.cyclePhaseLabel,
         sex: user.sex,
+        isLateEvening,
         safeExerciseIds: safeExercises.map((e) => e.id),
         safeExercises: safeExercises.map((e) => ({
           id: e.id,
@@ -122,13 +139,13 @@ export const onRequestPost = withUser(async ({ env, user }) => {
         {
           task: "text",
           temperature: 0.3,
-          maxTokens: 3200,
+          maxTokens: 2000,
           reasoningEffort: "none",
-          timeoutMs: 22_000,
-          totalBudgetMs: 50_000,
+          timeoutMs: 28_000,
+          totalBudgetMs: 55_000,
         },
       );
-      plan = parseWorkoutPlan(completion.json, weekStart, ctx);
+      plan = parseWorkoutPlan(completion.json, planStart, ctx);
       model = completion.model;
       demo = false;
     } catch (err) {
@@ -151,6 +168,7 @@ async function buildContext(
   displayName: string,
   today: string,
   weekStart: string,
+  isLateEvening = false,
 ): Promise<
   CoachContext & {
     fatTarget: number;
@@ -311,5 +329,6 @@ async function buildContext(
     trainingFocus: profile.training_focus || "full_body",
     weatherSummary,
     recoveryMetrics,
+    isLateEvening,
   };
 }

@@ -311,6 +311,7 @@ export interface WorkoutDayPlan {
   weekday: string;
   focus: string;
   coach_note?: string | null;
+  is_rest?: boolean;
   sessions: WorkoutSession[];
 }
 

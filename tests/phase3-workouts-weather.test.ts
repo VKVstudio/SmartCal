@@ -453,4 +453,144 @@ describe("phase 3 deterministic safe workouts and weather", () => {
     expect(prompt).toContain("Погода: 12 °C, ясно");
     expect(prompt).toContain("Данные трекера");
   });
+
+  it("hydrates compact Qwen4 {id, min, why} schema and preserves genuine rest days", () => {
+    const ctx: CoachContext = {
+      ...makeCtx("", "calm"),
+      venue: "gym",
+      weekStart: "2026-12-22",
+      profile: { ...baseProfile, equipment: "gym", fitness_level: "intermediate", preferred_pace: "steady" },
+    };
+    const compactPayload = {
+      title: "Компактный сплит",
+      summary: "4 силовых дня и 2 дня отдыха под питание и восстановление.",
+      days: [
+        {
+          date: "2026-12-22",
+          focus: "Ягодицы и задняя цепь",
+          coach_note: "Работаем через пятки без перегруза поясницы.",
+          is_rest: false,
+          sessions: [
+            { id: "gym_hip_thrust", min: 14, why: "Прицельный акцент на ягодичные" },
+            { id: "walk_treadmill_25", min: 25, why: "Спокойная заминка после силовой" },
+          ],
+        },
+        {
+          date: "2026-12-23",
+          focus: "День полного отдыха",
+          coach_note: "Сон 8 часов и вода по норме.",
+          is_rest: true,
+          sessions: [],
+        },
+        {
+          date: "2026-12-24",
+          focus: "Восстановление и дыхание",
+          coach_note: "Спокойная перезагрузка нервной системы.",
+          is_rest: false,
+          sessions: [{ id: "breath_box_calm", min: 5, why: "Снижаем стресс вечером" }],
+        },
+      ],
+    };
+
+    const parsed = parseWorkoutPlan(compactPayload, "2026-12-22", ctx);
+    expect(parsed.week_start).toBe("2026-12-22");
+    expect(parsed.days).toHaveLength(7);
+
+    // Compact session hydration
+    const first = parsed.days[0].sessions[0];
+    expect(first.exercise_id).toBe("gym_hip_thrust");
+    expect(first.title).toBe("Ягодичный мост со штангой или в тренажёре");
+    expect(first.kind).toBe("strength");
+    expect(first.duration_min).toBe(14);
+    expect(first.notes).toContain("Прицельный акцент на ягодичные");
+    expect(first.venue).toBe("gym");
+
+    const walk = parsed.days[0].sessions[1];
+    expect(walk.steps_hint).toBe(walkStepsRange(25).label);
+
+    const breath = parsed.days[2].sessions[0];
+    expect(breath.breathing_plan?.total_sec).toBe(180);
+
+    // Genuine rest day preserved without walk_calm_30 injection
+    expect(parsed.days[1].is_rest).toBe(true);
+    expect(parsed.days[1].sessions).toEqual([]);
+    expect(parsed.days[1].coach_note).toBe("Сон 8 часов и вода по норме.");
+  });
+
+  it("supports rolling 7-day start from today, isLateEvening shift, and distinct steady vs flare splits", () => {
+    const baseGymCtx: CoachContext = {
+      ...makeCtx("", "calm"),
+      weekStart: "2026-12-22",
+      venue: "gym",
+      stepsGoalMin: 9000,
+      stepsGoalMax: 12000,
+      profile: {
+        ...baseProfile,
+        equipment: "gym",
+        fitness_level: "intermediate",
+        preferred_pace: "steady",
+      },
+    };
+
+    // Steady (На максимум): 4 strength days (6 exercises), 1 active/cardio day, 2 full rest days, no ma_hip_mobility_90_90
+    const steadyPlan = demoWorkoutPlan(baseGymCtx);
+    expect(steadyPlan.days[0].date).toBe("2026-12-22");
+    expect(steadyPlan.days[6].date).toBe("2026-12-28");
+    const steadyStrengthDays = steadyPlan.days.filter((d) => d.sessions.some((s) => s.kind === "strength"));
+    const steadyRestDays = steadyPlan.days.filter((d) => d.is_rest && d.sessions.length === 0);
+    expect(steadyStrengthDays).toHaveLength(4);
+    expect(steadyRestDays).toHaveLength(2);
+    for (const d of steadyStrengthDays) {
+      expect(d.sessions.filter((s) => s.kind === "strength")).toHaveLength(6);
+    }
+    const steadyIds = new Set(steadyPlan.days.flatMap((d) => d.sessions).map((s) => s.exercise_id));
+    expect(steadyIds.has("ma_hip_mobility_90_90")).toBe(false);
+    // Active cardio/walk days capped cleanly (no 95-min multi-block marathon)
+    for (const d of steadyPlan.days) {
+      const totalWalkMin = d.sessions.filter((s) => s.kind === "walk").reduce((acc, s) => acc + s.duration_min, 0);
+      expect(totalWalkMin).toBeLessThanOrEqual(35);
+    }
+
+    // Late evening shift: day 0 is rest, day 1 gets first full strength workout
+    const latePlan = demoWorkoutPlan({ ...baseGymCtx, isLateEvening: true });
+    expect(latePlan.days[0].is_rest).toBe(true);
+    expect(latePlan.days[0].sessions).toEqual([]);
+    expect(latePlan.days[1].sessions.filter((s) => s.kind === "strength")).toHaveLength(6);
+    expect(latePlan.days.filter((d) => d.sessions.some((s) => s.kind === "strength"))).toHaveLength(4);
+    expect(latePlan.days.filter((d) => d.is_rest && d.sessions.length === 0)).toHaveLength(2);
+
+    const latePrompt = buildWorkoutPlannerPrompt({
+      weekStart: "2026-12-22",
+      goalMode: "lose",
+      healthState: "calm",
+      venue: "gym",
+      stepsGoalMin: 9000,
+      stepsGoalMax: 12000,
+      avgKcal7d: null,
+      avgProtein7d: null,
+      avgSteps: null,
+      weightTrendKg: null,
+      checkin: null,
+      profile: baseGymCtx.profile,
+      isLateEvening: true,
+    });
+    expect(latePrompt).toContain("isLateEvening");
+
+    // Moderate (Рабочий): 3 strength days через день, 2 active days, 2 full rest days
+    const moderatePlan = demoWorkoutPlan({
+      ...baseGymCtx,
+      profile: { ...baseGymCtx.profile, preferred_pace: "moderate" },
+    });
+    expect(moderatePlan.days.filter((d) => d.sessions.some((s) => s.kind === "strength"))).toHaveLength(3);
+    expect(moderatePlan.days.filter((d) => d.is_rest && d.sessions.length === 0)).toHaveLength(2);
+
+    // Flare (Обострение): 0 strength days, gentle recovery/walks, 3 genuine rest days
+    const flarePlan = demoWorkoutPlan({
+      ...baseGymCtx,
+      healthState: "flare",
+      medicalGuidance: analyzeMedicalProfile("геморрой", "", "", "flare"),
+    });
+    expect(flarePlan.days.filter((d) => d.sessions.some((s) => s.kind === "strength"))).toHaveLength(0);
+    expect(flarePlan.days.filter((d) => d.is_rest && d.sessions.length === 0)).toHaveLength(3);
+  });
 });

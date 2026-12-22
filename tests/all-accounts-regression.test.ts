@@ -387,7 +387,8 @@ describe("regression suite for all 6 real accounts", () => {
       }),
     );
     expect(plan.days).toHaveLength(7);
-    expect(plan.days.every((d) => d.sessions.length > 0)).toBe(true);
+    expect(plan.days.some((d) => d.is_rest && d.sessions.length === 0)).toBe(true);
+    expect(plan.days.every((d) => d.is_rest || d.sessions.length > 0)).toBe(true);
 
     const bench = findExerciseById("gym_barbell_bench_press")!;
     expect(getExerciseImage(bench, "male")).toMatch(/^\/visuals\/fit-w\//);
@@ -422,12 +423,12 @@ describe("sleep sync parser (parseSleepDurationToMinutes)", () => {
 });
 
 describe("OpenRouter reasoning & HTTP 400 retry behavior", () => {
-  it("sends reasoning.effort='none' for vision and retries HTTP 400 without response_format or reasoning", async () => {
+  it("sends reasoning={enabled:false} for effort='none' and retries HTTP 400 first keeping reasoning, then bare", async () => {
     const sentBodies: Array<Record<string, unknown>> = [];
     const fetchMock = vi.fn(async (_input: RequestInfo | URL, init?: RequestInit) => {
       const body = JSON.parse(String(init?.body || "{}")) as Record<string, unknown>;
       sentBodies.push(body);
-      if (sentBodies.length === 1) {
+      if (sentBodies.length <= 2) {
         return new Response("Bad Request", { status: 400 });
       }
       return new Response(
@@ -445,12 +446,15 @@ describe("OpenRouter reasoning & HTTP 400 retry behavior", () => {
 
     expect(result.demo).toBe(false);
     expect(result.json).toEqual({ ok: true, items: [] });
-    expect(sentBodies).toHaveLength(2);
-    expect(sentBodies[0].reasoning).toEqual({ effort: "none" });
+    expect(sentBodies).toHaveLength(3);
+    expect(sentBodies[0].reasoning).toEqual({ enabled: false });
     expect(sentBodies[0].response_format).toEqual({ type: "json_object" });
     expect(sentBodies[1].model).toBe(sentBodies[0].model);
     expect("response_format" in sentBodies[1]).toBe(false);
-    expect("reasoning" in sentBodies[1]).toBe(false);
+    expect(sentBodies[1].reasoning).toEqual({ enabled: false });
+    expect(sentBodies[2].model).toBe(sentBodies[0].model);
+    expect("response_format" in sentBodies[2]).toBe(false);
+    expect("reasoning" in sentBodies[2]).toBe(false);
   });
 
   it("sends reasoning.effort='low' for text with maxTokens > 800 and retries HTTP 400 without reasoning", async () => {

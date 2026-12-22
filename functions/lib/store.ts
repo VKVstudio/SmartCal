@@ -739,7 +739,7 @@ export async function saveWorkoutPlan(
         .run();
     }
   }
-  return (await getWorkoutPlan(db, userId, normalizedPlan.week_start))!;
+  return (await getWorkoutPlan(db, userId, normalizedPlan.week_start, normalizedPlan.days[0]?.date || normalizedPlan.week_start))!;
 }
 
 export async function listWorkoutChecks(
@@ -791,17 +791,6 @@ export async function getWorkoutPlan(
   weekStart: string,
   today?: string,
 ): Promise<WorkoutPlanRecord | null> {
-  const row = await db
-    .prepare("SELECT * FROM workout_plans WHERE user_id = ? AND week_start = ?")
-    .bind(userId, weekStart)
-    .first<Record<string, unknown>>();
-  if (!row) return null;
-  const payload = JSON.parse(String(row.plan_json)) as WorkoutPlanPayload;
-  const logs = await db
-    .prepare("SELECT * FROM workout_logs WHERE user_id = ? AND plan_id = ? ORDER BY date ASC, id ASC")
-    .bind(userId, Number(row.id))
-    .all<Record<string, unknown>>();
-  const checks = await listWorkoutChecks(db, userId, weekStart);
   const settings = await getSettings(db, userId);
   const actualToday =
     today ||
@@ -811,6 +800,47 @@ export async function getWorkoutPlan(
       new Date(),
       settings.day_cutoff_min || 0,
     );
+  const rows = await db
+    .prepare("SELECT * FROM workout_plans WHERE user_id = ? ORDER BY created_at DESC, id DESC LIMIT 5")
+    .bind(userId)
+    .all<Record<string, unknown>>();
+  const candidates = rows.results ?? [];
+  let row: Record<string, unknown> | undefined;
+  let payload: WorkoutPlanPayload | undefined;
+
+  for (const candidate of candidates) {
+    try {
+      const parsed = JSON.parse(String(candidate.plan_json)) as WorkoutPlanPayload;
+      if (Array.isArray(parsed.days) && parsed.days.some((d) => d.date === actualToday)) {
+        row = candidate;
+        payload = parsed;
+        break;
+      }
+    } catch {
+      // ignore malformed plan_json
+    }
+  }
+  if (!row) {
+    for (const candidate of candidates) {
+      if (String(candidate.week_start) === weekStart) {
+        try {
+          row = candidate;
+          payload = JSON.parse(String(candidate.plan_json)) as WorkoutPlanPayload;
+          break;
+        } catch {
+          // ignore malformed plan_json
+        }
+      }
+    }
+  }
+  if (!row || !payload) return null;
+
+  const planWeekStart = payload.week_start || String(row.week_start);
+  const logs = await db
+    .prepare("SELECT * FROM workout_logs WHERE user_id = ? AND plan_id = ? ORDER BY date ASC, id ASC")
+    .bind(userId, Number(row.id))
+    .all<Record<string, unknown>>();
+  const checks = await listWorkoutChecks(db, userId, planWeekStart);
   const todayCheckin = await getCheckin(db, userId, actualToday);
   const today_adaptation = buildTodayAdaptation(todayCheckin, settings.steps_goal_min);
   return {

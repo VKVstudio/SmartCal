@@ -2172,6 +2172,31 @@ textarea.auto-resize {
   margin: -2px 0 0;
   line-height: 1.4;
 }
+.rest-day-card {
+  display: grid;
+  gap: 6px;
+  padding: 12px 14px;
+  border-radius: 14px;
+  background: var(--bg-soft);
+  border: 1px dashed var(--line-strong);
+  color: var(--ink);
+}
+.rest-day-title {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  font-size: 0.92rem;
+  color: var(--accent-strong);
+}
+.workouts-stage.venue-theme-gym .rest-day-card {
+  background: #1b2430;
+  border-color: rgba(148, 163, 184, 0.28);
+}
+.rest-day-note,
+.rest-day-recovery {
+  margin: 0;
+  line-height: 1.42;
+}
 
 .session-row {
   display: grid;

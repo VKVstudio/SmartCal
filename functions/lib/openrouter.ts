@@ -17,6 +17,10 @@ interface CompletionOptions {
   reasoningEffort?: ReasoningEffort;
 }
 
+function buildReasoningParam(reasoningEffort: ReasoningEffort): { enabled: false } | { effort: Exclude<ReasoningEffort, "none"> } {
+  return reasoningEffort === "none" ? { enabled: false } : { effort: reasoningEffort };
+}
+
 function defaultReasoningEffort(task: AiTask, maxTokens: number): ReasoningEffort {
   if (task === "text" && maxTokens > 800) return "low";
   return "none";
@@ -81,7 +85,7 @@ export async function completeJson(
       };
       const baseBody = {
         ...retryBody,
-        reasoning: { effort: reasoningEffort },
+        reasoning: buildReasoningParam(reasoningEffort),
       };
       let response = await fetchWithTimeout(
         endpointUrl,
@@ -100,14 +104,28 @@ export async function completeJson(
             {
               method: "POST",
               headers,
-              body: JSON.stringify(retryBody),
+              body: JSON.stringify(baseBody),
             },
             Math.min(perAttemptCap, retryRemaining),
           );
         }
       }
+      if (response.status === 400) {
+        const retryRemaining2 = deadline - Date.now();
+        if (retryRemaining2 >= 3_000) {
+          response = await fetchWithTimeout(
+            endpointUrl,
+            {
+              method: "POST",
+              headers,
+              body: JSON.stringify(retryBody),
+            },
+            Math.min(perAttemptCap, retryRemaining2),
+          );
+        }
+      }
       if (!response.ok) {
-        lastError = `upstream_http_${response.status}`;
+        lastError = `${model}:http_${response.status}`;
         continue;
       }
       const payload = (await response.json()) as {
@@ -115,12 +133,12 @@ export async function completeJson(
       };
       const content = payload.choices?.[0]?.message?.content;
       if (!content) {
-        lastError = "empty_model_response";
+        lastError = `${model}:empty_response`;
         continue;
       }
       return { json: extractJsonObject(content), model, demo: false };
-    } catch {
-      lastError = "model_failed";
+    } catch (err) {
+      lastError = `${model}:${err instanceof Error ? err.name : "err"}`;
     }
   }
   throw new Error(lastError);
@@ -156,7 +174,7 @@ export async function completeText(
       };
       const baseBody = {
         ...retryBody,
-        reasoning: { effort: reasoningEffort },
+        reasoning: buildReasoningParam(reasoningEffort),
       };
       let response = await fetchWithTimeout(
         endpointUrl,
@@ -182,7 +200,7 @@ export async function completeText(
         }
       }
       if (!response.ok) {
-        lastError = `upstream_http_${response.status}`;
+        lastError = `${model}:http_${response.status}`;
         continue;
       }
       const payload = (await response.json()) as {
@@ -190,12 +208,12 @@ export async function completeText(
       };
       const content = payload.choices?.[0]?.message?.content?.trim();
       if (!content) {
-        lastError = "empty_model_response";
+        lastError = `${model}:empty_response`;
         continue;
       }
       return { text: content.replace(/^["«]|["»]$/g, ""), model, demo: false };
-    } catch {
-      lastError = "model_failed";
+    } catch (err) {
+      lastError = `${model}:${err instanceof Error ? err.name : "err"}`;
     }
   }
   throw new Error(lastError);
