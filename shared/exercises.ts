@@ -1752,6 +1752,120 @@ export const EXERCISE_PHOTO_MEN_MAP: Record<string, string | readonly string[]> 
   ],
   ma_ankle_footwork_hops_low: "/visuals/fit-m/ma-footwork.webp",
   home_pullup_or_inv_row: "/visuals/fit-m/home-pullup.webp",
+  walk_treadmill_25: [
+    "/visuals/fit-m/walk-treadmill-25.webp",
+    "/visuals/fit-m/walk-treadmill-25-2.webp",
+    "/visuals/fit-m/walk-treadmill-25-3.webp",
+  ],
+  walk_home_15: [
+    "/visuals/fit-m/walk-home-15.webp",
+    "/visuals/fit-m/walk-home-15-2.webp",
+  ],
+  breath_box_calm: [
+    "/visuals/fit-m/breath-box-calm.webp",
+    "/visuals/fit-m/breath-box-calm-2.webp",
+  ],
+  breath_exhale_long: [
+    "/visuals/fit-m/breath-box-calm.webp",
+    "/visuals/fit-m/breath-box-calm-2.webp",
+  ],
+  neck_shoulders_release: [
+    "/visuals/fit-m/neck-shoulders-release.webp",
+    "/visuals/fit-m/neck-shoulders-release-2.webp",
+  ],
+  thoracic_open_wall: [
+    "/visuals/fit-m/thoracic-open-wall.webp",
+    "/visuals/fit-m/thoracic-open-wall-2.webp",
+  ],
+  mobility_ankle_hip: [
+    "/visuals/fit-m/mobility-ankle-hip.webp",
+    "/visuals/fit-m/mobility-ankle-hip-2.webp",
+  ],
+  seated_cat_cow: [
+    "/visuals/fit-m/seated-cat-cow.webp",
+    "/visuals/fit-m/seated-cat-cow-2.webp",
+  ],
+  scapula_squeeze: [
+    "/visuals/fit-m/scapula-squeeze.webp",
+    "/visuals/fit-m/scapula-squeeze-2.webp",
+  ],
+  wall_pushup: [
+    "/visuals/fit-m/wall-pushup.webp",
+    "/visuals/fit-m/wall-pushup-2.webp",
+  ],
+  towel_row_standing: "/visuals/fit-m/towel-row-standing.webp",
+  balance_single_leg_support: [
+    "/visuals/fit-m/balance-single-leg-support.webp",
+    "/visuals/fit-m/balance-single-leg-support-2.webp",
+  ],
+  glute_bridge_gentle: [
+    "/visuals/fit-m/glute-bridge-gentle.webp",
+    "/visuals/fit-m/glute-bridge-gentle-2.webp",
+  ],
+  seated_leg_ext_iso: [
+    "/visuals/fit-m/seated-leg-ext-iso.webp",
+    "/visuals/fit-m/seated-leg-ext-iso-2.webp",
+  ],
+  heel_raise_support: [
+    "/visuals/fit-m/heel-raise-support.webp",
+    "/visuals/fit-m/heel-raise-support-2.webp",
+  ],
+  wall_angel_gentle: [
+    "/visuals/fit-m/wall-angel-gentle.webp",
+    "/visuals/fit-m/wall-angel-gentle-2.webp",
+  ],
+  seated_march_calm: [
+    "/visuals/fit-m/seated-march-calm.webp",
+    "/visuals/fit-m/seated-march-calm-2.webp",
+  ],
+  band_side_step: [
+    "/visuals/fit-m/band-side-step.webp",
+    "/visuals/fit-m/band-side-step-2.webp",
+  ],
+  side_lying_clamshell: [
+    "/visuals/fit-m/side-lying-clamshell.webp",
+    "/visuals/fit-m/side-lying-clamshell-2.webp",
+  ],
+  chair_squat_controlled: [
+    "/visuals/fit-m/chair-squat-controlled.webp",
+    "/visuals/fit-m/chair-squat-controlled-2.webp",
+  ],
+  band_external_rotation: "/visuals/fit-m/band-external-rotation.webp",
+  cool_calf_stretch: [
+    "/visuals/fit-m/cool-calf-stretch.webp",
+    "/visuals/fit-m/cool-calf-stretch-2.webp",
+  ],
+  posture_chin_tuck: [
+    "/visuals/fit-m/posture-chin-tuck.webp",
+    "/visuals/fit-m/posture-chin-tuck-2.webp",
+  ],
+  home_pushup_full: [
+    "/visuals/fit-m/home-pushup-full.webp",
+    "/visuals/fit-m/home-pushup-full-2.webp",
+    "/visuals/fit-m/home-pushup-full-3.webp",
+  ],
+  home_pike_pushup: [
+    "/visuals/fit-m/home-pike-pushup.webp",
+    "/visuals/fit-m/home-pike-pushup-2.webp",
+  ],
+  home_bench_dips: [
+    "/visuals/fit-m/home-bench-dips.webp",
+    "/visuals/fit-m/home-bench-dips-2.webp",
+  ],
+  home_reverse_lunge: [
+    "/visuals/fit-m/home-reverse-lunge.webp",
+    "/visuals/fit-m/home-reverse-lunge-2.webp",
+    "/visuals/fit-m/home-reverse-lunge-3.webp",
+  ],
+  home_split_squat_bw: [
+    "/visuals/fit-m/home-split-squat-bw.webp",
+    "/visuals/fit-m/home-split-squat-bw-2.webp",
+  ],
+  core_deadbug_controlled: [
+    "/visuals/fit-m/core-deadbug-controlled.webp",
+    "/visuals/fit-m/core-deadbug-controlled-2.webp",
+    "/visuals/fit-m/core-deadbug-controlled-3.webp",
+  ],
 };
 
 /** Returns all sex-matched photo variant URLs for an exercise, or `[]`. */

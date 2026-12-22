@@ -28,7 +28,8 @@ describe("exercise sex-aware visuals", () => {
     const wallPushup = findExerciseById("wall_pushup");
     expect(wallPushup).toBeDefined();
     expect(getExerciseImage(wallPushup!, "male")).toBe(wallPushup!.image);
-    expect(getExerciseImage(wallPushup!, "female")).toBe(wallPushup!.image);
+    expect(getExerciseImage(wallPushup!, "female", 0)).toBe("/visuals/fit-m/wall-pushup.webp");
+    expect(getExerciseImage(wallPushup!, "female", 1)).toBe("/visuals/fit-m/wall-pushup-2.webp");
 
     const armsSuperset = findExerciseById("gym_arms_superset");
     expect(armsSuperset).toBeDefined();
