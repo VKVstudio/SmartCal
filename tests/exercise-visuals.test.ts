@@ -8,6 +8,12 @@ import {
   getExerciseImage,
   getExerciseImages,
 } from "../shared/exercises";
+import {
+  UI_VISUAL_MEN_MAP,
+  UI_VISUAL_WOMEN_MAP,
+  getUiVisual,
+  type UiVisualKey,
+} from "../shared/visuals";
 
 describe("exercise sex-aware visuals", () => {
   it("maps male profiles to women fitness photos and female profiles to men fitness photos", () => {
@@ -18,15 +24,21 @@ describe("exercise sex-aware visuals", () => {
     expect(getExerciseImage(squat!, null)).toBe(squat!.image);
   });
 
-  it("falls back to default diagram/venue visual when no photo override exists", () => {
+  it("falls back to default diagram or sex-aware venue visual when no exercise photo override exists", () => {
+    const wallPushup = findExerciseById("wall_pushup");
+    expect(wallPushup).toBeDefined();
+    expect(getExerciseImage(wallPushup!, "male")).toBe(wallPushup!.image);
+    expect(getExerciseImage(wallPushup!, "female")).toBe(wallPushup!.image);
+
     const armsSuperset = findExerciseById("gym_arms_superset");
     expect(armsSuperset).toBeDefined();
-    expect(getExerciseImage(armsSuperset!, "male")).toBe(armsSuperset!.image);
-    expect(getExerciseImage(armsSuperset!, "female")).toBe(armsSuperset!.image);
+    expect(getExerciseImage(armsSuperset!, "male", 0)).toBe("/visuals/fit-w/workout-gym.webp");
+    expect(getExerciseImage(armsSuperset!, "female", 0)).toBe("/visuals/fit-m/workout-gym.webp");
+    expect(getExerciseImage(armsSuperset!, null)).toBe(armsSuperset!.image);
 
     const chestRow = findExerciseById("gym_chest_supported_row");
     expect(chestRow).toBeDefined();
-    expect(getExerciseImage(chestRow!, "male")).toBe(chestRow!.image);
+    expect(getExerciseImage(chestRow!, "male", 0)).toBe("/visuals/fit-w/workout-gym.webp");
     expect(getExerciseImage(chestRow!, "female", 0)).toBe("/visuals/fit-m/gym-chest-supported-row.webp");
 
     const facePull = findExerciseById("gym_face_pull");
@@ -80,5 +92,57 @@ describe("exercise sex-aware visuals", () => {
         expect(existsSync(diskPath), `missing asset for ${exerciseId}: ${diskPath}`).toBe(true);
       }
     }
+  });
+});
+
+describe("UI gender-aware visuals", () => {
+  it("points every UI banner/placeholder map URL to an existing WebP asset in public/", () => {
+    const keys = Object.keys(UI_VISUAL_WOMEN_MAP) as UiVisualKey[];
+    expect(keys.length).toBe(11);
+    expect(Object.keys(UI_VISUAL_MEN_MAP).length).toBe(11);
+
+    for (const key of keys) {
+      for (const [label, map] of [
+        ["women", UI_VISUAL_WOMEN_MAP],
+        ["men", UI_VISUAL_MEN_MAP],
+      ] as const) {
+        const urls = map[key];
+        expect(urls.length, `empty UI variant list for ${label}/${key}`).toBeGreaterThan(0);
+        for (const url of urls) {
+          expect(url.endsWith(".webp"), `expected .webp for ${label}/${key}: ${url}`).toBe(true);
+          const diskPath = resolve(process.cwd(), "public", url.replace(/^\/+/, ""));
+          expect(existsSync(diskPath), `missing UI asset for ${label}/${key}: ${diskPath}`).toBe(true);
+        }
+      }
+    }
+  });
+
+  it("routes male -> fit-w, female -> fit-m, null -> neutral and rotates deterministically by seed", () => {
+    expect(getUiVisual("empty-plate", "male", 0)).toBe("/visuals/fit-w/empty-plate.webp");
+    expect(getUiVisual("empty-plate", "male", 1)).toBe("/visuals/fit-w/empty-plate-2.webp");
+    expect(getUiVisual("empty-plate", "male", 2)).toBe("/visuals/fit-w/empty-plate-3.webp");
+    expect(getUiVisual("empty-plate", "male", 3)).toBe("/visuals/fit-w/empty-plate.webp");
+
+    expect(getUiVisual("goal-health", "female", 0)).toBe("/visuals/fit-m/goal-health.webp");
+    expect(getUiVisual("goal-health", "female", 1)).toBe("/visuals/fit-m/goal-health-2.webp");
+    expect(getUiVisual("goal-health", "female", 2)).toBe("/visuals/fit-m/goal-health.webp");
+
+    expect(getUiVisual("workout-home", "female", 0)).toBe("/visuals/fit-m/workout-home.webp");
+    expect(getUiVisual("workout-home", "female", 1)).toBe("/visuals/fit-m/workout-home-2.webp");
+
+    expect(getUiVisual("empty-progress", null, 1)).toBe("/visuals/empty-progress.webp");
+    expect(getUiVisual("goal-lose", undefined, 2)).toBe("/visuals/goal-lose.webp");
+  });
+
+  it("routes outdoor walking exercises (walk_calm_30) to sex-aware workout-outdoor photos via getExerciseImage", () => {
+    const walk = findExerciseById("walk_calm_30");
+    expect(walk).toBeDefined();
+    expect(getExerciseImage(walk!, "male", 0)).toBe("/visuals/fit-w/workout-outdoor.webp");
+    expect(getExerciseImage(walk!, "male", 1)).toBe("/visuals/fit-w/workout-outdoor-2.webp");
+    expect(getExerciseImage(walk!, "male", 2)).toBe("/visuals/fit-w/workout-outdoor-3.webp");
+    expect(getExerciseImage(walk!, "female", 0)).toBe("/visuals/fit-m/workout-outdoor.webp");
+    expect(getExerciseImage(walk!, "female", 1)).toBe("/visuals/fit-m/workout-outdoor-2.webp");
+    expect(getExerciseImage(walk!, "female", 2)).toBe("/visuals/fit-m/workout-outdoor-3.webp");
+    expect(getExerciseImage(walk!, null, 0)).toBe("/visuals/workout-outdoor.webp");
   });
 });

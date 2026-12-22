@@ -2,8 +2,9 @@ import { renderChart } from "../charts";
 import { n0, n1 } from "../format";
 import { ru } from "../i18n/ru";
 import { rollingAvg7 } from "../../shared/nutrition";
+import { getUiVisual } from "../../shared/visuals";
 
-export function progressView(state: { history: any; historyDays: 7 | 30; me: any }) {
+export function progressView(state: { history: any; historyDays: 7 | 30; me: any; uiVisualSeed?: number }) {
   const days = state.history?.days || [];
   const profileWeight = state.history?.profile_weight_kg ?? state.me?.user?.weight_kg ?? null;
   const latestWeight = [...days].reverse().find((d: any) => d.weight_kg != null)?.weight_kg ?? profileWeight;
@@ -40,7 +41,7 @@ export function progressView(state: { history: any; historyDays: 7 | 30; me: any
       ${
         loggedDays.length === 0
           ? `<section class="card span-12 stack empty-card">
-               <img src="/visuals/empty-progress.webp" alt="" width="768" height="576" loading="lazy" class="empty-visual" />
+               <img src="${getUiVisual("empty-progress", state.me?.user?.sex, state.uiVisualSeed)}" alt="" width="768" height="576" loading="lazy" class="empty-visual" />
                <p class="muted">Добавь первые записи питания, чтобы увидеть тренды и 7-дневное среднее.</p>
              </section>`
           : ""

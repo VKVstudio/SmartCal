@@ -5,6 +5,7 @@ import { PASSWORD_MAX_LENGTH } from "../../shared/password";
 import { formatRuRange } from "../../shared/exercises";
 import { analyzeMedicalProfile } from "../../shared/medical-rules";
 import { calculateMifflinTargets, formatGoalTargetSummary } from "../../shared/nutrition";
+import { getUiVisual, type UiVisualKey } from "../../shared/visuals";
 
 export type ActivityBridgeInfo = {
   needed_extra_kcal: number;
@@ -79,6 +80,7 @@ export function profileView(state: {
   installStandalone?: boolean;
   syncTokenRaw?: string | null;
   activityDraft?: any | null;
+  uiVisualSeed?: number;
 }) {
   const u = state.me.user;
   const s = state.me.settings;
@@ -169,7 +171,7 @@ export function profileView(state: {
         <label class="field-label"><span>Желаемый результат (по желанию)</span><input class="field" name="goal_note" placeholder="например: −10 кг за 4–5 мес и больше энергии" value="${escapeHtml(s.goal_note || "")}" /></label>
         <div class="goal-cover-card">
           <div class="goal-cover-media">
-            <img src="/visuals/goal-${effectiveGoalMode}.webp" alt="" width="768" height="576" loading="lazy" />
+            <img src="${getUiVisual(`goal-${effectiveGoalMode}` as UiVisualKey, u.sex, state.uiVisualSeed)}" alt="" width="768" height="576" loading="lazy" />
           </div>
           <div class="goal-cover-caption">
             <p class="muted tiny">${

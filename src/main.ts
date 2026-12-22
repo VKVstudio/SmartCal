@@ -64,6 +64,7 @@ const state: {
   adviceCached: boolean;
   sheet: SheetType;
   sheetVariantSeed: number;
+  uiVisualSeed: number;
   photoMode: "auto" | "plate" | "label";
   photoComment: string;
   photoBlob: Blob | null;
@@ -112,6 +113,7 @@ const state: {
   adviceCached: false,
   sheet: null,
   sheetVariantSeed: 0,
+  uiVisualSeed: Math.floor(Math.random() * 1_000_000),
   photoMode: "auto",
   photoComment: "",
   photoBlob: null,
@@ -546,10 +548,10 @@ function render() {
 }
 
 function renderView() {
-  if (state.tab === "workouts") return workoutsView(state);
-  if (state.tab === "progress") return progressView(state);
-  if (state.tab === "profile") return profileView(state);
-  return todayView(state);
+  if (state.tab === "workouts") return workoutsView({ ...state, uiVisualSeed: state.uiVisualSeed });
+  if (state.tab === "progress") return progressView({ ...state, uiVisualSeed: state.uiVisualSeed });
+  if (state.tab === "profile") return profileView({ ...state, uiVisualSeed: state.uiVisualSeed });
+  return todayView({ ...state, uiVisualSeed: state.uiVisualSeed });
 }
 
 async function triggerInstallAction() {
@@ -594,6 +596,7 @@ function bindInstallActions() {
     state.installDismissed = false;
     state.installHelpOpen = true;
     state.tab = "today";
+    state.uiVisualSeed = Math.floor(Math.random() * 1_000_000);
     render();
     window.scrollTo({ top: 0, behavior: "smooth" });
   });
@@ -731,6 +734,7 @@ function bindShell() {
     btn.onclick = async () => {
       const next = (btn.dataset.tab as Tab) || "today";
       state.tab = next;
+      state.uiVisualSeed = Math.floor(Math.random() * 1_000_000);
       try {
         if (next === "progress") state.history = await client.history(state.historyDays);
         if (next === "profile") {

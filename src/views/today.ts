@@ -5,6 +5,7 @@ import { addDaysIso, capitalizeDishName, energyDensity, proteinDensity, roundTot
 import { computeCycleStatus } from "../../shared/cycle";
 import { effectiveStepGoal } from "../../shared/exercises";
 import { suggestTopUps } from "../../shared/foods";
+import { getUiVisual } from "../../shared/visuals";
 
 const SHORT_WD = ["вс", "пн", "вт", "ср", "чт", "пт", "сб"];
 
@@ -25,6 +26,7 @@ export function todayView(state: {
   deleteConfirmMealId: number | null;
   selectedDate: string;
   healthProfile?: any;
+  uiVisualSeed?: number;
 }) {
   const s = state.summary;
   if (!s) {
@@ -313,7 +315,7 @@ export function todayView(state: {
           sortedMeals.length
             ? `<div class="meal-timeline">${sortedMeals.map((m: any) => mealCard(m, s.is_today, state.deleteConfirmMealId)).join("")}</div>`
             : `<div class="empty-diary">
-                 <img src="/visuals/empty-plate.webp" alt="" class="empty-visual" width="220" height="165" />
+                 <img src="${getUiVisual("empty-plate", state.me?.user?.sex, state.uiVisualSeed)}" alt="" class="empty-visual" width="220" height="165" />
                  <p class="muted">${ru.emptyMeals}</p>
                </div>`
         }

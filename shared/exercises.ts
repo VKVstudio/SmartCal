@@ -1,5 +1,6 @@
 import type { MedicalFlags } from "./medical-rules";
 import type { TrainingVenue, WorkoutKind } from "./types";
+import { getUiVisual, type UiVisualKey } from "./visuals";
 
 export type ContraFlag =
   | "noValsalva"
@@ -1786,6 +1787,10 @@ export function getExerciseImage(
         ? Math.abs(Math.floor(variantSeed)) % entry.length
         : Math.floor(Math.random() * entry.length);
     return entry[idx];
+  }
+  const workoutMatch = ex.image?.match(/^\/visuals\/(workout-(?:gym|home|outdoor|recovery))\.webp$/);
+  if (workoutMatch) {
+    return getUiVisual(workoutMatch[1] as UiVisualKey, userSex, variantSeed);
   }
   return ex.image;
 }

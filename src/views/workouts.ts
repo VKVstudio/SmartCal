@@ -2,6 +2,7 @@ import { escapeHtml, n0, ruDate } from "../format";
 import { icons } from "../icons";
 import { ru } from "../i18n/ru";
 import { effectiveStepGoal, formatRuNumber, formatRuRange, walkStepsRange } from "../../shared/exercises";
+import { getUiVisual, type UiVisualKey } from "../../shared/visuals";
 
 const KIND_LABELS: Record<string, string> = {
   walk: "Ходьба",
@@ -33,6 +34,7 @@ export function workoutsView(state: {
   dayOverride?: any;
   healthProfile?: any;
   preferredPace?: string | null;
+  uiVisualSeed?: number;
 }) {
   const s = state.me?.settings;
   if (s && !s.module_workouts) {
@@ -56,7 +58,8 @@ export function workoutsView(state: {
   const venueLabelMap: Record<string, string> = { outdoor: "Улица", home: "Дом", gym: "Зал", mixed: "Смешанно" };
   const venueLabel = venueLabelMap[s?.training_venue || "mixed"] || "Смешанно";
   const venueKey = ["home", "gym", "outdoor"].includes(s?.training_venue) ? s.training_venue : "outdoor";
-  const venueImg = dayOverride ? "/visuals/workout-home.webp" : `/visuals/workout-${venueKey}.webp`;
+  const bannerKey = (dayOverride ? "workout-home" : `workout-${venueKey}`) as UiVisualKey;
+  const venueImg = getUiVisual(bannerKey, state.me?.user?.sex, state.uiVisualSeed);
   const isFlare = effSteps.isFlare;
   const activePace = state.preferredPace || state.healthProfile?.preferred_pace || state.me?.health_profile?.preferred_pace || "moderate";
   const planSummaryNorm = String(plan?.summary || "").replace(/\u00A0/g, " ");
@@ -198,7 +201,7 @@ export function workoutsView(state: {
               })
               .join("")
           : `<section class="card span-12 stack empty-card">
-               <img src="/visuals/empty-workouts.webp" alt="" width="768" height="576" loading="lazy" class="empty-visual" />
+               <img src="${getUiVisual("empty-workouts", state.me?.user?.sex, state.uiVisualSeed)}" alt="" width="768" height="576" loading="lazy" class="empty-visual" />
                <p class="muted">Нажми «${ru.generatePlan}»: подберём безопасные упражнения, ходьбу и восстановление по профилю и площадке.</p>
              </section>`
       }

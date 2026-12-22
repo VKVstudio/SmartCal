@@ -730,10 +730,12 @@ textarea.auto-resize {
 }
 .empty-visual {
   width: min(240px, 68vw);
+  max-width: 100%;
   aspect-ratio: 4 / 3;
   height: auto;
+  display: block;
   object-fit: cover;
-  border-radius: 16px;
+  border-radius: 14px;
   border: 1px solid var(--line);
 }
 
