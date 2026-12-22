@@ -42,6 +42,8 @@ const state: {
   planToday: string | null;
   weather: any;
   dayOverride: any;
+  selectedWorkoutDay: number | null;
+  showAllWorkoutDays: boolean;
   exerciseRef: { exerciseId?: string; title?: string; weekStart?: string; dayIndex?: number; itemId?: string } | null;
   history: any;
   historyDays: 7 | 30;
@@ -91,6 +93,8 @@ const state: {
   planToday: null,
   weather: null,
   dayOverride: null,
+  selectedWorkoutDay: null,
+  showAllWorkoutDays: false,
   exerciseRef: null,
   history: null,
   historyDays: 7,
@@ -175,6 +179,9 @@ function resetUserState() {
   state.habits = null;
   state.checkin = null;
   state.plan = null;
+  state.dayOverride = null;
+  state.selectedWorkoutDay = null;
+  state.showAllWorkoutDays = false;
   state.history = null;
   state.healthProfile = null;
   state.medicalMarkers = [];
@@ -1481,7 +1488,7 @@ function bindShell() {
       const venueNames: Record<string, string> = {
         gym: "Зал",
         home: "Дома",
-        outdoor: "Улица / шаги",
+        outdoor: "Улица",
         mixed: "Смешанный",
       };
       state.aiBusyLabel = "Перестраиваю план тренировок…";
@@ -1502,6 +1509,7 @@ function bindShell() {
         const planRes = await client.planMake();
         state.plan = planRes.plan;
         state.planToday = planRes.today ?? state.me?.today ?? state.planToday;
+        state.selectedWorkoutDay = null;
         toast(`Площадка «${venueNames[venue] || venue}» сохранена, план обновлён`);
       } catch (err) {
         toast(err instanceof Error ? err.message : ru.errorGeneric);
@@ -1541,6 +1549,7 @@ function bindShell() {
         const planRes = await client.planMake();
         state.plan = planRes.plan;
         state.planToday = planRes.today ?? state.me?.today ?? state.planToday;
+        state.selectedWorkoutDay = null;
         toast(`Режим обновлён: ${paceNames[pace] || pace}`);
       } catch (err) {
         toast(err instanceof Error ? err.message : ru.errorGeneric);
@@ -1562,7 +1571,7 @@ function bindShell() {
         glutes_legs: "Ягодицы и ноги",
         chest_arms: "Грудь и руки",
         back_posture: "Спина и осанка",
-        core_fatloss: "Живот / сушка",
+        core_fatloss: "Живот и сушка",
         martial_arts: "Единоборства",
       };
       state.aiBusyLabel = "Перестраиваю план тренировок…";
@@ -1575,6 +1584,7 @@ function bindShell() {
         const planRes = await client.planMake();
         state.plan = planRes.plan;
         state.planToday = planRes.today ?? state.me?.today ?? state.planToday;
+        state.selectedWorkoutDay = null;
         toast(`Фокус цели обновлён: ${focusNames[focus] || focus}`);
       } catch (err) {
         toast(err instanceof Error ? err.message : ru.errorGeneric);
@@ -1590,6 +1600,8 @@ function bindShell() {
     try {
       const res = await client.planMake();
       state.plan = res.plan;
+      state.planToday = res.today ?? state.me?.today ?? state.planToday;
+      state.selectedWorkoutDay = null;
       toast(res.demo ? "План собран локально" : "План обновлён");
     } catch (err) {
       toast(err instanceof Error ? err.message : ru.errorGeneric);
@@ -1597,6 +1609,18 @@ function bindShell() {
       state.aiBusyLabel = null;
       render();
     }
+  });
+  app.querySelectorAll<HTMLButtonElement>("[data-select-workout-day]").forEach((btn) => {
+    btn.onclick = () => {
+      const idx = Number(btn.dataset.selectWorkoutDay);
+      if (!Number.isFinite(idx)) return;
+      state.selectedWorkoutDay = idx;
+      render();
+    };
+  });
+  app.querySelector<HTMLButtonElement>("[data-toggle-all-days]")?.addEventListener("click", () => {
+    state.showAllWorkoutDays = !state.showAllWorkoutDays;
+    render();
   });
   // Phase 5: cycle auto-phase controls, sync token, Vision screenshot import
   app.querySelector<HTMLButtonElement>("#cycle-start-today-btn")?.addEventListener("click", async () => {
