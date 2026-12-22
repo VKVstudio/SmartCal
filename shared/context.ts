@@ -29,6 +29,8 @@ export interface DayCoachContextInput {
   eatenProtein: number;
   eatenFat: number;
   eatenCarbs: number;
+  carbsToday?: number;
+  fatToday?: number;
   remainingKcal: number;
   remainingProtein: number;
   remainingFat: number;
@@ -38,6 +40,8 @@ export interface DayCoachContextInput {
   fastCarbsMeals?: number;
   avgKcal7d?: number | null;
   avgProtein7d?: number | null;
+  avgCarbs7d?: number | null;
+  avgFat7d?: number | null;
   eatenList: string;
   steps: number | null;
   stepsGoalMin: number;
@@ -54,6 +58,11 @@ export interface DayCoachContextInput {
   cycleNote: string;
   checkin: string;
   workoutToday: string;
+  venue?: TrainingVenue | string;
+  equipment?: string;
+  fitnessLevel?: string;
+  preferredPace?: string;
+  trainingFocus?: TrainingFocus | string;
   weatherSummary?: string;
   recoveryMetrics?: string;
   topUpHints?: string[];
@@ -79,7 +88,7 @@ export function buildDayCoachPrompt(input: DayCoachContextInput): string {
     ...(input.goalDetail ? [`Конкретная цель пользователя: ${input.goalDetail}.`] : []),
     `Состояние здоровья сейчас: ${input.healthState === "flare" ? "обострение (максимально бережно)" : "спокойно"}.`,
     `Норма дня: ${Math.round(input.kcalTarget)} ккал, белок ${Math.round(input.proteinTarget)} г, жиры ${Math.round(input.fatTarget)} г, углеводы ${Math.round(input.carbsTarget)} г.`,
-    `Уже съедено сегодня: ${Math.round(input.eatenKcal)} ккал, Б ${Math.round(input.eatenProtein)} г, Ж ${Math.round(input.eatenFat)} г, У ${Math.round(input.eatenCarbs)} г.`,
+    `Уже съедено сегодня: ${Math.round(input.eatenKcal)} ккал, Б ${Math.round(input.eatenProtein)} г, Ж ${Math.round(input.fatToday ?? input.eatenFat)} г, У ${Math.round(input.carbsToday ?? input.eatenCarbs)} г.`,
     `Осталось до нормы: ${Math.round(input.remainingKcal)} ккал, белок ${Math.round(input.remainingProtein)} г, жиры ${Math.round(input.remainingFat)} г, углеводы ${Math.round(input.remainingCarbs)} г.`,
   ];
 
@@ -96,7 +105,12 @@ export function buildDayCoachPrompt(input: DayCoachContextInput): string {
     lines.push(`Приёмы с быстрыми углеводами соло (риск скачка голода): ${input.fastCarbsMeals}.`);
   }
   if (input.avgKcal7d != null && input.avgProtein7d != null) {
-    lines.push(`Среднее за 7 дней: ${Math.round(input.avgKcal7d)} ккал и ${Math.round(input.avgProtein7d)} г белка.`);
+    const avgExtra: string[] = [];
+    if (input.avgFat7d != null) avgExtra.push(`жиры ${Math.round(input.avgFat7d)} г`);
+    if (input.avgCarbs7d != null) avgExtra.push(`углеводы ${Math.round(input.avgCarbs7d)} г`);
+    lines.push(
+      `Среднее за 7 дней: ${Math.round(input.avgKcal7d)} ккал и ${Math.round(input.avgProtein7d)} г белка${avgExtra.length ? `, ${avgExtra.join(", ")}` : ""}.`,
+    );
   }
 
   lines.push(`Фактически съеденные блюда сегодня: ${input.eatenList || "пока ничего не записано"}.`);
@@ -107,6 +121,15 @@ export function buildDayCoachPrompt(input: DayCoachContextInput): string {
   if (input.recoveryMetrics) lines.push(`Сон и нагрузка по трекеру: ${input.recoveryMetrics}.`);
   if (input.weatherSummary) lines.push(`Погода: ${input.weatherSummary}.`);
   lines.push(`Движение на сегодня: ${input.workoutToday}.`);
+  const trainingParts: string[] = [];
+  if (input.venue) trainingParts.push(`площадка ${input.venue}`);
+  if (input.equipment) trainingParts.push(`инвентарь ${EQUIPMENT_PROMPT_LABEL[input.equipment] || input.equipment}`);
+  if (input.fitnessLevel) trainingParts.push(`уровень ${FITNESS_PROMPT_LABEL[input.fitnessLevel] || input.fitnessLevel}`);
+  if (input.preferredPace) trainingParts.push(`темп ${PACE_PROMPT_LABEL[input.preferredPace] || input.preferredPace}`);
+  if (input.trainingFocus) {
+    trainingParts.push(`фокус ${TRAINING_FOCUS_LABEL[input.trainingFocus as TrainingFocus] || input.trainingFocus}`);
+  }
+  if (trainingParts.length) lines.push(`Профиль тренировок: ${trainingParts.join(", ")}.`);
   if (input.topUpHints?.length) {
     lines.push(`Безопасные варианты добора (не противоречь им): ${input.topUpHints.join("; ")}.`);
   }
@@ -151,8 +174,16 @@ export interface WorkoutPlannerContextInput {
   trainingFocus?: TrainingFocus | string;
   stepsGoalMin: number;
   stepsGoalMax: number;
+  kcalTarget?: number;
+  proteinTarget?: number;
+  fatTarget?: number;
+  carbsTarget?: number;
   avgKcal7d: number | null;
   avgProtein7d: number | null;
+  avgCarbs7d?: number | null;
+  avgFat7d?: number | null;
+  avgWaterMl7d?: number | null;
+  waterGoalMl?: number;
   avgSteps: number | null;
   weightTrendKg: number | null;
   checkin: HealthCheckin | null;
@@ -206,6 +237,20 @@ export function buildWorkoutPlannerPrompt(input: WorkoutPlannerContextInput): st
     ? input.safeExercises.map((e) => `${e.id} — ${e.title} [${e.kind}, ${e.params.sets}, ${e.params.reps}]`).join("\n")
     : "";
   const focusKey = (input.trainingFocus || input.profile.training_focus || "full_body") as TrainingFocus;
+  const nutritionTargetsParts: string[] = [];
+  if (input.kcalTarget != null) nutritionTargetsParts.push(`${Math.round(input.kcalTarget)} ккал`);
+  if (input.proteinTarget != null) nutritionTargetsParts.push(`Б ${Math.round(input.proteinTarget)} г`);
+  if (input.fatTarget != null) nutritionTargetsParts.push(`Ж ${Math.round(input.fatTarget)} г`);
+  if (input.carbsTarget != null) nutritionTargetsParts.push(`У ${Math.round(input.carbsTarget)} г`);
+  if (input.waterGoalMl != null) nutritionTargetsParts.push(`вода ${Math.round(input.waterGoalMl)} мл`);
+
+  const avg7dParts: string[] = [];
+  if (input.avgKcal7d != null) avg7dParts.push(`${Math.round(input.avgKcal7d)} ккал`);
+  if (input.avgKcal7d != null || input.avgProtein7d != null) avg7dParts.push(`${Math.round(input.avgProtein7d ?? 0)} г белка`);
+  if (input.avgFat7d != null) avg7dParts.push(`Ж ${Math.round(input.avgFat7d)} г`);
+  if (input.avgCarbs7d != null) avg7dParts.push(`У ${Math.round(input.avgCarbs7d)} г`);
+  if (input.avgWaterMl7d != null) avg7dParts.push(`вода ${Math.round(input.avgWaterMl7d)} мл`);
+
   const lines = [
     `Неделя с ${input.weekStart}.`,
     `Цель: ${GOAL_LABEL[input.goalMode] || GOAL_LABEL.maintain}.`,
@@ -222,7 +267,8 @@ export function buildWorkoutPlannerPrompt(input: WorkoutPlannerContextInput): st
       : "",
     input.sex ? `Пол: ${input.sex === "male" ? "мужчина" : input.sex === "female" ? "женщина" : "другой"}.` : "",
     `Дневная цель шагов: ${input.stepsGoalMin}-${input.stepsGoalMax}.`,
-    input.avgKcal7d != null ? `Среднее за 7 дней: ${Math.round(input.avgKcal7d)} ккал, ${Math.round(input.avgProtein7d ?? 0)} г белка.` : "",
+    nutritionTargetsParts.length ? `Цели питания: ${nutritionTargetsParts.join(", ")}.` : "",
+    avg7dParts.length ? `Среднее за 7 дней: ${avg7dParts.join(", ")}.` : "",
     input.avgSteps != null ? `Средние шаги: ${Math.round(input.avgSteps)}.` : "",
     input.weightTrendKg != null ? `Тренд веса за неделю: ${input.weightTrendKg > 0 ? "+" : ""}${input.weightTrendKg} кг.` : "",
     input.checkin

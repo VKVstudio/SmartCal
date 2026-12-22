@@ -1464,7 +1464,7 @@ textarea.auto-resize {
   overflow: hidden;
   border-radius: 16px;
   border: 1px solid var(--line);
-  background: #f2f5f9;
+  background: var(--bg-soft);
 }
 .exercise-img {
   width: 100%;
@@ -1484,7 +1484,7 @@ textarea.auto-resize {
   height: 100%;
   object-fit: contain;
   display: block;
-  background: #ffffff;
+  background: var(--card);
 }
 
 /* Workouts — Venue-Adaptive Themes, Bento Telemetry & Focused Day View */
@@ -1533,6 +1533,129 @@ textarea.auto-resize {
   --warn-bg: rgba(245, 158, 11, 0.16);
   --warn-line: rgba(245, 158, 11, 0.38);
   --shadow: 0 10px 26px rgba(0, 0, 0, 0.38);
+}
+
+.workouts-stage.venue-theme-gym .card,
+.workouts-stage.venue-theme-gym .hero-bento-card,
+.workouts-stage.venue-theme-gym .bento-tile,
+.workouts-stage.venue-theme-gym .day-focus-card,
+.workouts-stage.venue-theme-gym .venue-switcher-card {
+  background: #141b24;
+  border-color: rgba(148, 163, 184, 0.16);
+  color: #f1f5f9;
+}
+.workouts-stage.venue-theme-gym .rules-accordion {
+  background: #1b2430;
+  border-color: rgba(148, 163, 184, 0.16);
+  color: #f1f5f9;
+}
+.workouts-stage.venue-theme-gym .kind-chip,
+.workouts-stage.venue-theme-gym .day-duration-pill,
+.workouts-stage.venue-theme-gym .day-done-counter {
+  background: #1b2430;
+  border-color: rgba(148, 163, 184, 0.2);
+  color: #cbd5e1;
+}
+.workouts-stage.venue-theme-gym .btn.secondary {
+  background: rgba(37, 99, 235, 0.22);
+  border-color: rgba(96, 165, 250, 0.42);
+  color: #93c5fd;
+}
+.workouts-stage.venue-theme-gym .btn.secondary:hover {
+  background: rgba(37, 99, 235, 0.34);
+}
+
+.sheet.venue-theme-gym,
+.sheet-card.venue-theme-gym,
+.ai-overlay.venue-theme-gym {
+  color-scheme: dark;
+  --bg: #0b1016;
+  --bg-soft: #1b2430;
+  --card: #141b24;
+  --card-tint: #1b2430;
+  --ink: #f1f5f9;
+  --muted: #94a3b8;
+  --line: rgba(148, 163, 184, 0.16);
+  --line-strong: rgba(148, 163, 184, 0.3);
+  --accent: #2563eb;
+  --accent-strong: #93c5fd;
+  --accent-soft: rgba(37, 99, 235, 0.22);
+  --accent-soft-2: rgba(96, 165, 250, 0.42);
+  --shadow-lg: 0 24px 52px rgba(0, 0, 0, 0.6);
+}
+.sheet.venue-theme-gym {
+  background: rgba(6, 10, 16, 0.76);
+}
+.sheet.venue-theme-gym .sheet-card,
+.sheet-card.venue-theme-gym,
+.ai-overlay.venue-theme-gym .ai-overlay-card {
+  background: #141b24;
+  color: #f1f5f9;
+  border: 1px solid rgba(148, 163, 184, 0.16);
+}
+.sheet.venue-theme-gym .sheet-card h3,
+.sheet.venue-theme-gym .sheet-card h4 {
+  margin: 0;
+  color: #f1f5f9;
+}
+.sheet.venue-theme-gym .kind-chip {
+  background: #1b2430;
+  color: #cbd5e1;
+  border: 1px solid rgba(148, 163, 184, 0.2);
+}
+.sheet.venue-theme-gym .exercise-media {
+  background: #1b2430;
+  border-color: rgba(148, 163, 184, 0.22);
+}
+.sheet.venue-theme-gym .exercise-img.is-diagram {
+  background: #141b24;
+}
+.sheet.venue-theme-gym .exercise-params > div {
+  background: #1b2430;
+  border: 1px solid rgba(148, 163, 184, 0.16);
+}
+.sheet.venue-theme-gym .exercise-params span {
+  color: #94a3b8;
+}
+.sheet.venue-theme-gym .exercise-params strong {
+  color: #f1f5f9;
+}
+.sheet.venue-theme-gym .btn {
+  background: #2563eb;
+  color: #ffffff;
+}
+.sheet.venue-theme-gym .btn:hover {
+  background: #1d4ed8;
+}
+.sheet.venue-theme-gym .btn.secondary {
+  background: rgba(37, 99, 235, 0.22);
+  border-color: rgba(96, 165, 250, 0.42);
+  color: #93c5fd;
+}
+.sheet.venue-theme-gym .btn.secondary:hover {
+  background: rgba(37, 99, 235, 0.34);
+}
+.sheet.venue-theme-gym .btn.ghost {
+  color: #cbd5e1;
+}
+.sheet.venue-theme-gym .btn.ghost:hover {
+  background: #1b2430;
+  color: #f1f5f9;
+}
+.sheet.venue-theme-gym .icon-btn {
+  background: #1b2430;
+  border-color: rgba(148, 163, 184, 0.28);
+  color: #f1f5f9;
+}
+.sheet.venue-theme-gym .icon-btn:hover {
+  background: #243040;
+  color: #ffffff;
+  border-color: rgba(148, 163, 184, 0.48);
+}
+.sheet.venue-theme-gym .adaptation-pill {
+  background: rgba(37, 99, 235, 0.22);
+  border-color: rgba(96, 165, 250, 0.42);
+  color: #93c5fd;
 }
 
 .workouts-stage.venue-theme-home {

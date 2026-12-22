@@ -156,6 +156,11 @@ export const onRequestPost = withUser(async ({ request, env, user }) => {
       settings.target_weight_kg ?? null,
       settings.target_months ?? null,
       settings.goal_note ?? null,
+      settings.training_venue,
+      profile.equipment,
+      profile.fitness_level,
+      profile.preferred_pace,
+      profile.training_focus,
       workoutToday,
       medicalFlags,
       medicalGuidance?.profiles.map((p) => `${p.id}:${p.flare ? 1 : 0}`).join(",") || "",
@@ -252,8 +257,11 @@ export const onRequestPost = withUser(async ({ request, env, user }) => {
       m.items.some((it) => (it as any).satiety_profile === "fast_carbs_solo"),
     ).length;
     const hist = await historyRange(env.DB, user.id, addDaysIso(date, -7), addDaysIso(date, -1), today);
-    const avgKcal7d = rollingAvg7(hist.filter((d) => d.has_meals).map((d) => d.kcal));
-    const avgProtein7d = rollingAvg7(hist.filter((d) => d.has_meals).map((d) => d.protein_g));
+    const mealDays7d = hist.filter((d) => d.has_meals);
+    const avgKcal7d = rollingAvg7(mealDays7d.map((d) => d.kcal));
+    const avgProtein7d = rollingAvg7(mealDays7d.map((d) => d.protein_g));
+    const avgCarbs7d = rollingAvg7(mealDays7d.map((d) => d.carbs_g));
+    const avgFat7d = rollingAvg7(mealDays7d.map((d) => d.fat_g));
     const topUps = suggestTopUps(
       summary.remaining,
       settings.goal_mode,
@@ -289,6 +297,8 @@ export const onRequestPost = withUser(async ({ request, env, user }) => {
             eatenProtein: summary.eaten.protein_g,
             eatenFat: summary.eaten.fat_g,
             eatenCarbs: summary.eaten.carbs_g,
+            carbsToday: summary.eaten.carbs_g,
+            fatToday: summary.eaten.fat_g,
             remainingKcal: summary.remaining.kcal,
             remainingProtein: summary.remaining.protein_g,
             remainingFat: summary.remaining.fat_g,
@@ -298,6 +308,8 @@ export const onRequestPost = withUser(async ({ request, env, user }) => {
             fastCarbsMeals,
             avgKcal7d,
             avgProtein7d,
+            avgCarbs7d,
+            avgFat7d,
             eatenList,
             steps: summary.steps,
             stepsGoalMin: settings.steps_goal_min,
@@ -317,6 +329,11 @@ export const onRequestPost = withUser(async ({ request, env, user }) => {
               ? `энергия ${checkin.energy}/5, настроение ${checkin.mood}/5, сон ${checkin.sleep_hours ?? "не указан"} ч, качество сна ${checkin.sleep_quality ?? "не указано"}/5, усталость мышц ${checkin.soreness ?? "не указана"}/5${needsRecovery(ctx) ? ", сегодня лучше бережнее" : ""}`
               : "чек-ин сегодня ещё не отмечен",
             workoutToday,
+            venue: settings.training_venue,
+            equipment: profile.equipment,
+            fitnessLevel: profile.fitness_level,
+            preferredPace: profile.preferred_pace,
+            trainingFocus: profile.training_focus,
             topUpHints,
             constraintsNotes: profile.constraints_notes,
             question,

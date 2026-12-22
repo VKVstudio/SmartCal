@@ -586,6 +586,10 @@ function render() {
       healthProfile: state.healthProfile,
       settings: state.me?.settings,
       userSex: state.me?.user?.sex,
+      venueTheme:
+        state.sheet === "exercise" || state.tab === "workouts"
+          ? (state.me?.settings?.training_venue ?? null)
+          : null,
       exerciseRef: state.exerciseRef,
       variantSeed: state.sheetVariantSeed,
       fractionPct: state.fractionPct,

@@ -3,7 +3,7 @@ import { suggestTopUps } from "../shared/foods";
 import { analyzeMedicalProfile } from "../shared/medical-rules";
 import { calculateMifflinTargets, energyDensity, formatGoalTargetSummary, proteinDensity, rollingAvg7 } from "../shared/nutrition";
 import { sanitizeRussianText } from "../shared/sanitize";
-import { buildDayCoachPrompt } from "../shared/context";
+import { buildDayCoachPrompt, buildWorkoutPlannerPrompt } from "../shared/context";
 
 describe("phase 2 prompts, health states, goals, nutrition metrics", () => {
   it("distinguishes calm vs flare state in medical rules", () => {
@@ -217,5 +217,89 @@ describe("phase 2 prompts, health states, goals, nutrition metrics", () => {
     expect(ironCalc.protein_g).toBeGreaterThanOrEqual(90);
     expect(ironCalc.recommended_steps_max).toBeLessThanOrEqual(8500);
     expect(ironCalc.health_adjustments.some((a) => /ферритин/i.test(a))).toBe(true);
+  });
+
+  it("couples 7d carbs/fat/water targets and training profile across workout and day coach prompts", () => {
+    const workoutPrompt = buildWorkoutPlannerPrompt({
+      weekStart: "2026-12-21",
+      goalMode: "lose",
+      healthState: "calm",
+      venue: "gym",
+      trainingFocus: "glutes_legs",
+      stepsGoalMin: 7000,
+      stepsGoalMax: 10000,
+      kcalTarget: 2050,
+      proteinTarget: 150,
+      fatTarget: 65,
+      carbsTarget: 215,
+      waterGoalMl: 2500,
+      avgKcal7d: 2180,
+      avgProtein7d: 138,
+      avgFat7d: 72,
+      avgCarbs7d: 245,
+      avgWaterMl7d: 1700,
+      avgSteps: 6400,
+      weightTrendKg: -0.2,
+      checkin: null,
+      profile: { equipment: "gym", fitness_level: "intermediate", preferred_pace: "moderate", training_focus: "glutes_legs" },
+    });
+    expect(workoutPrompt).toContain("Ягодицы и ноги");
+    expect(workoutPrompt).toContain("2050 ккал");
+    expect(workoutPrompt).toContain("У 215 г");
+    expect(workoutPrompt).toContain("вода 2500 мл");
+    expect(workoutPrompt).toContain("Ж 72 г");
+    expect(workoutPrompt).toContain("У 245 г");
+    expect(workoutPrompt).toContain("вода 1700 мл");
+
+    const coachPrompt = buildDayCoachPrompt({
+      timeNow: "17:40",
+      goalMode: "lose",
+      healthState: "calm",
+      kcalTarget: 2050,
+      proteinTarget: 150,
+      fatTarget: 65,
+      carbsTarget: 215,
+      eatenKcal: 1600,
+      eatenProtein: 95,
+      eatenFat: 55,
+      eatenCarbs: 185,
+      carbsToday: 185,
+      fatToday: 55,
+      remainingKcal: 450,
+      remainingProtein: 55,
+      remainingFat: 10,
+      remainingCarbs: 30,
+      avgKcal7d: 2100,
+      avgProtein7d: 140,
+      avgFat7d: 68,
+      avgCarbs7d: 230,
+      eatenList: "обед: гречка 200 г",
+      steps: 4200,
+      stepsGoalMin: 7000,
+      stepsGoalMax: 10000,
+      waterMl: 1100,
+      waterGoalMl: 2500,
+      holidayMode: false,
+      maintenanceKcal: 2600,
+      allergies: "",
+      dislikedFoods: "",
+      favoriteFoods: "",
+      cuisines: "",
+      medicalFlags: "",
+      cycleNote: "",
+      checkin: "энергия 4/5",
+      workoutToday: "Ноги и ягодицы",
+      venue: "gym",
+      equipment: "gym",
+      fitnessLevel: "intermediate",
+      preferredPace: "moderate",
+      trainingFocus: "glutes_legs",
+    });
+    expect(coachPrompt).toContain("У 185 г");
+    expect(coachPrompt).toContain("Вода сегодня: 1100 / 2500 мл");
+    expect(coachPrompt).toContain("углеводы 230 г");
+    expect(coachPrompt).toContain("площадка gym");
+    expect(coachPrompt).toContain("инвентарь тренажёрный зал");
+    expect(coachPrompt).toContain("фокус Ягодицы и ноги");
   });
 });

@@ -86,8 +86,16 @@ export const onRequestPost = withUser(async ({ env, user }) => {
         trainingFocus: ctx.trainingFocus || ctx.profile.training_focus || "full_body",
         stepsGoalMin: ctx.stepsGoalMin,
         stepsGoalMax: ctx.stepsGoalMax,
+        kcalTarget: ctx.kcalTarget,
+        proteinTarget: ctx.proteinTarget,
+        fatTarget: ctx.fatTarget,
+        carbsTarget: ctx.carbsTarget,
         avgKcal7d: ctx.loggedDays ? ctx.avgKcal : null,
         avgProtein7d: ctx.loggedDays ? ctx.avgProtein : null,
+        avgCarbs7d: ctx.loggedDays ? ctx.avgCarbs : null,
+        avgFat7d: ctx.loggedDays ? ctx.avgFat : null,
+        avgWaterMl7d: ctx.avgWaterMl,
+        waterGoalMl: ctx.waterGoalMl,
         avgSteps: ctx.avgSteps,
         weightTrendKg: ctx.weightTrendKg,
         checkin: ctx.checkin,
@@ -143,7 +151,16 @@ async function buildContext(
   displayName: string,
   today: string,
   weekStart: string,
-): Promise<CoachContext> {
+): Promise<
+  CoachContext & {
+    fatTarget: number;
+    carbsTarget: number;
+    waterGoalMl: number;
+    avgCarbs: number;
+    avgFat: number;
+    avgWaterMl: number | null;
+  }
+> {
   const settings = await getSettings(db, userId);
   const history = await historyRange(db, userId, addDaysIso(today, -7), today, today);
   const kcalTarget = settings.holiday_mode ? settings.maintenance_kcal : settings.kcal_target;
@@ -155,6 +172,18 @@ async function buildContext(
 
   const avgKcal = basis.length ? basis.reduce((s, d) => s + (d.kcal ?? 0), 0) / basis.length : 0;
   const avgProtein = basis.length ? basis.reduce((s, d) => s + (d.protein_g ?? 0), 0) / basis.length : 0;
+  const avgCarbs = basis.length ? basis.reduce((s, d) => s + (d.carbs_g ?? 0), 0) / basis.length : 0;
+  const avgFat = basis.length ? basis.reduce((s, d) => s + (d.fat_g ?? 0), 0) / basis.length : 0;
+  const waterRows = await db
+    .prepare("SELECT date, SUM(ml) as ml FROM water_logs WHERE user_id = ? AND date >= ? AND date < ? GROUP BY date")
+    .bind(userId, addDaysIso(today, -7), today)
+    .all<{ date: string; ml: number }>()
+    .then((r) => r.results || [])
+    .catch(() => []);
+  const waterLogged = waterRows.filter((r) => Number(r.ml) > 0);
+  const avgWaterMl = waterLogged.length
+    ? Math.round(waterLogged.reduce((s, r) => s + Number(r.ml), 0) / waterLogged.length)
+    : null;
   const stepDays = history.filter((d) => d.steps != null && !d.is_today);
   const avgSteps = stepDays.length ? stepDays.reduce((s, d) => s + (d.steps || 0), 0) / stepDays.length : null;
   const weights = history.filter((d) => d.weight_kg != null);
@@ -255,8 +284,14 @@ async function buildContext(
     weekStart,
     kcalTarget,
     proteinTarget: settings.protein_g,
+    fatTarget: settings.fat_g,
+    carbsTarget: settings.carbs_g,
+    waterGoalMl: settings.water_goal_ml,
     avgKcal,
     avgProtein,
+    avgCarbs,
+    avgFat,
+    avgWaterMl,
     weightTrendKg,
     avgSteps,
     stepsGoalMin: settings.steps_goal_min,

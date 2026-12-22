@@ -41,14 +41,19 @@ export function sheetView(state: {
   healthProfile: any;
   settings?: any;
   userSex?: string | null;
+  venueTheme?: "gym" | "home" | "outdoor" | "mixed" | null;
   exerciseRef?: { exerciseId?: string; title?: string; weekStart?: string; dayIndex?: number; itemId?: string } | null;
   variantSeed?: number;
   fractionPct: number;
 }) {
+  const venueKey =
+    state.venueTheme && ["gym", "home", "outdoor", "mixed"].includes(state.venueTheme) ? state.venueTheme : null;
+  const venueClass = venueKey ? ` venue-theme-${venueKey}` : "";
+
   if (state.aiBusyLabel) {
     const isWorkoutBusy = /трениров|план|движени/i.test(state.aiBusyLabel);
     return `
-      <div class="ai-overlay" role="status" aria-live="polite">
+      <div class="ai-overlay${venueClass}" role="status" aria-live="polite">
         <div class="ai-overlay-card">
           ${
             isWorkoutBusy
@@ -81,7 +86,9 @@ export function sheetView(state: {
   if (state.sheet === "review") return reviewSheet(state);
   if (state.sheet === "favorites") return favoritesSheet(state.favorites);
   if (state.sheet === "boosters") return boostersSheet(state.summary, state.healthProfile, state.settings);
-  if (state.sheet === "exercise") return exerciseSheet(state.exerciseRef, state.healthProfile, state.settings, state.userSex, state.variantSeed);
+  if (state.sheet === "exercise") {
+    return exerciseSheet(state.exerciseRef, state.healthProfile, state.settings, state.userSex, state.variantSeed, venueKey);
+  }
 
   if (state.sheet === "photo") {
     return `
@@ -357,12 +364,20 @@ function exerciseSheet(
   settings?: any,
   userSex?: string | null,
   variantSeed?: number,
+  venueTheme?: "gym" | "home" | "outdoor" | "mixed" | null,
 ) {
+  const resolvedVenue =
+    venueTheme && ["gym", "home", "outdoor", "mixed"].includes(venueTheme)
+      ? venueTheme
+      : settings?.training_venue && ["gym", "home", "outdoor", "mixed"].includes(settings.training_venue)
+        ? settings.training_venue
+        : null;
+  const venueClass = resolvedVenue ? ` venue-theme-${resolvedVenue}` : "";
   const ex = findExerciseById(ref?.exerciseId) || (ref?.title ? findExerciseByTitle(ref.title) : undefined);
   if (!ex) {
     return `
-      <div class="sheet" data-close-sheet>
-        <div class="card stack sheet-card" data-sheet-card>
+      <div class="sheet${venueClass}" data-close-sheet>
+        <div class="card stack sheet-card exercise-card${venueClass}" data-sheet-card>
           <div class="spread">
             <h3>${escapeHtml(ref?.title || "Упражнение")}</h3>
             <button type="button" class="icon-btn" data-close-sheet aria-label="Закрыть">${icons.close(18)}</button>
@@ -382,8 +397,8 @@ function exerciseSheet(
   const imgKindClass = exerciseImg && /\/fit-[wm]\//.test(exerciseImg) ? "is-photo" : "is-diagram";
 
   return `
-    <div class="sheet" data-close-sheet>
-      <div class="card stack sheet-card exercise-card" data-sheet-card>
+    <div class="sheet${venueClass}" data-close-sheet>
+      <div class="card stack sheet-card exercise-card${venueClass}" data-sheet-card>
         <div class="spread">
           <div>
             <span class="kind-chip">${escapeHtml(ex.category)}</span>
