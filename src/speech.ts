@@ -35,10 +35,46 @@ export function listenRu(onText: (text: string) => void, onEnd: () => void): () 
   return () => rec.stop();
 }
 
-export function speakRu(text: string) {
+const FEMALE_VOICE_RE = /irina|svetlana|milena|katya|tatyana|dariya|elena|anna|female|жен|google русский/i;
+const MALE_VOICE_RE = /dmitry|pavel|yuri|maxim|nikolay|aleksandr|male|муж/i;
+const NATURAL_VOICE_RE = /neural|natural|premium|enhanced|google|online|microsoft/i;
+
+function pickBestRussianVoice(userSex?: string | null): SpeechSynthesisVoice | null {
+  const voices = window.speechSynthesis.getVoices().filter((v) => v.lang.toLowerCase().startsWith("ru"));
+  if (!voices.length) return null;
+  const wantFemale = userSex === "male";
+  const wantMale = userSex === "female";
+
+  let best: SpeechSynthesisVoice | null = null;
+  let bestScore = -1e9;
+  for (const v of voices) {
+    const name = `${v.name} ${v.voiceURI}`;
+    let score = 0;
+    if (NATURAL_VOICE_RE.test(name)) score += 30;
+    if (/espeak|robot/i.test(name)) score -= 50;
+    if (wantFemale && FEMALE_VOICE_RE.test(name)) score += 25;
+    if (wantFemale && MALE_VOICE_RE.test(name)) score -= 10;
+    if (wantMale && MALE_VOICE_RE.test(name)) score += 25;
+    if (wantMale && FEMALE_VOICE_RE.test(name)) score -= 10;
+    if (v.localService === false) score += 5;
+    if (score > bestScore) {
+      bestScore = score;
+      best = v;
+    }
+  }
+  return best;
+}
+
+export function speakRu(text: string, userSex?: string | null) {
   if (!("speechSynthesis" in window)) return;
+  const clean = String(text || "").replace(/https?:\/\/\S+/g, "").replace(/\s+/g, " ").trim();
+  if (!clean) return;
   window.speechSynthesis.cancel();
-  const utter = new SpeechSynthesisUtterance(text);
+  const utter = new SpeechSynthesisUtterance(clean);
   utter.lang = "ru-RU";
+  const voice = pickBestRussianVoice(userSex);
+  if (voice) utter.voice = voice;
+  utter.rate = userSex === "female" ? 0.96 : 0.98;
+  utter.pitch = userSex === "female" ? 0.9 : userSex === "male" ? 1.04 : 1.0;
   window.speechSynthesis.speak(utter);
 }

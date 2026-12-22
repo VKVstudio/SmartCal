@@ -45,6 +45,17 @@ export type CoachChatAction =
   | { type: "update_venue"; label: string; payload: { training_venue: TrainingVenue } }
   | { type: "update_focus"; label: string; payload: { training_focus: TrainingFocus } }
   | { type: "update_steps"; label: string; payload: { steps_goal_min: number; steps_goal_max: number } }
+  | {
+      type: "update_schedule";
+      label: string;
+      payload: {
+        wake_time?: string;
+        quiet_from?: string;
+        quiet_to?: string;
+        day_cutoff_hour?: number;
+        day_cutoff_min?: number;
+      };
+    }
   | { type: "rebuild_plan"; label: string; payload: Record<string, never> }
   | {
       type: "log_meal";
@@ -81,6 +92,7 @@ const DEFAULT_ACTION_LABELS: Record<CoachChatAction["type"], string> = {
   update_venue: "Сменить площадку",
   update_focus: "Изменить фокус тренировок",
   update_steps: "Обновить цель шагов",
+  update_schedule: "Обновить график и тихие часы",
   rebuild_plan: "Пересобрать план тренировок",
   log_meal: "Записать в дневник",
 };
@@ -218,6 +230,40 @@ export function validateCoachAction(raw: unknown): CoachChatAction | null {
     return null;
   }
 
+  if (type === "update_schedule") {
+    const out: {
+      wake_time?: string;
+      quiet_from?: string;
+      quiet_to?: string;
+      day_cutoff_hour?: number;
+      day_cutoff_min?: number;
+    } = {};
+    const hhmm = /^(?:[01]\d|2[0-3]):[0-5]\d$/;
+    if (typeof payload.wake_time === "string" && hhmm.test(payload.wake_time.trim())) {
+      out.wake_time = payload.wake_time.trim();
+    }
+    if (typeof payload.quiet_from === "string" && hhmm.test(payload.quiet_from.trim())) {
+      out.quiet_from = payload.quiet_from.trim();
+    }
+    if (typeof payload.quiet_to === "string" && hhmm.test(payload.quiet_to.trim())) {
+      out.quiet_to = payload.quiet_to.trim();
+    }
+    if (payload.day_cutoff_hour !== undefined) {
+      const h = Math.round(Number(payload.day_cutoff_hour));
+      if (Number.isFinite(h) && h >= 0 && h <= 6) out.day_cutoff_hour = h;
+    }
+    if (payload.day_cutoff_min !== undefined) {
+      const m = Math.round(Number(payload.day_cutoff_min));
+      if (m === 0 || m === 30) out.day_cutoff_min = m;
+    }
+    if (!Object.keys(out).length) return null;
+    return {
+      type,
+      label: rawLabel || DEFAULT_ACTION_LABELS.update_schedule,
+      payload: out,
+    };
+  }
+
   if (type === "rebuild_plan") {
     return {
       type,
@@ -315,7 +361,7 @@ export function buildCoachChatSystemPrompt(contextBlock: string): string {
 1. Клинические правила и безопасность: не ставь диагнозы, не назначай лекарства и БАДы. Всегда учитывай режим «calm» (ремиссия — не навязывай лишние запреты) против «flare» (обострение) и все активные медицинские флаги, травмы, аллергии и нелюбимые продукты.
 2. Двусторонняя связь еда ↔ тренировки: оценивай питание в связке с нагрузкой и шагами, а тренировки — с учётом дефицита/профицита калорий, белка и восстановления.
 3. Опирайся только на актуальный контекст пользователя ниже и историю диалога. Не выдумывай числа, анализы или тренировки, которых нет в контексте.
-4. Отвечай ясно и содержательно (3–7 предложений, без воды; ответ может озвучиваться голосом), без markdown-разметки (без **, ##, списков со звёздочками).
+4. Пиши СТРОГО кириллицей на чистом русском языке (никаких китайских иероглифов и лишних англицизмов), ясно и содержательно (3–7 предложений; ответ может озвучиваться голосом), без markdown-разметки (без **, ##, списков со звёздочками).
 
 Строгие границы темы:
 - Обсуждай ТОЛЬКО питание, воду и гидратацию, фото еды и этикеток, тренировки, технику упражнений и инвентарь, восстановление, сон, шаги, вес и цели SmartCal.
@@ -330,7 +376,9 @@ export function buildCoachChatSystemPrompt(contextBlock: string): string {
 - {"type": "update_venue", "label": "короткая кнопка на русском", "payload": {"training_venue": "gym" | "home" | "outdoor" | "mixed"}}
 - {"type": "update_focus", "label": "короткая кнопка на русском", "payload": {"training_focus": "full_body" | "glutes_legs" | "chest_arms" | "back_posture" | "core_fatloss" | "martial_arts"}}
 - {"type": "update_steps", "label": "короткая кнопка на русском", "payload": {"steps_goal_min": 2500..20000, "steps_goal_max": min..25000}}
+- {"type": "update_schedule", "label": "короткая кнопка на русском", "payload": {"wake_time": "HH:MM", "quiet_from": "HH:MM", "quiet_to": "HH:MM", "day_cutoff_hour": 0..6, "day_cutoff_min": 0|30}}
 - {"type": "rebuild_plan", "label": "короткая кнопка на русском", "payload": {}}
+Ты НЕ можешь менять медицинский профиль, диагнозы, вес, целевые калории или PIN — только безопасные настройки выше через action, которые пользователь подтверждает нажатием кнопки.
 
 Отвечай ТОЛЬКО валидным JSON:
 {

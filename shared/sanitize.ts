@@ -89,6 +89,7 @@ export function sanitizeRussianText(raw: string): string {
   for (const [re, rep] of DISH_TYPO_MAP) {
     out = out.replace(re, rep);
   }
+  out = out.replace(/[\u4e00-\u9fff\u3400-\u4dbf]+/g, "");
   out = out.replace(/—/g, "-");
   out = out.replace(/[`*_]+/g, "");
   out = out.replace(/\s+([,.!?;:])/g, "$1");

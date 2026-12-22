@@ -381,7 +381,7 @@ async function fetchCoachAdvice(force: boolean) {
     } else if (res?.text) {
       state.advice = res.text;
       state.adviceCached = Boolean(res.cached);
-      if (force && state.me?.settings?.advice_voice) speakRu(res.text);
+      if (force && state.me?.settings?.advice_voice) speakRu(res.text, state.me?.user?.sex);
     }
   } catch (err) {
     toast(err instanceof Error ? err.message : ru.errorGeneric);
@@ -585,7 +585,7 @@ async function sendCoachChatMessage(rawText: string) {
       state.coachMessages = res.messages;
     }
     if (res.reply && state.me?.settings?.advice_voice) {
-      speakRu(res.reply);
+      speakRu(res.reply, state.me?.user?.sex);
     }
   } catch (err) {
     toast(err instanceof Error ? err.message : ru.errorGeneric);
@@ -676,6 +676,18 @@ async function applyCoachAction(action: any) {
         state.selectedWorkoutDay = null;
       }
       toast(`Цель шагов обновлена: ${min}–${max}`);
+    } else if (type === "update_schedule") {
+      const patch: Record<string, unknown> = {};
+      if (typeof payload.wake_time === "string") patch.wake_time = payload.wake_time;
+      if (typeof payload.quiet_from === "string") patch.quiet_from = payload.quiet_from;
+      if (typeof payload.quiet_to === "string") patch.quiet_to = payload.quiet_to;
+      if (payload.day_cutoff_hour != null) patch.day_cutoff_hour = Number(payload.day_cutoff_hour);
+      if (payload.day_cutoff_min != null) patch.day_cutoff_min = Number(payload.day_cutoff_min);
+      if (!Object.keys(patch).length) throw new Error("Нет корректных параметров графика");
+      const res = await client.settingsSave(patch);
+      if (state.me) state.me.settings = res.settings;
+      await refreshDay().catch(() => {});
+      toast("График и тихие часы обновлены");
     } else if (type === "rebuild_plan") {
       const planRes = await client.planMake();
       state.plan = planRes.plan;
